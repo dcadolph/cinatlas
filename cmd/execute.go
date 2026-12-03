@@ -35,8 +35,8 @@ func Execute(ctx context.Context, args []string) int {
 	case "version":
 		return runVersion()
 	case "help", "-h", "--help":
-		fmt.Fprint(os.Stdout, usageText)
-		return CodeOK
+		_, err := fmt.Fprint(os.Stdout, usageText)
+		return outputCode(err)
 	default:
 		fmt.Fprintf(os.Stderr, "cinatlas: unknown command %q\n\n", command)
 		fmt.Fprint(os.Stderr, usageText)

@@ -23,7 +23,9 @@ func TestCast(t *testing.T) {
 		"  Al Pacino as Vincent Hanna\n" +
 		"IMDB: https://www.imdb.com/title/tt0113277/\n"
 	var b bytes.Buffer
-	Cast(&b, m)
+	if err := Cast(&b, m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if got := b.String(); got != want {
 		t.Errorf("Cast\n got %q\nwant %q", got, want)
 	}
@@ -43,7 +45,9 @@ func TestWhere(t *testing.T) {
 		"  Bismarck  https://maps/x\n" +
 		"IMDB: https://www.imdb.com/title/tt0116282/\n"
 	var b bytes.Buffer
-	Where(&b, m)
+	if err := Where(&b, m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if got := b.String(); got != want {
 		t.Errorf("Where\n got %q\nwant %q", got, want)
 	}
@@ -73,7 +77,9 @@ func TestWatch(t *testing.T) {
 		"All watch options: https://watch/x\n" +
 		"IMDB: https://www.imdb.com/title/tt0113277/\n"
 	var b bytes.Buffer
-	Watch(&b, m)
+	if err := Watch(&b, m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if got := b.String(); got != want {
 		t.Errorf("Watch\n got %q\nwant %q", got, want)
 	}
@@ -91,7 +97,9 @@ func TestWatchNone(t *testing.T) {
 		"Not streaming in US right now.\n" +
 		"Check watch options: https://watch/y\n"
 	var b bytes.Buffer
-	Watch(&b, m)
+	if err := Watch(&b, m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if got := b.String(); got != want {
 		t.Errorf("WatchNone\n got %q\nwant %q", got, want)
 	}
@@ -110,7 +118,9 @@ func TestPerson(t *testing.T) {
 		"  2004  Collateral (Director)\n" +
 		"IMDB: https://www.imdb.com/name/nm0000520/\n"
 	var b bytes.Buffer
-	Person(&b, p)
+	if err := Person(&b, p); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if got := b.String(); got != want {
 		t.Errorf("Person\n got %q\nwant %q", got, want)
 	}

@@ -38,7 +38,9 @@ func TestFit(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			var buf strings.Builder
-			Fit(&buf, test.Results, test.Excluded)
+			if err := Fit(&buf, test.Results, test.Excluded); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 			for _, want := range test.WantContains {
 				if !strings.Contains(buf.String(), want) {
 					t.Errorf("output missing %q:\n%s", want, buf.String())

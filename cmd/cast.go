@@ -37,8 +37,7 @@ func runCast(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(result, opt.Pretty)
 	}
-	render.Cast(os.Stdout, result)
-	return CodeOK
+	return outputCode(render.Cast(os.Stdout, result))
 }
 
 // castResult is the cast-focused view the cast command prints.

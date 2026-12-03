@@ -47,8 +47,7 @@ func runWhere(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(result, opt.Pretty)
 	}
-	render.Where(os.Stdout, result)
-	return CodeOK
+	return outputCode(render.Where(os.Stdout, result))
 }
 
 // whereResult is the location-focused view the where command prints.

@@ -2,7 +2,6 @@
 package render
 
 import (
-	"fmt"
 	"io"
 	"strconv"
 
@@ -10,53 +9,57 @@ import (
 )
 
 // Cast writes a movie's title, director, and billed cast.
-func Cast(w io.Writer, m model.Movie) {
-	writeTitle(w, m)
+func Cast(w io.Writer, m model.Movie) error {
+	p := newPrinter(w)
+	writeTitle(p, m)
 	if m.Director != "" {
-		fmt.Fprintf(w, "Directed by %s\n", m.Director)
+		p.printf("Directed by %s\n", m.Director)
 	}
 	if len(m.Cast) > 0 {
-		fmt.Fprintln(w, "Cast:")
-		for _, p := range m.Cast {
-			if p.Character != "" {
-				fmt.Fprintf(w, "  %s as %s\n", p.Name, p.Character)
+		p.println("Cast:")
+		for _, c := range m.Cast {
+			if c.Character != "" {
+				p.printf("  %s as %s\n", c.Name, c.Character)
 			} else {
-				fmt.Fprintf(w, "  %s\n", p.Name)
+				p.printf("  %s\n", c.Name)
 			}
 		}
 	}
-	writeIMDB(w, m.IMDBURL)
+	writeIMDB(p, m.IMDBURL)
+	return p.err
 }
 
 // Watch writes where a movie streams now in its region, grouped by whether
 // access is included in a subscription or costs extra.
-func Watch(w io.Writer, m model.Movie) {
-	writeTitle(w, m)
+func Watch(w io.Writer, m model.Movie) error {
+	p := newPrinter(w)
+	writeTitle(p, m)
 	region := m.WatchRegion
 	if region == "" {
 		region = "your region"
 	}
 	if len(m.Availability) == 0 {
-		fmt.Fprintf(w, "Not streaming in %s right now.\n", region)
+		p.printf("Not streaming in %s right now.\n", region)
 		if m.WatchURL != "" {
-			fmt.Fprintf(w, "Check watch options: %s\n", m.WatchURL)
+			p.printf("Check watch options: %s\n", m.WatchURL)
 		}
-		writeIMDB(w, m.IMDBURL)
-		return
+		writeIMDB(p, m.IMDBURL)
+		return p.err
 	}
-	fmt.Fprintf(w, "Streaming in %s:\n", region)
-	writeAvailability(w, "Included", m.Availability, true)
-	writeAvailability(w, "Rent or buy", m.Availability, false)
+	p.printf("Streaming in %s:\n", region)
+	writeAvailability(p, "Included", m.Availability, true)
+	writeAvailability(p, "Rent or buy", m.Availability, false)
 	if m.WatchURL != "" {
-		fmt.Fprintf(w, "All watch options: %s\n", m.WatchURL)
+		p.printf("All watch options: %s\n", m.WatchURL)
 	}
-	writeIMDB(w, m.IMDBURL)
+	writeIMDB(p, m.IMDBURL)
+	return p.err
 }
 
 // writeAvailability writes a heading and the availability entries matching the
 // included filter, marking services the viewer owns. It writes nothing when no
 // entry matches.
-func writeAvailability(w io.Writer, heading string, av []model.Availability, included bool) {
+func writeAvailability(p *printer, heading string, av []model.Availability, included bool) {
 	var lines []model.Availability
 	for _, a := range av {
 		if a.Included() == included {
@@ -66,82 +69,88 @@ func writeAvailability(w io.Writer, heading string, av []model.Availability, inc
 	if len(lines) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "%s:\n", heading)
+	p.printf("%s:\n", heading)
 	for _, a := range lines {
 		mark := ""
 		if a.Owned {
 			mark = " ✓ you have this"
 		}
-		fmt.Fprintf(w, "  %s (%s)%s\n", a.Provider, a.KindLabel(), mark)
+		p.printf("  %s (%s)%s\n", a.Provider, a.KindLabel(), mark)
 	}
 }
 
 // Where writes a movie's filming locations and settings with map links.
-func Where(w io.Writer, m model.Movie) {
-	writeTitle(w, m)
+func Where(w io.Writer, m model.Movie) error {
+	p := newPrinter(w)
+	writeTitle(p, m)
 	if len(m.Locations) == 0 {
-		fmt.Fprintln(w, "No filming locations found.")
+		p.println("No filming locations found.")
 		if m.IMDBLocationsURL != "" {
-			fmt.Fprintf(w, "Check IMDB: %s\n", m.IMDBLocationsURL)
+			p.printf("Check IMDB: %s\n", m.IMDBLocationsURL)
 		}
 	} else {
-		fmt.Fprintln(w, "Filmed in:")
+		p.println("Filmed in:")
 		for _, loc := range m.Locations {
 			label := loc.Name
 			if loc.Source != "" {
 				label += " [" + loc.Source + "]"
 			}
 			if loc.MapsURL != "" {
-				fmt.Fprintf(w, "  %s  %s\n", label, loc.MapsURL)
+				p.printf("  %s  %s\n", label, loc.MapsURL)
 			} else {
-				fmt.Fprintf(w, "  %s\n", label)
+				p.printf("  %s\n", label)
 			}
 		}
 	}
 	if len(m.SetIn) > 0 {
-		fmt.Fprintln(w, "Set in:")
+		p.println("Set in:")
 		for _, loc := range m.SetIn {
-			fmt.Fprintf(w, "  %s\n", loc.Name)
+			p.printf("  %s\n", loc.Name)
 		}
 	}
-	writeIMDB(w, m.IMDBURL)
+	writeIMDB(p, m.IMDBURL)
+	return p.err
 }
 
 // FilmsAt writes the movies filmed at a place, newest first.
-func FilmsAt(w io.Writer, place string, movies []model.Movie) {
-	fmt.Fprintf(w, "Filmed at %s:\n", place)
+func FilmsAt(w io.Writer, place string, movies []model.Movie) error {
+	p := newPrinter(w)
+	p.printf("Filmed at %s:\n", place)
 	for _, m := range movies {
 		year := "----"
 		if m.Year > 0 {
 			year = strconv.Itoa(m.Year)
 		}
 		if m.IMDBURL != "" {
-			fmt.Fprintf(w, "  %s  %s  %s\n", year, m.Title, m.IMDBURL)
+			p.printf("  %s  %s  %s\n", year, m.Title, m.IMDBURL)
 		} else {
-			fmt.Fprintf(w, "  %s  %s\n", year, m.Title)
+			p.printf("  %s  %s\n", year, m.Title)
 		}
 	}
+	return p.err
 }
 
 // Person writes a person's name, notable department, and filmography.
-func Person(w io.Writer, p model.Person) {
-	if p.KnownFor != "" {
-		fmt.Fprintf(w, "%s (%s)\n", p.Name, p.KnownFor)
+func Person(w io.Writer, person model.Person) error {
+	p := newPrinter(w)
+	if person.KnownFor != "" {
+		p.printf("%s (%s)\n", person.Name, person.KnownFor)
 	} else {
-		fmt.Fprintln(w, p.Name)
+		p.println(person.Name)
 	}
-	for _, c := range p.Credits {
+	for _, c := range person.Credits {
 		year := "----"
 		if c.Year > 0 {
 			year = strconv.Itoa(c.Year)
 		}
 		if role := creditRole(c); role != "" {
-			fmt.Fprintf(w, "  %s  %s (%s)\n", year, c.Title, role)
+			p.printf("  %s  %s (%s)\n", year, c.Title, role)
 		} else {
-			fmt.Fprintf(w, "  %s  %s\n", year, c.Title)
+			p.printf("  %s  %s\n", year, c.Title)
 		}
 	}
-	writeIMDB(w, p.IMDBURL)
+	writeIMDB(p, person.IMDBURL)
+	return p.err
 }
 
 // creditRole returns the crew job when present, otherwise the played character.
@@ -153,17 +162,17 @@ func creditRole(c model.Credit) string {
 }
 
 // writeTitle writes a movie title with its year when known.
-func writeTitle(w io.Writer, m model.Movie) {
+func writeTitle(p *printer, m model.Movie) {
 	if m.Year > 0 {
-		fmt.Fprintf(w, "%s (%d)\n", m.Title, m.Year)
+		p.printf("%s (%d)\n", m.Title, m.Year)
 	} else {
-		fmt.Fprintln(w, m.Title)
+		p.println(m.Title)
 	}
 }
 
 // writeIMDB writes an IMDB link line when a link is present.
-func writeIMDB(w io.Writer, url string) {
+func writeIMDB(p *printer, url string) {
 	if url != "" {
-		fmt.Fprintf(w, "IMDB: %s\n", url)
+		p.printf("IMDB: %s\n", url)
 	}
 }

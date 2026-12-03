@@ -93,7 +93,16 @@ func emit(v any, pretty bool) int {
 		fmt.Fprintln(os.Stderr, "cinatlas: encode output:", err)
 		return CodeError
 	}
-	fmt.Fprintln(os.Stdout, string(b))
+	_, err = fmt.Fprintln(os.Stdout, string(b))
+	return outputCode(err)
+}
+
+// outputCode reports a failed stdout write on stderr and returns the matching exit code.
+func outputCode(err error) int {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cinatlas: write output:", err)
+		return CodeError
+	}
 	return CodeOK
 }
 

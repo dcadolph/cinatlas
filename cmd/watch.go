@@ -41,8 +41,7 @@ func runWatch(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(result, opt.Pretty)
 	}
-	render.Watch(os.Stdout, result)
-	return CodeOK
+	return outputCode(render.Watch(os.Stdout, result))
 }
 
 // watchResult is the availability-focused view the watch command prints.

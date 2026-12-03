@@ -70,30 +70,6 @@ func TestParseExcludesDropFromGenres(t *testing.T) {
 	}
 }
 
-func TestGenreIDByName(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		In     string
-		WantID int
-		WantOK bool
-	}{
-		{In: "Comedy", WantID: genreComedy, WantOK: true}, // Test 0: Exact.
-		{In: "comedy", WantID: genreComedy, WantOK: true}, // Test 1: Case-insensitive.
-		{In: "Sci-Fi", WantID: genreSciFi, WantOK: true},  // Test 2: Hyphenated.
-		{In: "nonsense", WantID: 0, WantOK: false},        // Test 3: Unknown.
-	}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			id, ok := genreIDByName(test.In)
-			if id != test.WantID || ok != test.WantOK {
-				t.Errorf("genreIDByName(%q) = (%d, %t), want (%d, %t)",
-					test.In, id, ok, test.WantID, test.WantOK)
-			}
-		})
-	}
-}
-
 // TestParseSexualityThemes checks sexuality and identity queries map plainly
 // instead of being sanitized away.
 func TestParseSexualityThemes(t *testing.T) {

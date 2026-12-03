@@ -9,12 +9,13 @@ import (
 )
 
 // Fit writes the films that passed every family constraint, best fit first.
-func Fit(w io.Writer, results []fitfind.Result, excluded int) {
+func Fit(w io.Writer, results []fitfind.Result, excluded int) error {
+	p := newPrinter(w)
 	if len(results) == 0 {
-		fmt.Fprintln(w, "Nothing passed every constraint. Loosen a ceiling or drop a veto.")
-		return
+		p.println("Nothing passed every constraint. Loosen a ceiling or drop a veto.")
+		return p.err
 	}
-	fmt.Fprintf(w, "%d films fit everyone (%d excluded):\n", len(results), excluded)
+	p.printf("%d films fit everyone (%d excluded):\n", len(results), excluded)
 	for _, r := range results {
 		line := "  " + r.Movie.Title
 		if r.Movie.Year != 0 {
@@ -26,9 +27,10 @@ func Fit(w io.Writer, results []fitfind.Result, excluded int) {
 		if r.SubscriptionHits > 0 {
 			line += " ✓ on your services"
 		}
-		fmt.Fprintln(w, line)
+		p.println(line)
 		if len(r.Unverified) > 0 {
-			fmt.Fprintf(w, "    Unverified: %s\n", strings.Join(r.Unverified, "; "))
+			p.printf("    Unverified: %s\n", strings.Join(r.Unverified, "; "))
 		}
 	}
+	return p.err
 }

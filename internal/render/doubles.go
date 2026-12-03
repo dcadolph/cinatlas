@@ -15,30 +15,32 @@ const maxDoublesTitles = 3
 
 // Doubles writes the places a place has stood in for, most-used pairing first.
 // Reverse flips the heading to read as the place being impersonated.
-func Doubles(w io.Writer, place string, stands []wikidata.Stand, reverse bool) {
+func Doubles(w io.Writer, place string, stands []wikidata.Stand, reverse bool) error {
+	p := newPrinter(w)
 	if reverse {
-		fmt.Fprintf(w, "%s has been played by:\n", place)
+		p.printf("%s has been played by:\n", place)
 	} else {
-		fmt.Fprintf(w, "%s has played:\n", place)
+		p.printf("%s has played:\n", place)
 	}
 	for _, s := range stands {
 		other, count := s.Played, len(s.Films)
 		if reverse {
 			other = s.Shot
 		}
-		fmt.Fprintf(w, "\n  %s  (%s%s)\n", other, plural(count, "film"), distance(s.KM))
+		p.printf("\n  %s  (%s%s)\n", other, plural(count, "film"), distance(s.KM))
 		for i, f := range s.Films {
 			if i == maxDoublesTitles {
-				fmt.Fprintf(w, "      and %d more\n", count-maxDoublesTitles)
+				p.printf("      and %d more\n", count-maxDoublesTitles)
 				break
 			}
 			year := ""
 			if f.Year > 0 {
 				year = " (" + strconv.Itoa(f.Year) + ")"
 			}
-			fmt.Fprintf(w, "      %s%s\n", f.Title, year)
+			p.printf("      %s%s\n", f.Title, year)
 		}
 	}
+	return p.err
 }
 
 // distance renders the gap between the two places, empty when either lacks

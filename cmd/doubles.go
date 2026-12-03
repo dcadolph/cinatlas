@@ -49,7 +49,9 @@ func runDoubles(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(stands, opt.Pretty)
 	}
-	render.Doubles(os.Stdout, place, stands, *reverse)
+	if err := render.Doubles(os.Stdout, place, stands, *reverse); err != nil {
+		return outputCode(err)
+	}
 	if len(stands) < total {
 		fmt.Fprintf(os.Stderr, "cinatlas: showing %d of %d pairings, use --limit 0 for all\n",
 			len(stands), total)

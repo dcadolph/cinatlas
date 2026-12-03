@@ -48,7 +48,9 @@ func runFilms(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(person, opt.Pretty)
 	}
-	render.Person(os.Stdout, *person)
+	if err := render.Person(os.Stdout, *person); err != nil {
+		return outputCode(err)
+	}
 	if len(person.Credits) < total {
 		fmt.Fprintf(os.Stderr, "cinatlas: showing %d of %d credits, use --limit 0 for all\n",
 			len(person.Credits), total)

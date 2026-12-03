@@ -56,7 +56,9 @@ func runAt(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(result.Movies, opt.Pretty)
 	}
-	render.FilmsAt(os.Stdout, place, result.Movies)
+	if err := render.FilmsAt(os.Stdout, place, result.Movies); err != nil {
+		return outputCode(err)
+	}
 	if len(result.Movies) < result.Total {
 		fmt.Fprintf(os.Stderr, "cinatlas: showing %d of %d films, use --limit 0 for all\n",
 			len(result.Movies), result.Total)

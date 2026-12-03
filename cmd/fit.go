@@ -46,8 +46,7 @@ func runFit(ctx context.Context, args []string) int {
 			Excluded int              `json:"excluded"`
 		}{results, excluded}, opt.Pretty)
 	}
-	render.Fit(os.Stdout, results, excluded)
-	return CodeOK
+	return outputCode(render.Fit(os.Stdout, results, excluded))
 }
 
 // fitProfile builds the family profile from the profile payload or the ceiling

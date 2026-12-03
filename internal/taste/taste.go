@@ -217,42 +217,6 @@ func era(year int) string {
 	return strconv.Itoa(year)
 }
 
-// genreIDs maps display genre names to ids, dropping names it does not know.
-func genreIDs(names []string) []int {
-	var ids []int
-	for _, name := range names {
-		if id, ok := genreIDByName(name); ok {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
-// genreIDByName resolves a display genre name to its id, case-insensitively.
-func genreIDByName(name string) (int, bool) {
-	want := strings.TrimSpace(strings.ToLower(name))
-	for id, display := range genreNames {
-		if strings.ToLower(display) == want {
-			return id, true
-		}
-	}
-	return 0, false
-}
-
-// aiSort maps a friendly ordering word to a TMDB sort, empty when unrecognized.
-func aiSort(word string) string {
-	switch strings.ToLower(strings.TrimSpace(word)) {
-	case "popularity", "popular":
-		return sortPopular
-	case "rating", "rated", "quality":
-		return sortRated
-	case "recent", "new", "newest":
-		return sortRecent
-	default:
-		return ""
-	}
-}
-
 // Parse reads a mood query into an Intent using the lexicon alone. It always
 // returns a usable Intent; an empty or unrecognized query yields a popular
 // baseline rather than nothing.

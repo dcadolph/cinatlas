@@ -158,7 +158,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRequest, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, resp.Body) //nolint:errcheck // Drain for connection reuse.
 		return fmt.Errorf("%w: %s: %s", ErrStatus, path, resp.Status)

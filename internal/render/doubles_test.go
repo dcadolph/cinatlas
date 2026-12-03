@@ -46,7 +46,9 @@ func TestDoubles(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d %s", testNum, test.Name), func(t *testing.T) {
 			t.Parallel()
 			var b bytes.Buffer
-			Doubles(&b, "Vancouver", stands, test.Reverse)
+			if err := Doubles(&b, "Vancouver", stands, test.Reverse); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 			got := b.String()
 			for _, want := range test.Want {
 				if !strings.Contains(got, want) {

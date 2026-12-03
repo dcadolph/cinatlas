@@ -40,8 +40,7 @@ func runWho(ctx context.Context, args []string) int {
 	if opt.JSON {
 		return emit(result, opt.Pretty)
 	}
-	render.Person(os.Stdout, result)
-	return CodeOK
+	return outputCode(render.Person(os.Stdout, result))
 }
 
 // whoResult is the identity-focused view the who command prints, capped to the
