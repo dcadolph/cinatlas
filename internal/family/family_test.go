@@ -90,6 +90,33 @@ func TestFit(t *testing.T) {
 			Passed:   false,
 			Failures: []string{"Fails Sam: animal-death", "Fails Alex: animal-death"},
 		},
+	}, { // Test 8: Favorites in the cast boost and are named, without touching penalty.
+		Profile: Profile{Members: []Member{
+			{Name: "Sam", Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}, {ID: 99, Name: "Absent"}}},
+			{Name: "Alex", SoftVetoes: []string{"Comedy"}, Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}},
+		}},
+		Facts: FilmFacts{Certification: "G", Genres: []string{"Comedy"}, Cast: []int{5, 31}},
+		WantResult: FitResult{
+			Passed:  true,
+			Penalty: 1,
+			Boost:   2,
+			Favored: []string{"Tom Hanks for Sam", "Tom Hanks for Alex"},
+		},
+	}, { // Test 9: A favorite never rescues a film that fails a hard limit.
+		Profile: Profile{Members: []Member{
+			{Name: "Sam", Ceiling: "PG", Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}},
+		}},
+		Facts: FilmFacts{Certification: "R", Cast: []int{31}},
+		WantResult: FitResult{
+			Passed:   false,
+			Failures: []string{"Fails Sam: rated R, ceiling PG"},
+			Boost:    1,
+			Favored:  []string{"Tom Hanks for Sam"},
+		},
+	}, { // Test 10: No cast data means no boost.
+		Profile:    Profile{Members: []Member{{Name: "Sam", Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}}}},
+		Facts:      FilmFacts{Certification: "G"},
+		WantResult: FitResult{Passed: true},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -102,8 +129,8 @@ func TestFit(t *testing.T) {
 	}
 }
 
-// TestRank checks the ordering: penalty ascending, subscription hits descending,
-// then popularity descending.
+// TestRank checks the ordering: penalty ascending, favorites descending, subscription
+// hits descending, then popularity descending.
 func TestRank(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -127,6 +154,19 @@ func TestRank(t *testing.T) {
 			{Facts: FilmFacts{Title: "a", Popularity: 50}},
 		},
 		WantOrder: []string{"a", "b"},
+	}, { // Test 3: A soft veto outranks any number of favorites.
+		In: []Ranked{
+			{Facts: FilmFacts{Title: "b", Popularity: 99, SubscriptionHits: 5}, Result: FitResult{Penalty: 1, Boost: 9}},
+			{Facts: FilmFacts{Title: "a"}, Result: FitResult{Penalty: 0}},
+		},
+		WantOrder: []string{"a", "b"},
+	}, { // Test 4: Among equal penalties, favorites outrank subscriptions and popularity.
+		In: []Ranked{
+			{Facts: FilmFacts{Title: "c", Popularity: 99, SubscriptionHits: 3}},
+			{Facts: FilmFacts{Title: "a"}, Result: FitResult{Boost: 2}},
+			{Facts: FilmFacts{Title: "b", Popularity: 99}, Result: FitResult{Boost: 1}},
+		},
+		WantOrder: []string{"a", "b", "c"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

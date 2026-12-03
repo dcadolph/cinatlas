@@ -26,6 +26,7 @@ what is worth watching next.
 
 - Not a tracker, watchlist, or social feed. Those exist and are crowded.
 - Not a review aggregator. It reports facts and links out for the rest.
+- No accounts, ads, or paid tiers.
 
 ## Data sources
 
@@ -124,8 +125,11 @@ Global flags: `--json`, `--pretty`, `--refresh` to bypass the cache,
 Playfair italic taglines, marquee gold on deep black, film grain, marquee light
 strip, dark and light modes. Home is three poster walls: trending, in theaters,
 coming soon. Movie pages: backdrop hero, chips, top-billed cast shelf, locations
-with source badges and an OpenStreetMap embed, a full-page interactive globe with
-every pin, set-in chips, more-like-this row. A where-to-watch block leads the
+with source badges and an OpenStreetMap embed, a full-page globe with every pin,
+set-in chips, more-like-this row. The globe opens on the whole Earth under NASA's
+Black Marble night imagery, turns to face the pins, and flies down to frame them,
+where the lights fade into OpenFreeMap's dark street map. Pins that span the date
+line frame across it. Reduced-motion settings skip the flight. A where-to-watch block leads the
 body: provider chips grouped into included and pay-extra, a "your services" box
 that greens the ones you already have, and a link to all watch options.
 Person pages: portrait hero and a poster-shelf filmography with merged roles,
@@ -148,6 +152,12 @@ the cut-comparison archive, marked explicit where they are. Everything is
 mainstream cinema: TMDB's adult catalog stays excluded, the page is noindexed,
 and pornography is permanently out of scope for the site.
 
+Family fit finds popular films that pass every member of a household at once:
+each person's rating ceiling and the content topics they cannot handle exclude a
+film, the genres they would rather skip rank it lower, and their favorite actors
+rank it higher. Skips always outrank favorites, so no one is outvoted into a film
+they flagged. Profiles live in the browser and travel as share links.
+
 A menu in the top bar links search, the source, the design doc, and the
 upstream data sites: TMDB, IMDB, Wikidata, and JustWatch.
 
@@ -168,11 +178,10 @@ upstream data sites: TMDB, IMDB, Wikidata, and JustWatch.
 ## Roadmap
 
 Done: CLI, disk cache, website with discovery walls, tiered location pipeline,
-interactive globe, watch availability with local personalization.
+globe, watch availability with local personalization, family fit with favorite
+actors, public hosting at cinatlas.com.
 
-Next: a phrase-to-title search layer is possible with an LLM at real cost. Public
-hosting waits until the data and look earn it; the domain cinatlas.com is already
-secured. Mobile wraps the same backend later.
+Next: favorite directors and genres in family fit, which reuse the same boost.
 
 ## Open questions
 

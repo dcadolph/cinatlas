@@ -5,6 +5,10 @@
 
   var STORAGE_KEY = "cinatlas-fit-profile";
   var SERVICES_KEY = "cinatlas-fit-services";
+  // MAX_FAVORITES caps one person's favorite actors.
+  var MAX_FAVORITES = 10;
+  // SUGGEST_DELAY is how long typing pauses before a lookup, in milliseconds.
+  var SUGGEST_DELAY = 180;
 
   var membersEl = document.getElementById("members");
   var template = document.getElementById("member-template");
@@ -50,7 +54,161 @@
     row.querySelector(".member-remove").addEventListener("click", function () {
       row.remove();
     });
+    setupFavorites(row, (member && member.fav) || []);
     membersEl.appendChild(node);
+  }
+
+  // setupFavorites wires one person's favorite actor picker: a search box that
+  // suggests actors as you type, and a removable chip per chosen actor. The chosen
+  // list lives on the row as favorites, read back by readProfile.
+  function setupFavorites(row, initial) {
+    var input = row.querySelector(".fav-input");
+    var list = row.querySelector(".fav-list");
+    var chips = row.querySelector(".fav-chips");
+    var timer = 0;
+    var pending = null;
+    var options = [];
+    var active = -1;
+    row.favorites = [];
+
+    function renderChips() {
+      chips.textContent = "";
+      row.favorites.forEach(function (fav, i) {
+        var chip = document.createElement("span");
+        chip.className = "fav-chip";
+        chip.appendChild(document.createTextNode(fav.name));
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Remove " + fav.name);
+        remove.addEventListener("click", function () {
+          row.favorites.splice(i, 1);
+          renderChips();
+        });
+        chip.appendChild(remove);
+        chips.appendChild(chip);
+      });
+      input.disabled = row.favorites.length >= MAX_FAVORITES;
+      input.placeholder = input.disabled ? "That's plenty of favorites" : "Add an actor…";
+    }
+
+    function close() {
+      list.hidden = true;
+      list.textContent = "";
+      input.setAttribute("aria-expanded", "false");
+      options = [];
+      active = -1;
+    }
+
+    function highlight(i) {
+      active = i;
+      Array.prototype.forEach.call(list.children, function (li, j) {
+        li.setAttribute("aria-selected", j === i ? "true" : "false");
+      });
+    }
+
+    function pick(person) {
+      var known = row.favorites.some(function (fav) { return fav.id === person.id; });
+      if (!known && row.favorites.length < MAX_FAVORITES) {
+        row.favorites.push({ id: person.id, name: person.name });
+        renderChips();
+      }
+      input.value = "";
+      close();
+      input.focus();
+    }
+
+    function show(people) {
+      close();
+      options = people.filter(function (p) {
+        return !row.favorites.some(function (fav) { return fav.id === p.id; });
+      });
+      if (!options.length) {
+        return;
+      }
+      options.forEach(function (person, i) {
+        var li = document.createElement("li");
+        li.setAttribute("role", "option");
+        var img;
+        if (person.photo) {
+          img = document.createElement("img");
+          img.src = person.photo;
+          img.alt = "";
+          img.loading = "lazy";
+        } else {
+          img = document.createElement("span");
+          img.className = "fav-noimg";
+        }
+        li.appendChild(img);
+        var text = document.createElement("span");
+        text.appendChild(document.createTextNode(person.name));
+        if (person.known) {
+          var known = document.createElement("span");
+          known.className = "fav-known";
+          known.textContent = " · " + person.known;
+          text.appendChild(known);
+        }
+        li.appendChild(text);
+        li.addEventListener("mousedown", function (e) {
+          e.preventDefault();
+          pick(person);
+        });
+        li.addEventListener("mouseenter", function () { highlight(i); });
+        list.appendChild(li);
+      });
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    }
+
+    function lookup() {
+      var q = input.value.trim();
+      if (pending) {
+        pending.abort();
+        pending = null;
+      }
+      if (q.length < 2) {
+        close();
+        return;
+      }
+      pending = new AbortController();
+      fetch("/people/suggest?q=" + encodeURIComponent(q), { signal: pending.signal })
+        .then(function (r) { return r.ok ? r.json() : []; })
+        .then(function (people) {
+          if (input.value.trim() === q) {
+            show(people || []);
+          }
+        })
+        .catch(function () { /* A newer lookup replaced this one, or the network failed. */ });
+    }
+
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(lookup, SUGGEST_DELAY);
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" && options.length) {
+        e.preventDefault();
+        highlight((active + 1) % options.length);
+      } else if (e.key === "ArrowUp" && options.length) {
+        e.preventDefault();
+        highlight((active - 1 + options.length) % options.length);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (options.length) {
+          pick(options[active >= 0 ? active : 0]);
+        }
+      } else if (e.key === "Escape") {
+        close();
+      }
+    });
+    input.addEventListener("blur", function () { setTimeout(close, 120); });
+
+    initial.forEach(function (fav) {
+      if (fav && fav.id && fav.name && row.favorites.length < MAX_FAVORITES) {
+        row.favorites.push({ id: fav.id, name: fav.name });
+      }
+    });
+    renderChips();
   }
 
   function checkedValues(row, selector) {
@@ -68,7 +226,8 @@
           name: row.querySelector(".member-name").value.trim() || "Person " + (i + 1),
           ceiling: row.querySelector(".member-ceiling").value || undefined,
           hard: checkedValues(row, ".hard-vetoes"),
-          soft: checkedValues(row, ".soft-vetoes")
+          soft: checkedValues(row, ".soft-vetoes"),
+          fav: row.favorites.length ? row.favorites.slice() : undefined
         };
       }
     );

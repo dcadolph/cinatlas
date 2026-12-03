@@ -18,7 +18,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		Name: "weeknight crew",
 		Members: []Member{
 			{Name: "Sam", Ceiling: "PG", HardVetoes: []string{"animal-death"}},
-			{Name: "Alex", SoftVetoes: []string{"Musical"}},
+			{Name: "Alex", SoftVetoes: []string{"Musical"}, Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}},
 		},
 	}
 	encoded, err := EncodeProfile(in)

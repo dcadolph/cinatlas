@@ -2,10 +2,16 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/family"
@@ -45,6 +51,19 @@ func newFitSite(t *testing.T, triggers ddd.TriggerSource) *httptest.Server {
 	})
 	mux.HandleFunc("/movie/22", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":22,"title":"Harsh Film","release_date":"2021-01-01"}`))
+	})
+	mux.HandleFunc("/search/person", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("query") == "boom" {
+			http.Error(w, "upstream down", http.StatusInternalServerError)
+			return
+		}
+		people := make([]string, 0, 9)
+		people = append(people, `{"id":40,"name":"A Director","known_for_department":"Directing"}`)
+		for i := 1; i <= 8; i++ {
+			people = append(people, fmt.Sprintf(
+				`{"id":%d,"name":"Actor %d","known_for_department":"Acting","known_for":[{"title":"Film %d"}]}`, i, i, i))
+		}
+		_, _ = w.Write([]byte(`{"results":[` + strings.Join(people, ",") + `]}`))
 	})
 	backend := httptest.NewServer(mux)
 	t.Cleanup(backend.Close)
@@ -164,5 +183,49 @@ func TestFitUnverifiedWithoutTriggers(t *testing.T) {
 	}
 	if !strings.Contains(body, "unverified") {
 		t.Errorf("body missing unverified badge")
+	}
+}
+
+// TestPeopleSuggest checks the favorites picker lookup: actors only, capped, short
+// queries skipped without an upstream call, and upstream failures reported.
+func TestPeopleSuggest(t *testing.T) {
+	t.Parallel()
+	site := newFitSite(t, nil)
+	tests := []struct {
+		Query      string
+		WantStatus int
+		WantIDs    []int
+	}{{ // Test 0: Actors only, best match first, capped at six.
+		Query: "actor", WantStatus: http.StatusOK, WantIDs: []int{1, 2, 3, 4, 5, 6},
+	}, { // Test 1: A one-letter query returns an empty list.
+		Query: "a", WantStatus: http.StatusOK, WantIDs: []int{},
+	}, { // Test 2: An upstream failure is a gateway error.
+		Query: "boom", WantStatus: http.StatusBadGateway,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			status, body := fetch(t, site, "/people/suggest?q="+url.QueryEscape(test.Query))
+			if diff := cmp.Diff(test.WantStatus, status); diff != "" {
+				t.Fatalf("status mismatch (-want +got):\n%s", diff)
+			}
+			if test.WantStatus != http.StatusOK {
+				return
+			}
+			var got []suggestion
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			ids := make([]int, 0, len(got))
+			for _, p := range got {
+				ids = append(ids, p.ID)
+			}
+			if diff := cmp.Diff(test.WantIDs, ids, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("ids mismatch (-want +got):\n%s", diff)
+			}
+			if len(got) > 0 && got[0].Known != "Film 1" {
+				t.Errorf("known = %q, want Film 1", got[0].Known)
+			}
+		})
 	}
 }

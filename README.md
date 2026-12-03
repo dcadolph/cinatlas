@@ -16,6 +16,8 @@ to coordinates and link straight to Google Maps and Google Earth.
 - Where a movie is streaming right now, and which services you already pay for.
 - What else a person was in or directed.
 - Who someone is and their notable roles.
+- Which popular films fit your whole family at once: everyone's rating ceiling, the content
+  each person cannot handle, the genres they would rather skip, and the actors they love.
 
 ## Deploy
 
@@ -119,18 +121,20 @@ from the article's filming section), and production countries as the coarse
 fallback. Films with zero pins link the IMDB locations page instead. Where the
 story is *set* shows separately from where it *filmed*.
 
-On the website every movie gets an interactive globe of its pins: the
-"Open the globe" button, or `/globe?id=<tmdb id>`.
+On the website every movie and every person gets a globe of their pins: the "Open the
+globe" button, `/globe?id=<tmdb id>`, or `/globe?person=<tmdb id>`. It opens on the whole
+Earth at night, turns to face the pins, and flies down to frame them, where the city
+lights give way to streets. The world button pulls back out to the whole Earth.
 
 ## Data sources
 
 TMDB supplies cast, crew, filmography, images, IMDB ids, and JustWatch-backed
 streaming availability. Wikidata supplies filming locations, settings, and
 coordinates. Wikipedia supplies street-level filming places. IMDB is a link
-target only.
+target only. NASA's Black Marble supplies the night Earth, and OpenFreeMap serves
+OpenStreetMap streets, both with no key.
 
 ## Status
 
-Early. The command surface and data path are in place. Response caching, richer
-location coverage, and the web interface are next. See the design plan for the
-roadmap.
+Live at cinatlas.com. The command line and the website share one data path, and every page is
+built live from the sources above. See the design plan for what comes next.

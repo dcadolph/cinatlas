@@ -69,6 +69,57 @@ func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "fit.html", data)
 }
 
+// maxSuggest caps the people returned by one favorites lookup.
+const maxSuggest = 6
+
+// maxSuggestQuery caps the typed text a favorites lookup forwards.
+const maxSuggestQuery = 80
+
+// suggestion is one person offered in the favorites picker.
+type suggestion struct {
+	// ID is the TMDB person identifier stored in the profile.
+	ID int `json:"id"`
+	// Name is the display name.
+	Name string `json:"name"`
+	// Photo is the profile image, empty when none exists.
+	Photo string `json:"photo,omitempty"`
+	// Known is a notable title that tells same-named people apart.
+	Known string `json:"known,omitempty"`
+}
+
+// handlePeopleSuggest answers the favorites picker with actors matching the typed
+// text, best match first. Only people known for acting are offered, since a favorite
+// counts when it appears in a film's cast.
+func (s *Server) handlePeopleSuggest(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(q)) > maxSuggestQuery {
+		q = string([]rune(q)[:maxSuggestQuery])
+	}
+	out := []suggestion{}
+	if len([]rune(q)) < 2 {
+		s.writeJSON(w, out)
+		return
+	}
+	people, err := s.tmdb.SearchPerson(r.Context(), q)
+	if err != nil {
+		s.log.Error("people suggest failed", "err", err)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "lookup failed", http.StatusBadGateway)
+		return
+	}
+	for _, p := range people {
+		if p.KnownFor != "Acting" {
+			continue
+		}
+		out = append(out, suggestion{ID: p.TMDBID, Name: p.Name, Photo: p.PhotoURL, Known: p.KnownTitle})
+		if len(out) == maxSuggest {
+			break
+		}
+	}
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	s.writeJSON(w, out)
+}
+
 // splitServices parses the comma-separated services parameter into clean tokens.
 func splitServices(services string) []string {
 	parts := strings.Split(services, ",")

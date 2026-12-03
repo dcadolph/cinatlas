@@ -29,6 +29,17 @@ type Member struct {
 	HardVetoes []string `json:"hard,omitempty"`
 	// SoftVetoes lists genre names that penalize a film in ranking without excluding it.
 	SoftVetoes []string `json:"soft,omitempty"`
+	// Favorites lists people whose films the member would gladly watch, which lift a film
+	// in ranking but never past a film with fewer soft veto hits.
+	Favorites []Favorite `json:"fav,omitempty"`
+}
+
+// Favorite is one person a member likes to see on screen.
+type Favorite struct {
+	// ID is the TMDB person identifier, which stays stable where names collide.
+	ID int `json:"id"`
+	// Name is the display name shown in the builder and on matching results.
+	Name string `json:"name"`
 }
 
 // Profile is a named set of members whose constraints a film must satisfy together.
@@ -55,6 +66,8 @@ type FilmFacts struct {
 	SubscriptionHits int
 	// Popularity is the TMDB popularity used as the final ranking tiebreaker.
 	Popularity float64
+	// Cast lists the TMDB person identifiers of the billed cast, empty when not fetched.
+	Cast []int
 }
 
 // FitResult reports whether a film fits a profile and why.
@@ -67,6 +80,10 @@ type FitResult struct {
 	Unverified []string
 	// Penalty counts soft veto hits across members; lower ranks earlier.
 	Penalty int
+	// Boost counts members' favorites in the cast; higher ranks earlier among equal penalties.
+	Boost int
+	// Favored names each favorite found in the cast and whose favorite it is.
+	Favored []string
 }
 
 // Ranked pairs a film's facts with its fit result for ordering.
@@ -83,9 +100,10 @@ var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5}
 // Fit evaluates a film's facts against every member of the profile. A film passes
 // when its certification is at or under every member's ceiling and no member's hard
 // veto topic is flagged present. Constraints with no data land in Unverified rather
-// than silently passing.
+// than silently passing. Favorites never change whether a film passes.
 func Fit(p Profile, f FilmFacts) FitResult {
 	res := FitResult{Passed: true}
+	res.Boost, res.Favored = Favored(p, f.Cast)
 	filmRank := certRank(f.Certification)
 	seen := map[string]bool{}
 	for _, m := range p.Members {
@@ -125,17 +143,46 @@ func Fit(p Profile, f FilmFacts) FitResult {
 	return res
 }
 
-// Rank orders films by fewest soft veto penalties, then most availability already
-// covered by the family's services, then TMDB popularity.
+// Favored counts the members' favorites who appear in the cast and names each match,
+// such as "Tom Hanks for Sam". A person two members both favor counts once for each.
+func Favored(p Profile, cast []int) (int, []string) {
+	if len(cast) == 0 {
+		return 0, nil
+	}
+	inCast := make(map[int]bool, len(cast))
+	for _, id := range cast {
+		inCast[id] = true
+	}
+	boost := 0
+	var names []string
+	for _, m := range p.Members {
+		for _, fav := range m.Favorites {
+			if fav.ID != 0 && inCast[fav.ID] {
+				boost++
+				names = append(names, fmt.Sprintf("%s for %s", fav.Name, m.Name))
+			}
+		}
+	}
+	return boost, names
+}
+
+// Rank orders films by fewest soft veto penalties, then most favorites in the cast,
+// then most availability already covered by the family's services, then TMDB
+// popularity.
 func Rank(list []Ranked) {
 	sort.SliceStable(list, func(i, j int) bool { return Less(list[i], list[j]) })
 }
 
-// Less reports whether a ranks before b: fewer penalties, more subscription hits,
-// then higher popularity.
+// Less reports whether a ranks before b: fewer penalties, more favorites, more
+// subscription hits, then higher popularity. Penalties compare first and alone, so
+// no number of favorites lifts a film past one with fewer soft veto hits, and a
+// member's veto always outranks another member's favorite.
 func Less(a, b Ranked) bool {
 	if a.Result.Penalty != b.Result.Penalty {
 		return a.Result.Penalty < b.Result.Penalty
+	}
+	if a.Result.Boost != b.Result.Boost {
+		return a.Result.Boost > b.Result.Boost
 	}
 	if a.Facts.SubscriptionHits != b.Facts.SubscriptionHits {
 		return a.Facts.SubscriptionHits > b.Facts.SubscriptionHits

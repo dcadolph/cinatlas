@@ -143,6 +143,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /globe", s.handleGlobe)
 	mux.HandleFunc("GET /globe/pins", s.handleGlobePins)
 	mux.HandleFunc("GET /fit", s.handleFit)
+	mux.HandleFunc("GET /people/suggest", s.handlePeopleSuggest)
 	mux.Handle("GET /static/", cacheStatic(http.FileServerFS(siteFS)))
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
 	mux.HandleFunc("/", s.handleNotFound)

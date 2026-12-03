@@ -20,6 +20,7 @@ Disallow: /sin
 Disallow: /fit
 Disallow: /globe
 Disallow: /place
+Disallow: /people
 `
 
 // handleRobots serves the crawl policy.

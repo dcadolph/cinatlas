@@ -71,6 +71,44 @@ func TestDiscoverQueryParams(t *testing.T) {
 	}
 }
 
+// TestDiscoverCastFilter checks that all-of cast joins with commas, any-of cast joins
+// with pipes, and all-of wins when both are set.
+func TestDiscoverCastFilter(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantCast string
+		In       DiscoverQuery
+	}{{ // Test 0: All-of cast joins with commas.
+		In: DiscoverQuery{WithCast: []int{1, 2}}, WantCast: "1,2",
+	}, { // Test 1: Any-of cast joins with pipes.
+		In: DiscoverQuery{WithAnyCast: []int{3, 4, 5}}, WantCast: "3|4|5",
+	}, { // Test 2: All-of cast wins when both are set.
+		In: DiscoverQuery{WithCast: []int{1}, WithAnyCast: []int{3}}, WantCast: "1",
+	}, { // Test 3: No cast filter leaves the parameter out.
+		In: DiscoverQuery{}, WantCast: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var query url.Values
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/discover/movie" {
+					query = r.URL.Query()
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"results":[]}`))
+			}))
+			t.Cleanup(srv.Close)
+			if _, err := newClient(t, srv).Discover(context.Background(), test.In); err != nil {
+				t.Fatalf("Discover: %v", err)
+			}
+			if diff := cmp.Diff(test.WantCast, query.Get("with_cast")); diff != "" {
+				t.Errorf("with_cast mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestCertification checks US selection, empty-entry skipping, and the missing case.
 func TestCertification(t *testing.T) {
 	t.Parallel()

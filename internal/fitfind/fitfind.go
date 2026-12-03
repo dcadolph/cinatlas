@@ -23,6 +23,10 @@ const workers = 8
 // maxResults caps the returned result list.
 const maxResults = 24
 
+// maxFavorites caps the favorite people sent in one discover query, which keeps the
+// request URL short.
+const maxFavorites = 20
+
 // Result is one passing film with its fit outcome.
 type Result struct {
 	// Movie is the film with certification and availability attached.
@@ -33,6 +37,10 @@ type Result struct {
 	Penalty int `json:"penalty,omitempty"`
 	// SubscriptionHits counts services the family already has carrying the film.
 	SubscriptionHits int `json:"subscriptionHits,omitempty"`
+	// Boost counts members' favorites in the cast, higher first among equal penalties.
+	Boost int `json:"boost,omitempty"`
+	// Favored names each favorite in the cast and whose favorite it is.
+	Favored []string `json:"favored,omitempty"`
 }
 
 // Finder discovers candidates and scores them against a family profile.
@@ -69,14 +77,24 @@ func (f *Finder) Find(ctx context.Context, profile family.Profile,
 	return results, excluded, nil
 }
 
-// candidates pulls popular films at or under the profile's lowest ceiling, deduped.
-// The first page must succeed; later pages are best effort.
+// candidates pulls popular films at or under the profile's lowest ceiling, deduped,
+// led by the most popular films starring any member's favorites. The first popular
+// page must succeed; the favorites page and later pages are best effort.
 func (f *Finder) candidates(ctx context.Context, profile family.Profile) ([]model.Movie, error) {
 	ceiling := profile.LowestCeiling()
-	movies, err := f.tmdb.Discover(ctx, tmdb.DiscoverQuery{CertificationLTE: ceiling})
+	var movies []model.Movie
+	if ids := favoriteIDs(profile); len(ids) > 0 {
+		favs, err := f.tmdb.Discover(ctx, tmdb.DiscoverQuery{CertificationLTE: ceiling, WithAnyCast: ids})
+		if err != nil {
+			f.log.Error("fit favorites discover failed", "err", err)
+		}
+		movies = append(movies, favs...)
+	}
+	popular, err := f.tmdb.Discover(ctx, tmdb.DiscoverQuery{CertificationLTE: ceiling})
 	if err != nil {
 		return nil, err
 	}
+	movies = append(movies, popular...)
 	for page := 2; page <= maxPages; page++ {
 		more, err := f.tmdb.Discover(ctx, tmdb.DiscoverQuery{CertificationLTE: ceiling, Page: page})
 		if err != nil {
@@ -138,6 +156,32 @@ func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
 	return results, excluded
 }
 
+// favoriteIDs returns every member's favorite person ids once each, in profile
+// order, capped at maxFavorites.
+func favoriteIDs(profile family.Profile) []int {
+	seen := map[int]bool{}
+	var ids []int
+	for _, m := range profile.Members {
+		for _, fav := range m.Favorites {
+			if fav.ID == 0 || seen[fav.ID] || len(ids) == maxFavorites {
+				continue
+			}
+			seen[fav.ID] = true
+			ids = append(ids, fav.ID)
+		}
+	}
+	return ids
+}
+
+// castIDs returns the TMDB person ids of a film's billed cast.
+func castIDs(m model.Movie) []int {
+	ids := make([]int, 0, len(m.Cast))
+	for _, p := range m.Cast {
+		ids = append(ids, p.TMDBID)
+	}
+	return ids
+}
+
 // ranked rebuilds the ranking inputs from a scored result.
 func ranked(r Result) family.Ranked {
 	return family.Ranked{
@@ -145,7 +189,7 @@ func ranked(r Result) family.Ranked {
 			SubscriptionHits: r.SubscriptionHits,
 			Popularity:       r.Movie.Popularity,
 		},
-		Result: family.FitResult{Penalty: r.Penalty},
+		Result: family.FitResult{Penalty: r.Penalty, Boost: r.Boost},
 	}
 }
 
@@ -185,10 +229,13 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		m = *full
 	}
 	hits := model.TagOwnership(m.Availability, services...)
+	boost, favored := family.Favored(profile, castIDs(m))
 	return Result{
 		Movie:            m,
 		Unverified:       fit.Unverified,
 		Penalty:          fit.Penalty,
 		SubscriptionHits: hits,
+		Boost:            boost,
+		Favored:          favored,
 	}, true
 }

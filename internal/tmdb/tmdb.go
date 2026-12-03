@@ -599,17 +599,20 @@ type personDTO struct {
 	IMDBID          string           `json:"imdb_id"`
 	KnownFor        string           `json:"known_for_department"`
 	ProfilePath     string           `json:"profile_path"`
+	KnownForArr     []knownForDTO    `json:"known_for"`
 	CombinedCredits combinedCredited `json:"combined_credits"`
 }
 
-// toModel converts the DTO to the shared person type.
+// toModel converts the DTO to the shared person type. Search results carry a
+// known-for list and full lookups do not, so KnownTitle is set only for the former.
 func (p personDTO) toModel() model.Person {
 	return model.Person{
-		TMDBID:   p.ID,
-		IMDBID:   p.IMDBID,
-		Name:     p.Name,
-		KnownFor: p.KnownFor,
-		PhotoURL: imageURL("w185", p.ProfilePath),
+		TMDBID:     p.ID,
+		IMDBID:     p.IMDBID,
+		Name:       p.Name,
+		KnownFor:   p.KnownFor,
+		KnownTitle: firstKnownTitle(p.KnownForArr),
+		PhotoURL:   imageURL("w185", p.ProfilePath),
 	}
 }
 

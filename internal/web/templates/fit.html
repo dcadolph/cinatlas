@@ -94,6 +94,54 @@
     color: var(--dim, #a3a4ab);
   }
   .fit-meta { font-size: 13px; color: var(--dim, #a3a4ab); margin-top: 4px; }
+  .fit-meta.favored { color: var(--gold, #e8b13c); }
+  .fav-picker { position: relative; max-width: 420px; }
+  .fav-picker input {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.3);
+    color: inherit;
+    font: inherit;
+  }
+  .fav-list {
+    position: absolute;
+    left: 0; right: 0; top: calc(100% + 4px);
+    z-index: 30;
+    margin: 0; padding: 4px;
+    list-style: none;
+    border: 1px solid rgba(232, 177, 60, 0.35);
+    border-radius: 10px;
+    background: rgba(12, 14, 20, 0.97);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+  .fav-list li {
+    display: flex; gap: 10px; align-items: center;
+    padding: 6px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .fav-list li[aria-selected="true"], .fav-list li:hover { background: rgba(232, 177, 60, 0.14); }
+  .fav-list img, .fav-list .fav-noimg {
+    width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .fav-list .fav-known { color: var(--dim, #a3a4ab); font-size: 12px; }
+  .fav-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .fav-chip {
+    display: inline-flex; gap: 6px; align-items: center;
+    padding: 3px 4px 3px 10px;
+    border: 1px solid rgba(232, 177, 60, 0.5);
+    border-radius: 999px;
+    font-size: 13px;
+  }
+  .fav-chip button {
+    background: none; border: none; color: var(--dim, #a3a4ab);
+    cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px;
+  }
+  .fav-chip button:hover { color: var(--fg, #f0efec); }
 </style>
 </head>
 <body>
@@ -103,8 +151,9 @@
 <main class="fit-wrap">
   <h1>Family fit</h1>
   <p class="fit-intro">Add everyone watching. Set each person's rating ceiling, the content they
-  cannot handle, and the genres they would rather skip. Cinatlas finds popular films that pass
-  everyone at once, with what you can already stream ranked first.</p>
+  cannot handle, the genres they would rather skip, and the actors they love. Cinatlas finds
+  popular films that pass everyone at once. Fewer skips rank first, then favorites, then what you
+  can already stream.</p>
   {{if not .ContentChecks}}
   <p class="fit-note">Content checks are not configured on this server, so trigger vetoes show as
   unverified. Rating ceilings still apply.</p>
@@ -159,6 +208,15 @@
           {{range .Genres}}<label><input type="checkbox" value="{{.}}">{{.}}</label>{{end}}
         </div>
       </div>
+      <div class="veto-group">
+        <span>Favorite actors (ranks higher, but never past someone's skip):</span>
+        <div class="fav-picker">
+          <input type="text" class="fav-input" placeholder="Add an actor…" autocomplete="off"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Add a favorite actor">
+          <ul class="fav-list" role="listbox" hidden></ul>
+        </div>
+        <div class="fav-chips"></div>
+      </div>
     </div>
   </template>
 
@@ -179,6 +237,7 @@
             {{if .Unverified}}<span class="unverified-badge" title="{{range .Unverified}}{{.}}. {{end}}">unverified</span>{{end}}
           </span>
         </span>
+        {{if .Favored}}<span class="fit-meta favored">★ {{range $i, $f := .Favored}}{{if $i}}, {{end}}{{$f}}{{end}}</span>{{end}}
         {{if .SubscriptionHits}}<span class="fit-meta">On your services</span>{{end}}
       </a>
       {{end}}
