@@ -51,7 +51,12 @@ func runServe(ctx context.Context, args []string) int {
 	if !hosted {
 		openBrowser(ctx, siteURL)
 	}
-	if err := http.Serve(listener, server.Routes()); err != nil {
+	secret := os.Getenv("CINATLAS_ORIGIN_SECRET")
+	if hosted && secret == "" {
+		log.Warn("origin secret not set: the host answers direct requests")
+	}
+	handler := web.RequireOrigin(secret, server.Routes())
+	if err := http.Serve(listener, handler); err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas serve:", err)
 		return CodeError
 	}

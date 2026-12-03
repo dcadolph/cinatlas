@@ -1,0 +1,61 @@
+name: ci
+
+# Test every push and pull request, and deploy main only after the tests pass.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Container builds
+        run: docker build -t cinatlas:ci .
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy to Fly
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --wait-timeout 300
+
+      - name: Smoke test the live origin
+        env:
+          ORIGIN_SECRET: ${{ secrets.CINATLAS_ORIGIN_SECRET }}
+        run: |
+          set -euo pipefail
+          base=https://cinatlas.fly.dev
+          check() {
+            got=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 5 --retry-all-errors "$@")
+            echo "$got $*" | sed "s/$ORIGIN_SECRET/<redacted>/g"
+            [ "$got" = "$want" ]
+          }
+          want=200 check "$base/healthz"
+          want=403 check "$base/"
+          for path in / /globe /find /doubles /sin; do
+            want=200 check -H "X-Cinatlas-Origin: $ORIGIN_SECRET" "$base$path"
+          done

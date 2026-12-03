@@ -19,9 +19,17 @@ to coordinates and link straight to Google Maps and Google Earth.
 
 ## Deploy
 
-The site runs on Render as a Docker web service defined by `render.yaml`. Set
-`CINATLAS_TMDB_KEY` in the service environment and add a custom domain in the
-service settings. With auto-deploy on, pushes to `main` ship automatically.
+The site runs on Fly as one always-on machine defined by `fly.toml`, behind Cloudflare. A push to
+`main` runs the tests, deploys only when they pass, and then smoke tests the live machine.
+
+The machine answers only requests that carry the origin secret, which Cloudflare adds to every
+request it forwards, so direct hits on the host get a 403. `/healthz` always answers, for Fly's
+health checks.
+
+Fly secrets: `CINATLAS_TMDB_KEY`, `CINATLAS_DDTD_KEY`, and `CINATLAS_ORIGIN_SECRET`. GitHub
+secrets: `FLY_API_TOKEN` (a deploy token for the app) and `CINATLAS_ORIGIN_SECRET` (the same
+value, for the smoke test). In Cloudflare, a request header transform rule sets
+`X-Cinatlas-Origin` to the secret on every request to the zone.
 
 ## Install
 
