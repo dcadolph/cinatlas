@@ -1,8 +1,12 @@
 // globe.js drives the cinatlas globe in three modes. Movie mode reads its pins
 // from an inline JSON block. Person mode fetches every filming pin across a
 // person's scoped filmography from /globe/pins and supports live filtering and
-// a focused/all scope toggle. Landing mode shows a slowly spinning empty globe
-// behind the "whose atlas?" prompt.
+// a focused/all scope toggle. Landing mode shows a slowly turning globe behind
+// the "whose atlas?" prompt.
+//
+// Every view opens on the whole Earth. Once the pins are known the globe turns
+// to face them and then flies down to frame them, and the world button pulls
+// back out to the whole Earth and returns to the pins.
 
 (function () {
   "use strict";
@@ -12,36 +16,44 @@
     return;
   }
   var mode = mount.getAttribute("data-mode");
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var mapEl = document.getElementById("map");
+
+  // Spin speed for the idle globe, in degrees of longitude per second.
+  var spinRate = 6;
+  // Seconds of quiet after a drag before the landing globe turns again.
+  var spinResume = 4;
+  // Camera timings for the opening move, in milliseconds.
+  var turnMs = 1600;
+  var diveMs = 2600;
+  // Zoom below which the street map's labels stay hidden.
+  var labelZoom = 3.5;
 
   var map = new maplibregl.Map({
     container: "map",
-    style: {
-      version: 8,
-      sources: {
-        carto: {
-          type: "raster",
-          tiles: [
-            "https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png",
-            "https://b.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png",
-            "https://c.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png"
-          ],
-          tileSize: 256,
-          attribution: "© OpenStreetMap contributors © CARTO"
-        }
-      },
-      layers: [
-        { id: "space", type: "background", paint: { "background-color": "#05060a" } },
-        { id: "carto", type: "raster", source: "carto", paint: { "raster-opacity": 0.92 } }
-      ]
-    },
-    center: [0, 20],
-    zoom: 1.7,
-    pitch: mode === "person" ? 12 : 0,
+    style: "https://tiles.openfreemap.org/styles/dark",
+    center: [-40, 18],
+    zoom: worldZoom(),
+    minZoom: 0,
+    renderWorldCopies: false,
+    pitch: 0,
     attributionControl: { compact: true }
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+  var world = newWorldControl();
+  map.addControl(world, "top-right");
+  var spin = newSpinner();
+
+  // The street map's style names a few icons its sprite does not carry. An
+  // empty image stands in, so they draw nothing and log nothing.
+  map.on("styleimagemissing", function (e) {
+    if (!map.hasImage(e.id)) {
+      map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+    }
+  });
 
   map.on("style.load", function () {
+    addEarth();
     try {
       map.setProjection({ type: "globe" });
     } catch (e) {
@@ -64,7 +76,7 @@
   });
 
   if (mode === "landing") {
-    spinIdle();
+    map.on("load", function () { spin.start(true); });
     return;
   }
   if (mode === "movie") {
@@ -72,7 +84,195 @@
     return;
   }
   if (mode === "person") {
+    map.on("load", function () { spin.start(false); });
     setupPerson();
+  }
+
+  // addEarth lays NASA's night imagery over the street map's fills, under its
+  // labels, so the whole Earth reads as a lit planet and the streets take
+  // over as the camera comes down.
+  function addEarth() {
+    map.addSource("earth", {
+      type: "raster",
+      tiles: [
+        "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/" +
+          "GoogleMapsCompatible_Level8/{z}/{y}/{x}.png"
+      ],
+      // NASA serves 256 px tiles. Asking for them as 128 px pulls one zoom
+      // level sharper, which keeps the lights crisp on dense screens.
+      tileSize: 128,
+      maxzoom: 8,
+      attribution: "Imagery NASA Earth Observatory"
+    });
+    var firstLabel;
+    map.getStyle().layers.forEach(function (layer) {
+      if (layer.type !== "symbol") {
+        return;
+      }
+      firstLabel = firstLabel || layer.id;
+      // Labels wait until the lights give way to streets, so the whole Earth stays clean.
+      map.setLayerZoomRange(layer.id, Math.max(layer.minzoom || 0, labelZoom), layer.maxzoom || 24);
+    });
+    var fade = ["interpolate", ["linear"], ["zoom"], 3.5, 1, 6, 0];
+    map.addLayer({
+      id: "earth",
+      type: "raster",
+      source: "earth",
+      paint: { "raster-opacity": fade, "raster-fade-duration": 200 }
+    }, firstLabel);
+    // NASA's tiles end in a column darker than their ocean at the date line,
+    // which the globe shows as a seam down the Pacific. A hairline of the
+    // ocean's own color covers it, skipping the land the line crosses at
+    // Chukotka and Antarctica.
+    map.addSource("dateline", { type: "geojson", data: dateline([[-77, 64.5], [71.8, 85]]) });
+    map.addLayer({
+      id: "dateline",
+      type: "line",
+      source: "dateline",
+      paint: { "line-color": "#04050f", "line-width": 3, "line-opacity": fade }
+    }, firstLabel);
+  }
+
+  // dateline returns the 180th meridian over the given latitude spans, with a
+  // point every degree so the line follows the curve of the globe.
+  function dateline(spans) {
+    return {
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "MultiLineString",
+        coordinates: spans.map(function (span) {
+          var line = [];
+          for (var lat = span[0]; lat < span[1]; lat++) {
+            line.push([180, lat]);
+          }
+          line.push([180, span[1]]);
+          return line;
+        })
+      }
+    };
+  }
+
+  // worldZoom returns the zoom at which the whole globe fills most of the
+  // shorter side of the viewport. MapLibre's world is 512 px around at zoom 0,
+  // so the globe's diameter is 512 * 2^z / pi.
+  function worldZoom() {
+    var side = Math.min(mapEl.clientWidth || window.innerWidth, mapEl.clientHeight || window.innerHeight);
+    return Math.max(0, Math.log2((0.8 * side * Math.PI) / 512));
+  }
+
+  // centroid returns the point the globe should face for a set of pins: the
+  // circular mean of longitude, so pins either side of the antimeridian
+  // average correctly, and the plain mean of latitude.
+  function centroid(pins) {
+    var x = 0, y = 0, lat = 0;
+    pins.forEach(function (pin) {
+      var r = pin.lon * Math.PI / 180;
+      x += Math.cos(r);
+      y += Math.sin(r);
+      lat += pin.lat;
+    });
+    var lon = (x === 0 && y === 0) ? 0 : Math.atan2(y, x) * 180 / Math.PI;
+    return [lon, Math.max(-60, Math.min(60, lat / pins.length))];
+  }
+
+  // newSpinner turns the globe slowly about its axis until the reader touches
+  // it. With resume set, it starts again after a few quiet seconds.
+  function newSpinner() {
+    var running = false, resume = false, last = 0, timer = 0, frameId = 0;
+    function step(now) {
+      if (!running) {
+        return;
+      }
+      if (last && !map.isMoving()) {
+        var c = map.getCenter();
+        map.setCenter([c.lng + spinRate * (now - last) / 1000, c.lat]);
+      }
+      last = now;
+      frameId = requestAnimationFrame(step);
+    }
+    function halt() {
+      running = false;
+      last = 0;
+      cancelAnimationFrame(frameId);
+    }
+    function touched() {
+      if (!running && !resume) {
+        return;
+      }
+      halt();
+      clearTimeout(timer);
+      if (resume) {
+        timer = setTimeout(function () { start(true); }, spinResume * 1000);
+      }
+    }
+    function start(again) {
+      resume = again;
+      if (reduceMotion || running) {
+        return;
+      }
+      running = true;
+      frameId = requestAnimationFrame(step);
+    }
+    ["mousedown", "touchstart", "wheel", "dragstart"].forEach(function (ev) {
+      map.on(ev, touched);
+    });
+    return {
+      start: start,
+      stop: function () { resume = false; clearTimeout(timer); halt(); }
+    };
+  }
+
+  // newWorldControl builds a map button that pulls back to the whole Earth
+  // and, pressed again from there, returns to the pins. It stays hidden until
+  // the pins have a home view to return to.
+  function newWorldControl() {
+    var ctl = { home: null, box: null, btn: null };
+    ctl.onAdd = function () {
+      ctl.box = document.createElement("div");
+      ctl.box.className = "maplibregl-ctrl maplibregl-ctrl-group";
+      ctl.btn = document.createElement("button");
+      ctl.btn.type = "button";
+      ctl.btn.className = "world-btn";
+      ctl.btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" ' +
+        'stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/>' +
+        '<ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 7.5h14M5 16.5h14"/></svg>';
+      ctl.btn.addEventListener("click", ctl.toggle);
+      ctl.box.appendChild(ctl.btn);
+      map.on("moveend", ctl.label);
+      ctl.label();
+      return ctl.box;
+    };
+    ctl.onRemove = function () {
+      map.off("moveend", ctl.label);
+      ctl.box.remove();
+    };
+    // atWorld reports whether the camera is pulled back to the whole Earth.
+    ctl.atWorld = function () {
+      return map.getZoom() <= worldZoom() + 0.5;
+    };
+    // label names the button for what a press does next.
+    ctl.label = function () {
+      if (!ctl.btn) {
+        return;
+      }
+      var text = ctl.atWorld() ? "Back to the pins" : "Whole world";
+      ctl.btn.title = text;
+      ctl.btn.setAttribute("aria-label", text);
+      ctl.box.style.display = ctl.home ? "" : "none";
+    };
+    // toggle flies out to the whole Earth, or back to the pins from there.
+    ctl.toggle = function () {
+      spin.stop();
+      if (ctl.home && ctl.atWorld()) {
+        ctl.home(true);
+        return;
+      }
+      var c = map.getCenter();
+      map.flyTo({ center: [c.lng, Math.max(-30, Math.min(30, c.lat))], zoom: worldZoom(), pitch: 0, bearing: 0,
+        duration: reduceMotion ? 0 : diveMs, essential: true });
+    };
+    return ctl;
   }
 
   // readMoviePins parses the inline pin block written by the movie template.
@@ -126,6 +326,7 @@
   function addPins(pins, clickable) {
     var entries = [];
     var bounds = new maplibregl.LngLatBounds();
+    var west = westEdge(pins);
     pins.forEach(function (pin) {
       var popup = new maplibregl.Popup({ offset: 16, closeButton: false }).setDOMContent(buildPopup(pin));
       var el = document.createElement("div");
@@ -142,12 +343,32 @@
       if (clickable && pin.movieUrl) {
         el.addEventListener("click", function () { window.location = pin.movieUrl; });
       }
-      bounds.extend([pin.lon, pin.lat]);
+      bounds.extend([pin.lon < west ? pin.lon + 360 : pin.lon, pin.lat]);
       var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
       entries.push({ marker: marker, hay: hay });
     });
     frame(pins, bounds);
     return entries;
+  }
+
+  // westEdge returns the western edge of the narrowest band of longitude that
+  // holds every pin. The band leaves out the widest empty stretch between
+  // neighboring pins, so a film shot in California and Sydney frames across the
+  // Pacific instead of around the rest of the world.
+  function westEdge(pins) {
+    var lons = pins.map(function (pin) { return pin.lon; }).sort(function (a, b) { return a - b; });
+    if (lons.length < 2) {
+      return -180;
+    }
+    var edge = lons[0];
+    var widest = lons[0] + 360 - lons[lons.length - 1];
+    for (var i = 1; i < lons.length; i++) {
+      if (lons[i] - lons[i - 1] > widest) {
+        widest = lons[i] - lons[i - 1];
+        edge = lons[i];
+      }
+    }
+    return edge;
   }
 
   // buildPopup renders the hover card for one pin.
@@ -223,31 +444,55 @@
     countEl.textContent = msg;
   }
 
-  // frame fits the map to the pins, or notes when there are none.
+  // frame opens on the whole Earth turned to face the pins, then flies down to
+  // frame them, or notes when there are none. A touch during the opening move
+  // leaves the camera where the reader put it.
   function frame(pins, bounds) {
-    if (pins.length > 1) {
-      map.fitBounds(bounds, { padding: 90, maxZoom: 8, duration: 1600 });
-    } else if (pins.length === 1) {
-      map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 5.5, duration: 1600 });
-    } else if (mode === "movie") {
-      var note = document.createElement("div");
-      note.className = "empty-note";
-      note.textContent = "No pinned coordinates for this film yet.";
-      document.body.appendChild(note);
+    spin.stop();
+    if (pins.length === 0) {
+      if (mode === "movie") {
+        var note = document.createElement("div");
+        note.className = "empty-note";
+        note.textContent = "No pinned coordinates for this film yet.";
+        document.body.appendChild(note);
+      }
+      return;
     }
-  }
-
-  // spinIdle rotates the empty landing globe slowly for atmosphere.
-  function spinIdle() {
-    var lon = 0;
-    map.on("load", function () {
-      setInterval(function () {
-        if (map.isMoving()) {
-          return;
+    var focus = centroid(pins);
+    var person = mode === "person";
+    var dive = function (animate) {
+      var ms = animate && !reduceMotion ? diveMs : 0;
+      if (pins.length > 1) {
+        var pad = 90;
+        if (person) {
+          pad = window.innerWidth > 720 ? { top: 90, bottom: 90, left: 380, right: 90 }
+            : { top: 260, bottom: 50, left: 40, right: 40 };
         }
-        lon = (lon + 1.2) % 360;
-        map.easeTo({ center: [lon > 180 ? lon - 360 : lon, 20], duration: 900, easing: function (t) { return t; } });
-      }, 900);
+        map.fitBounds(bounds, { padding: pad, maxZoom: 8, pitch: person ? 12 : 0, duration: ms, essential: true });
+      } else {
+        map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 5.5, duration: ms, essential: true });
+      }
+    };
+    world.home = dive;
+    world.label();
+    if (reduceMotion) {
+      dive(false);
+      return;
+    }
+    var cancelled = false;
+    var cancel = function () { cancelled = true; };
+    map.once("mousedown", cancel);
+    map.once("touchstart", cancel);
+    map.once("wheel", cancel);
+    map.easeTo({ center: focus, zoom: worldZoom(), duration: turnMs, essential: true,
+      easing: function (t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; } });
+    map.once("moveend", function () {
+      map.off("mousedown", cancel);
+      map.off("touchstart", cancel);
+      map.off("wheel", cancel);
+      if (!cancelled) {
+        setTimeout(function () { dive(true); }, 250);
+      }
     });
   }
 })();
