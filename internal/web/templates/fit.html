@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css">
-<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+<link rel="icon" type="image/png" href="{{asset "logo.png"}}">
 <style>
   .fit-wrap { max-width: 1080px; margin: 0 auto; padding: 24px 22px 80px; }
   .fit-intro { color: var(--dim, #a3a4ab); max-width: 68ch; }
@@ -249,7 +249,7 @@
   {{end}}
 </main>
 
-<script src="/static/prefs.js"></script>
-<script src="/static/fit.js"></script>
+<script src="{{asset "prefs.js"}}"></script>
+<script src="{{asset "fit.js"}}"></script>
 </body>
 </html>

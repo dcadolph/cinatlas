@@ -117,7 +117,9 @@ The CLI is a thin shell over small packages a web server reuses without change.
   Successful GET responses land on disk and answer repeat questions without the
   network. Cache keys strip the API key.
 - `internal/web` is the site: templates and static assets embedded, handlers over
-  the same packages, plus the interactive globe.
+  the same packages, plus the interactive globe. Pages link each static file with
+  a hash of its content in the URL, so a deploy that changes a file changes its
+  URL, and browsers and the edge can keep each version for a year.
 - `internal/model` holds the shared types; `internal/render` the human CLI output;
   `internal/jsonutil` and `internal/logutil` centralize output and logging.
 

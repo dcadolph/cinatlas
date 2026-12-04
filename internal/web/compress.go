@@ -31,14 +31,6 @@ func (s *Server) handleRobots(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(robotsTxt))
 }
 
-// cacheStatic adds client caching to the static file server.
-func cacheStatic(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", staticMaxAge)
-		next.ServeHTTP(w, r)
-	})
-}
-
 // gzipWriter compresses the response body and drops the Content-Length the
 // inner handler computed for the uncompressed form.
 type gzipWriter struct {

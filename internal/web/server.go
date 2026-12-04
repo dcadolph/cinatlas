@@ -66,6 +66,8 @@ type Server struct {
 	sin *sin.Finder
 	// tmpl holds the parsed page templates.
 	tmpl *template.Template
+	// assets maps each static file name to its content version.
+	assets map[string]string
 	// log receives request diagnostics.
 	log *slog.Logger
 }
@@ -84,7 +86,12 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 	if log == nil {
 		panic("web.New: logger required")
 	}
+	assets, err := assetVersions(siteFS)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
 	tmpl, err := template.New("site").Funcs(template.FuncMap{
+		"asset":     assetURL(assets),
 		"runtime":   formatRuntime,
 		"rating":    formatRating,
 		"shortDate": formatShortDate,
@@ -103,6 +110,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		finder:   fitfind.New(client, triggers, log),
 		sin:      sin.New(client, log),
 		tmpl:     tmpl,
+		assets:   assets,
 		log:      log,
 	}, nil
 }
@@ -146,7 +154,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /people/suggest", s.handlePeopleSuggest)
 	mux.HandleFunc("GET /watch/panel", s.handleWatchPanel)
 	mux.HandleFunc("GET /watch/badges", s.handleWatchBadges)
-	mux.Handle("GET /static/", cacheStatic(http.FileServerFS(siteFS)))
+	mux.Handle("GET /static/", cacheStatic(s.assets, http.FileServerFS(siteFS)))
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
 	mux.HandleFunc("/", s.handleNotFound)
 	return compress(mux)

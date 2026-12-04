@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/maplibre-gl-5.24.1.css">
-<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="stylesheet" href="{{asset "maplibre-gl-5.24.1.css"}}">
+<link rel="icon" type="image/png" href="{{asset "logo.png"}}">
 <style>
   :root {
     --bg: #08090c;
@@ -238,9 +238,9 @@
 </div>
 {{end}}
 
-<script src="/static/maplibre-gl-5.24.1.js"></script>
-<script src="/static/globe.js"></script>
-<script src="/static/hints.js"></script>
+<script src="{{asset "maplibre-gl-5.24.1.js"}}"></script>
+<script src="{{asset "globe.js"}}"></script>
+<script src="{{asset "hints.js"}}"></script>
 
 </body>
 </html>
