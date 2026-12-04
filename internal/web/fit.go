@@ -7,12 +7,20 @@ import (
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/family"
 	"github.com/dcadolph/cinatlas/internal/fitfind"
+	"github.com/dcadolph/cinatlas/internal/model"
 )
 
 // fitGenres lists the TMDB genre names offered as soft vetoes.
 var fitGenres = []string{
 	"Horror", "Thriller", "Music", "Romance", "Documentary",
 	"Science Fiction", "Animation", "War", "Western",
+}
+
+// fitFavoriteGenres lists the TMDB movie genre names offered as favorites.
+var fitFavoriteGenres = []string{
+	"Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama",
+	"Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance",
+	"Science Fiction", "Thriller", "War", "Western",
 }
 
 // fitData is everything the fit page render needs.
@@ -25,6 +33,8 @@ type fitData struct {
 	Categories []ddd.Category
 	// Genres lists the genre names offered as soft vetoes.
 	Genres []string
+	// FavoriteGenres lists the genre names offered as favorites.
+	FavoriteGenres []string
 	// Results are the passing films, best fit first.
 	Results []fitfind.Result
 	// Excluded counts the candidates that failed someone's constraints.
@@ -41,7 +51,12 @@ type fitData struct {
 // handleFit renders the family fit page: a profile builder, and when a profile
 // arrives, the films that pass every member's constraints.
 func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
-	data := fitData{Categories: ddd.Catalog, Genres: fitGenres, ContentChecks: s.triggers != nil}
+	data := fitData{
+		Categories:     ddd.Catalog,
+		Genres:         fitGenres,
+		FavoriteGenres: fitFavoriteGenres,
+		ContentChecks:  s.triggers != nil,
+	}
 	data.Services = strings.TrimSpace(r.URL.Query().Get("services"))
 	param := strings.TrimSpace(r.URL.Query().Get("p"))
 	if param == "" {
@@ -89,17 +104,18 @@ type suggestion struct {
 	Known string `json:"known,omitempty"`
 }
 
-// handlePeopleSuggest answers the favorites picker with actors matching the typed
-// text, best match first. Only people known for acting are offered, since a favorite
-// counts when it appears in a film's cast.
+// handlePeopleSuggest answers the favorites pickers with people matching the typed
+// text, best match first. The actor picker offers only people known for acting, since
+// a favorite actor counts when they appear in a film's cast. The director picker, with
+// role=director, offers people known for directing first and then everyone else,
+// because many directors are filed under acting or writing.
 func (s *Server) handlePeopleSuggest(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if len([]rune(q)) > maxSuggestQuery {
 		q = string([]rune(q)[:maxSuggestQuery])
 	}
-	out := []suggestion{}
 	if len([]rune(q)) < 2 {
-		s.writeJSON(w, out)
+		s.writeJSON(w, []suggestion{})
 		return
 	}
 	people, err := s.tmdb.SearchPerson(r.Context(), q)
@@ -109,17 +125,33 @@ func (s *Server) handlePeopleSuggest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "lookup failed", http.StatusBadGateway)
 		return
 	}
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	s.writeJSON(w, suggestPeople(people, r.URL.Query().Get("role") == "director"))
+}
+
+// suggestPeople picks and orders the people a favorites picker offers, capped at
+// maxSuggest. Directors come first and everyone else follows when director is set;
+// otherwise only actors are kept.
+func suggestPeople(people []model.Person, director bool) []suggestion {
+	var first, rest []model.Person
 	for _, p := range people {
-		if p.KnownFor != "Acting" {
-			continue
+		switch {
+		case director && p.KnownFor == "Directing":
+			first = append(first, p)
+		case director:
+			rest = append(rest, p)
+		case p.KnownFor == "Acting":
+			first = append(first, p)
 		}
-		out = append(out, suggestion{ID: p.TMDBID, Name: p.Name, Photo: p.PhotoURL, Known: p.KnownTitle})
+	}
+	out := []suggestion{}
+	for _, p := range append(first, rest...) {
 		if len(out) == maxSuggest {
 			break
 		}
+		out = append(out, suggestion{ID: p.TMDBID, Name: p.Name, Photo: p.PhotoURL, Known: p.KnownTitle})
 	}
-	w.Header().Set("Cache-Control", "public, max-age=3600")
-	s.writeJSON(w, out)
+	return out
 }
 
 // splitServices parses the comma-separated services parameter into clean tokens.

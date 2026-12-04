@@ -153,6 +153,7 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 	}
 	movie := dto.toModel()
 	movie.Director = dto.Credits.director()
+	movie.DirectorIDs = dto.Credits.directorIDs()
 	movie.Cast = dto.Credits.castModels()
 	movie.IMDBURL = imdb.TitleURL(movie.IMDBID)
 	movie.IMDBLocationsURL = imdb.LocationsURL(movie.IMDBID)
@@ -487,6 +488,32 @@ func (c *HTTPClient) genreMap(ctx context.Context) map[int]string {
 	return out
 }
 
+// MovieGenreIDs resolves movie genre names to TMDB genre ids, case insensitive, in
+// the order given. Names the movie genre list does not hold are skipped. It is
+// best effort: when the list cannot be fetched it returns nil.
+func (c *HTTPClient) MovieGenreIDs(ctx context.Context, names []string) []int {
+	if len(names) == 0 {
+		return nil
+	}
+	var list struct {
+		Genres []genreDTO `json:"genres"`
+	}
+	if err := c.get(ctx, "/genre/movie/list", nil, &list); err != nil {
+		return nil
+	}
+	byName := make(map[string]int, len(list.Genres))
+	for _, g := range list.Genres {
+		byName[strings.ToLower(g.Name)] = g.ID
+	}
+	var ids []int
+	for _, name := range names {
+		if id, ok := byName[strings.ToLower(strings.TrimSpace(name))]; ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // get performs a GET against the API and decodes the JSON body into out.
 func (c *HTTPClient) get(ctx context.Context, path string, q url.Values, out any) error {
 	if q == nil {
@@ -644,6 +671,20 @@ func (c creditsDTO) director() string {
 		}
 	}
 	return ""
+}
+
+// directorIDs returns the person ids of every credited director, once each, in
+// credit order.
+func (c creditsDTO) directorIDs() []int {
+	var ids []int
+	seen := map[int]bool{}
+	for _, m := range c.Crew {
+		if m.Job == "Director" && m.ID != 0 && !seen[m.ID] {
+			seen[m.ID] = true
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
 }
 
 // castModels converts billed cast to the shared person type.

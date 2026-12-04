@@ -86,6 +86,7 @@ func TestMovie(t *testing.T) {
 		Year:        1995,
 		ReleaseDate: "1995-12-15",
 		Director:    "Michael Mann",
+		DirectorIDs: []int{20},
 		Tagline:     "A Los Angeles crime saga.",
 		Runtime:     170,
 		Rating:      7.9,

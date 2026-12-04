@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/family"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
@@ -200,5 +202,128 @@ func TestFindFavorites(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestFindFavoriteDirectorsAndGenres checks that films by favorite directors and in
+// liked genres join the candidates and rank above more popular films, that a favorite
+// director outranks a more popular liked genre, and that a soft veto still outranks a
+// favorite director.
+func TestFindFavoriteDirectorsAndGenres(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/discover/movie", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case q.Get("page") != "":
+			_, _ = w.Write([]byte(`{"results":[]}`))
+		case q.Get("with_crew") == "70":
+			_, _ = w.Write([]byte(`{"results":[
+				{"id":6,"title":"Director Film","release_date":"2019-01-01","popularity":3,"genre_ids":[18]},
+				{"id":7,"title":"Scary Director Film","release_date":"2018-01-01","popularity":80,"genre_ids":[27]}]}`))
+		case q.Get("with_genres") == "16":
+			_, _ = w.Write([]byte(`{"results":[
+				{"id":8,"title":"Cartoon","release_date":"2017-01-01","popularity":50,"genre_ids":[16]}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"results":[
+				{"id":1,"title":"Popular Film","release_date":"2020-01-01","popularity":90,"genre_ids":[18]}]}`))
+		}
+	})
+	routes := map[string]string{
+		"/genre/movie/list": `{"genres":[{"id":16,"name":"Animation"},{"id":18,"name":"Drama"},` +
+			`{"id":27,"name":"Horror"}]}`,
+		"/genre/tv/list":         `{"genres":[]}`,
+		"/movie/1/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"PG"}]}]}`,
+		"/movie/6/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"PG"}]}]}`,
+		"/movie/7/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"PG"}]}]}`,
+		"/movie/8/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G"}]}]}`,
+		"/movie/1": `{"id":1,"title":"Popular Film",` +
+			`"credits":{"crew":[{"id":99,"name":"Other","job":"Director"}]}}`,
+		"/movie/6": `{"id":6,"title":"Director Film",` +
+			`"credits":{"crew":[{"id":70,"name":"Greta Gerwig","job":"Director"}]}}`,
+		"/movie/7": `{"id":7,"title":"Scary Director Film",` +
+			`"credits":{"crew":[{"id":70,"name":"Greta Gerwig","job":"Director"}]}}`,
+		"/movie/8": `{"id":8,"title":"Cartoon"}`,
+	}
+	for path, body := range routes {
+		b := body
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(b)) })
+	}
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+	client, err := tmdb.New("testkey", tmdb.WithBaseURL(backend.URL), tmdb.WithHTTPClient(backend.Client()))
+	if err != nil {
+		t.Fatalf("tmdb.New: %v", err)
+	}
+	finder := New(client, nil, logutil.New("error"))
+	profile := family.Profile{Members: []family.Member{
+		{Name: "Sam", Directors: []family.Favorite{{ID: 70, Name: "Greta Gerwig"}}, Genres: []string{"Animation"}},
+		{Name: "Alex", SoftVetoes: []string{"Horror"}},
+	}}
+	results, _, err := finder.Find(context.Background(), profile, Viewer{})
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	type row struct {
+		Title      string
+		Boost      int
+		GenreBoost int
+		Penalty    int
+		Favored    []string
+	}
+	got := make([]row, 0, len(results))
+	for _, r := range results {
+		got = append(got, row{Title: r.Movie.Title, Boost: r.Boost, GenreBoost: r.GenreBoost,
+			Penalty: r.Penalty, Favored: r.Favored})
+	}
+	want := []row{
+		{Title: "Director Film", Boost: 1, Favored: []string{"Greta Gerwig (director) for Sam"}},
+		{Title: "Cartoon", GenreBoost: 1, Favored: []string{"Animation for Sam"}},
+		{Title: "Popular Film"},
+		{Title: "Scary Director Film", Boost: 1, Penalty: 1, Favored: []string{"Greta Gerwig (director) for Sam"}},
+	}
+	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestFindTriggerLookups checks content triggers are looked up only when some member
+// has a hard veto, since nothing else reads them.
+func TestFindTriggerLookups(t *testing.T) {
+	t.Parallel()
+	routes := map[string]string{
+		"/discover/movie": `{"results":[
+			{"id":1,"title":"Gentle Film","release_date":"2020-01-01","popularity":10}]}`,
+		"/genre/movie/list":      `{"genres":[]}`,
+		"/genre/tv/list":         `{"genres":[]}`,
+		"/movie/1/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G"}]}]}`,
+		"/movie/1":               `{"id":1,"title":"Gentle Film"}`,
+	}
+	tests := []struct {
+		WantCalls int32
+		Member    family.Member
+	}{{ // Test 0: No hard vetoes skips the lookup.
+		Member: family.Member{Name: "Sam", Ceiling: "PG", SoftVetoes: []string{"Horror"}}, WantCalls: 0,
+	}, { // Test 1: A hard veto looks the film up.
+		Member: family.Member{Name: "Sam", HardVetoes: []string{"animal-death"}}, WantCalls: 1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			source := ddd.TriggerSourceFunc(func(context.Context, string, int) (map[string]family.Trigger, error) {
+				calls.Add(1)
+				return map[string]family.Trigger{"animal-death": family.TriggerNo}, nil
+			})
+			finder := newFinder(t, routes)
+			finder.triggers = source
+			profile := family.Profile{Members: []family.Member{test.Member}}
+			if _, _, err := finder.Find(context.Background(), profile, Viewer{}); err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+			if diff := cmp.Diff(test.WantCalls, calls.Load()); diff != "" {
+				t.Errorf("calls mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

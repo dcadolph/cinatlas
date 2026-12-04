@@ -99,7 +99,10 @@ func TestFitBuilderPage(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, want 200", status)
 	}
-	for _, want := range []string{"Family fit", "member-template", "Add a person"} {
+	for _, want := range []string{
+		"Family fit", "member-template", "Add a person", "Add a director", "like-genres",
+		`value="Adventure"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
@@ -186,26 +189,37 @@ func TestFitUnverifiedWithoutTriggers(t *testing.T) {
 	}
 }
 
-// TestPeopleSuggest checks the favorites picker lookup: actors only, capped, short
-// queries skipped without an upstream call, and upstream failures reported.
+// TestPeopleSuggest checks the favorites picker lookups: actors only by default,
+// directors first then everyone else for the director picker, capped, short queries
+// skipped without an upstream call, and upstream failures reported.
 func TestPeopleSuggest(t *testing.T) {
 	t.Parallel()
 	site := newFitSite(t, nil)
 	tests := []struct {
 		Query      string
+		Role       string
+		WantKnown  string
 		WantStatus int
 		WantIDs    []int
 	}{{ // Test 0: Actors only, best match first, capped at six.
-		Query: "actor", WantStatus: http.StatusOK, WantIDs: []int{1, 2, 3, 4, 5, 6},
+		Query: "actor", WantStatus: http.StatusOK, WantIDs: []int{1, 2, 3, 4, 5, 6}, WantKnown: "Film 1",
 	}, { // Test 1: A one-letter query returns an empty list.
 		Query: "a", WantStatus: http.StatusOK, WantIDs: []int{},
 	}, { // Test 2: An upstream failure is a gateway error.
 		Query: "boom", WantStatus: http.StatusBadGateway,
+	}, { // Test 3: The director picker puts directors first, then everyone else, capped.
+		Query: "actor", Role: "director", WantStatus: http.StatusOK, WantIDs: []int{40, 1, 2, 3, 4, 5},
+	}, { // Test 4: The director picker skips short queries too.
+		Query: "a", Role: "director", WantStatus: http.StatusOK, WantIDs: []int{},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			status, body := fetch(t, site, "/people/suggest?q="+url.QueryEscape(test.Query))
+			path := "/people/suggest?q=" + url.QueryEscape(test.Query)
+			if test.Role != "" {
+				path += "&role=" + url.QueryEscape(test.Role)
+			}
+			status, body := fetch(t, site, path)
 			if diff := cmp.Diff(test.WantStatus, status); diff != "" {
 				t.Fatalf("status mismatch (-want +got):\n%s", diff)
 			}
@@ -223,8 +237,8 @@ func TestPeopleSuggest(t *testing.T) {
 			if diff := cmp.Diff(test.WantIDs, ids, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("ids mismatch (-want +got):\n%s", diff)
 			}
-			if len(got) > 0 && got[0].Known != "Film 1" {
-				t.Errorf("known = %q, want Film 1", got[0].Known)
+			if test.WantKnown != "" && got[0].Known != test.WantKnown {
+				t.Errorf("known = %q, want %q", got[0].Known, test.WantKnown)
 			}
 		})
 	}

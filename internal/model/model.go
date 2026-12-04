@@ -31,6 +31,9 @@ type Movie struct {
 	ReleaseDate string `json:"releaseDate,omitempty"`
 	// Director is the credited director name, empty when unknown.
 	Director string `json:"director,omitempty"`
+	// DirectorIDs lists the TMDB person ids of every credited director, empty when
+	// unknown.
+	DirectorIDs []int `json:"directorIds,omitempty"`
 	// Overview is the one-paragraph synopsis, empty when unknown.
 	Overview string `json:"overview,omitempty"`
 	// Tagline is the marketing one-liner, empty when unknown.

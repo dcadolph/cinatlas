@@ -109,6 +109,102 @@ func TestDiscoverCastFilter(t *testing.T) {
 	}
 }
 
+// TestDiscoverAnyFilters checks that any-of crew and any-of genres join with pipes,
+// all-of genres wins over any-of genres, and empty filters leave the parameters out.
+func TestDiscoverAnyFilters(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantCrew   string
+		WantGenres string
+		In         DiscoverQuery
+	}{{ // Test 0: Any-of crew joins with pipes.
+		In: DiscoverQuery{WithAnyCrew: []int{7, 8}}, WantCrew: "7|8",
+	}, { // Test 1: Any-of genres joins with pipes.
+		In: DiscoverQuery{WithAnyGenres: []int{35, 16}}, WantGenres: "35|16",
+	}, { // Test 2: All-of genres wins when both are set.
+		In: DiscoverQuery{WithGenres: []int{18}, WithAnyGenres: []int{35}}, WantGenres: "18",
+	}, { // Test 3: Crew and cast filters ride together.
+		In:       DiscoverQuery{WithAnyCast: []int{1}, WithAnyCrew: []int{2}, WithAnyGenres: []int{3}},
+		WantCrew: "2", WantGenres: "3",
+	}, { // Test 4: No filters leave the parameters out.
+		In: DiscoverQuery{},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var query url.Values
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/discover/movie" {
+					query = r.URL.Query()
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"results":[]}`))
+			}))
+			t.Cleanup(srv.Close)
+			if _, err := newClient(t, srv).Discover(context.Background(), test.In); err != nil {
+				t.Fatalf("Discover: %v", err)
+			}
+			if diff := cmp.Diff(test.WantCrew, query.Get("with_crew")); diff != "" {
+				t.Errorf("with_crew mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(test.WantGenres, query.Get("with_genres")); diff != "" {
+				t.Errorf("with_genres mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestMovieGenreIDs checks genre names resolve to ids case insensitively, in the
+// order given, skipping unknown names, and that a failed list fetch yields nil.
+func TestMovieGenreIDs(t *testing.T) {
+	t.Parallel()
+	list := `{"genres":[{"id":35,"name":"Comedy"},{"id":16,"name":"Animation"},` +
+		`{"id":878,"name":"Science Fiction"}]}`
+	tests := []struct {
+		WantIDs []int
+		Routes  map[string]string
+		In      []string
+	}{{ // Test 0: Names resolve in the order given, case insensitive.
+		Routes: map[string]string{"/genre/movie/list": list},
+		In:     []string{"science fiction", "Comedy"}, WantIDs: []int{878, 35},
+	}, { // Test 1: Unknown names are skipped.
+		Routes: map[string]string{"/genre/movie/list": list},
+		In:     []string{"Kids", "Animation"}, WantIDs: []int{16},
+	}, { // Test 2: No names means no lookup.
+		Routes: map[string]string{}, In: nil, WantIDs: nil,
+	}, { // Test 3: A failed list fetch yields nil.
+		Routes: map[string]string{}, In: []string{"Comedy"}, WantIDs: nil,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			srv := newServer(t, test.Routes)
+			got := newClient(t, srv).MovieGenreIDs(context.Background(), test.In)
+			if diff := cmp.Diff(test.WantIDs, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestMovieDirectorIDs checks every credited director is kept once, in credit order,
+// and other crew jobs are ignored.
+func TestMovieDirectorIDs(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t, map[string]string{
+		"/movie/2": `{"id":2,"title":"Co-Directed","credits":{"crew":[` +
+			`{"id":30,"name":"First","job":"Director"},{"id":31,"name":"Writer","job":"Screenplay"},` +
+			`{"id":32,"name":"Second","job":"Director"},{"id":30,"name":"First","job":"Director"}]}}`,
+	})
+	got, err := newClient(t, srv).Movie(context.Background(), 2)
+	if err != nil {
+		t.Fatalf("Movie: %v", err)
+	}
+	if diff := cmp.Diff([]int{30, 32}, got.DirectorIDs); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestCertification checks US selection, empty-entry skipping, and the missing case.
 func TestCertification(t *testing.T) {
 	t.Parallel()

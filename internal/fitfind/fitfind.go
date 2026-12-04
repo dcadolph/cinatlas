@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/dcadolph/cinatlas/internal/ddd"
@@ -23,8 +24,8 @@ const workers = 8
 // maxResults caps the returned result list.
 const maxResults = 24
 
-// maxFavorites caps the favorite people sent in one discover query, which keeps the
-// request URL short.
+// maxFavorites caps the favorite people or genres sent in one discover query, which
+// keeps the request URL short.
 const maxFavorites = 20
 
 // Result is one passing film with its fit outcome.
@@ -37,9 +38,13 @@ type Result struct {
 	Penalty int `json:"penalty,omitempty"`
 	// SubscriptionHits counts services the family already has carrying the film.
 	SubscriptionHits int `json:"subscriptionHits,omitempty"`
-	// Boost counts members' favorites in the cast, higher first among equal penalties.
+	// Boost counts members' favorite actors and directors on the film, higher first
+	// among equal penalties.
 	Boost int `json:"boost,omitempty"`
-	// Favored names each favorite in the cast and whose favorite it is.
+	// GenreBoost counts members' liked genres on the film, higher first among equal
+	// penalties and boosts.
+	GenreBoost int `json:"genreBoost,omitempty"`
+	// Favored names each favorite on the film and whose favorite it is.
 	Favored []string `json:"favored,omitempty"`
 }
 
@@ -87,15 +92,16 @@ func (f *Finder) Find(ctx context.Context, profile family.Profile, viewer Viewer
 }
 
 // candidates pulls popular films at or under the profile's lowest ceiling, deduped,
-// led by the most popular films starring any member's favorites. The first popular
-// page must succeed; the favorites page and later pages are best effort.
+// led by the most popular films starring any member's favorite actors, then those by
+// any favorite director, then those in any liked genre. The first popular page must
+// succeed; the favorites pages and later pages are best effort.
 func (f *Finder) candidates(ctx context.Context, profile family.Profile) ([]model.Movie, error) {
 	ceiling := profile.LowestCeiling()
 	var movies []model.Movie
-	if ids := favoriteIDs(profile); len(ids) > 0 {
-		favs, err := f.tmdb.Discover(ctx, tmdb.DiscoverQuery{CertificationLTE: ceiling, WithAnyCast: ids})
+	for _, pull := range f.favoritePulls(ctx, profile, ceiling) {
+		favs, err := f.tmdb.Discover(ctx, pull.query)
 		if err != nil {
-			f.log.Error("fit favorites discover failed", "err", err)
+			f.log.Error("fit favorites discover failed", "kind", pull.kind, "err", err)
 		}
 		movies = append(movies, favs...)
 	}
@@ -165,13 +171,42 @@ func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
 	return results, excluded
 }
 
-// favoriteIDs returns every member's favorite person ids once each, in profile
-// order, capped at maxFavorites.
-func favoriteIDs(profile family.Profile) []int {
+// favoritePull is one best-effort discover query seeded by members' favorites.
+type favoritePull struct {
+	// kind names the favorite kind for logs.
+	kind string
+	// query is the discover query to run.
+	query tmdb.DiscoverQuery
+}
+
+// favoritePulls returns a discover query for each favorite kind the profile uses:
+// actors, directors, and liked genres.
+func (f *Finder) favoritePulls(ctx context.Context, profile family.Profile, ceiling string) []favoritePull {
+	var pulls []favoritePull
+	if ids := favoriteIDs(profile, func(m family.Member) []family.Favorite { return m.Favorites }); len(ids) > 0 {
+		pulls = append(pulls, favoritePull{kind: "actors",
+			query: tmdb.DiscoverQuery{CertificationLTE: ceiling, WithAnyCast: ids}})
+	}
+	if ids := favoriteIDs(profile, func(m family.Member) []family.Favorite { return m.Directors }); len(ids) > 0 {
+		pulls = append(pulls, favoritePull{kind: "directors",
+			query: tmdb.DiscoverQuery{CertificationLTE: ceiling, WithAnyCrew: ids}})
+	}
+	if names := favoriteGenres(profile); len(names) > 0 {
+		if ids := f.tmdb.MovieGenreIDs(ctx, names); len(ids) > 0 {
+			pulls = append(pulls, favoritePull{kind: "genres",
+				query: tmdb.DiscoverQuery{CertificationLTE: ceiling, WithAnyGenres: ids}})
+		}
+	}
+	return pulls
+}
+
+// favoriteIDs returns the person ids pick takes from each member, once each, in
+// profile order, capped at maxFavorites.
+func favoriteIDs(profile family.Profile, pick func(family.Member) []family.Favorite) []int {
 	seen := map[int]bool{}
 	var ids []int
 	for _, m := range profile.Members {
-		for _, fav := range m.Favorites {
+		for _, fav := range pick(m) {
 			if fav.ID == 0 || seen[fav.ID] || len(ids) == maxFavorites {
 				continue
 			}
@@ -180,6 +215,24 @@ func favoriteIDs(profile family.Profile) []int {
 		}
 	}
 	return ids
+}
+
+// favoriteGenres returns every member's liked genre names once each, case
+// insensitive, in profile order, capped at maxFavorites.
+func favoriteGenres(profile family.Profile) []string {
+	seen := map[string]bool{}
+	var names []string
+	for _, m := range profile.Members {
+		for _, g := range m.Genres {
+			key := strings.ToLower(strings.TrimSpace(g))
+			if key == "" || seen[key] || len(names) == maxFavorites {
+				continue
+			}
+			seen[key] = true
+			names = append(names, g)
+		}
+	}
+	return names
 }
 
 // castIDs returns the TMDB person ids of a film's billed cast.
@@ -198,7 +251,7 @@ func ranked(r Result) family.Ranked {
 			SubscriptionHits: r.SubscriptionHits,
 			Popularity:       r.Movie.Popularity,
 		},
-		Result: family.FitResult{Penalty: r.Penalty, Boost: r.Boost},
+		Result: family.FitResult{Penalty: r.Penalty, Boost: r.Boost, GenreBoost: r.GenreBoost},
 	}
 }
 
@@ -210,7 +263,7 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		f.log.Error("certification fetch failed", "id", m.TMDBID, "err", err)
 	}
 	triggers := map[string]family.Trigger{}
-	if f.triggers != nil {
+	if f.triggers != nil && profile.HasHardVetoes() {
 		triggers, err = f.triggers.TriggersFor(ctx, m.Title, m.Year)
 		if err != nil {
 			f.log.Error("trigger fetch failed", "title", m.Title, "err", err)
@@ -247,13 +300,18 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		}
 	}
 	hits := model.TagOwnership(m.Availability, viewer.Services...)
-	boost, favored := family.Favored(profile, castIDs(m))
+	boost, genreBoost, favored := family.Favored(profile, family.FilmFacts{
+		Genres:    m.Genres,
+		Cast:      castIDs(m),
+		Directors: m.DirectorIDs,
+	})
 	return Result{
 		Movie:            m,
 		Unverified:       fit.Unverified,
 		Penalty:          fit.Penalty,
 		SubscriptionHits: hits,
 		Boost:            boost,
+		GenreBoost:       genreBoost,
 		Favored:          favored,
 	}, true
 }

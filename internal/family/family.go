@@ -29,12 +29,18 @@ type Member struct {
 	HardVetoes []string `json:"hard,omitempty"`
 	// SoftVetoes lists genre names that penalize a film in ranking without excluding it.
 	SoftVetoes []string `json:"soft,omitempty"`
-	// Favorites lists people whose films the member would gladly watch, which lift a film
+	// Favorites lists actors whose films the member would gladly watch, which lift a film
 	// in ranking but never past a film with fewer soft veto hits.
 	Favorites []Favorite `json:"fav,omitempty"`
+	// Directors lists directors whose films the member would gladly watch, ranked like
+	// favorite actors.
+	Directors []Favorite `json:"dir,omitempty"`
+	// Genres lists genre names the member enjoys, which lift a film in ranking below
+	// favorite people and never past a film with fewer soft veto hits.
+	Genres []string `json:"like,omitempty"`
 }
 
-// Favorite is one person a member likes to see on screen.
+// Favorite is one person a member likes to see on screen or behind the camera.
 type Favorite struct {
 	// ID is the TMDB person identifier, which stays stable where names collide.
 	ID int `json:"id"`
@@ -68,6 +74,8 @@ type FilmFacts struct {
 	Popularity float64
 	// Cast lists the TMDB person identifiers of the billed cast, empty when not fetched.
 	Cast []int
+	// Directors lists the TMDB person identifiers of the directors, empty when not fetched.
+	Directors []int
 }
 
 // FitResult reports whether a film fits a profile and why.
@@ -80,9 +88,13 @@ type FitResult struct {
 	Unverified []string
 	// Penalty counts soft veto hits across members; lower ranks earlier.
 	Penalty int
-	// Boost counts members' favorites in the cast; higher ranks earlier among equal penalties.
+	// Boost counts members' favorite actors and directors found on the film; higher
+	// ranks earlier among equal penalties.
 	Boost int
-	// Favored names each favorite found in the cast and whose favorite it is.
+	// GenreBoost counts members' liked genres on the film; higher ranks earlier among
+	// equal penalties and boosts.
+	GenreBoost int
+	// Favored names each favorite found on the film and whose favorite it is.
 	Favored []string
 }
 
@@ -103,7 +115,7 @@ var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5}
 // than silently passing. Favorites never change whether a film passes.
 func Fit(p Profile, f FilmFacts) FitResult {
 	res := FitResult{Passed: true}
-	res.Boost, res.Favored = Favored(p, f.Cast)
+	res.Boost, res.GenreBoost, res.Favored = Favored(p, f)
 	filmRank := certRank(f.Certification)
 	seen := map[string]bool{}
 	for _, m := range p.Members {
@@ -143,40 +155,61 @@ func Fit(p Profile, f FilmFacts) FitResult {
 	return res
 }
 
-// Favored counts the members' favorites who appear in the cast and names each match,
-// such as "Tom Hanks for Sam". A person two members both favor counts once for each.
-func Favored(p Profile, cast []int) (int, []string) {
-	if len(cast) == 0 {
-		return 0, nil
-	}
-	inCast := make(map[int]bool, len(cast))
-	for _, id := range cast {
-		inCast[id] = true
-	}
-	boost := 0
-	var names []string
+// Favored counts the members' favorites found on the film, people and liked genres
+// apart, and names each match: an actor in the cast ("Tom Hanks for Sam"), a director
+// ("Greta Gerwig (director) for Sam"), or a liked genre ("Comedy for Sam"). Each
+// member's matches list actors, then directors, then genres. A favorite two members
+// share counts once for each.
+func Favored(p Profile, f FilmFacts) (people, genres int, names []string) {
+	inCast := idSet(f.Cast)
+	directed := idSet(f.Directors)
 	for _, m := range p.Members {
 		for _, fav := range m.Favorites {
 			if fav.ID != 0 && inCast[fav.ID] {
-				boost++
+				people++
 				names = append(names, fmt.Sprintf("%s for %s", fav.Name, m.Name))
 			}
 		}
+		for _, fav := range m.Directors {
+			if fav.ID != 0 && directed[fav.ID] {
+				people++
+				names = append(names, fmt.Sprintf("%s (director) for %s", fav.Name, m.Name))
+			}
+		}
+		for _, g := range m.Genres {
+			for _, fg := range f.Genres {
+				if strings.EqualFold(g, fg) {
+					genres++
+					names = append(names, fmt.Sprintf("%s for %s", fg, m.Name))
+				}
+			}
+		}
 	}
-	return boost, names
+	return people, genres, names
 }
 
-// Rank orders films by fewest soft veto penalties, then most favorites in the cast,
-// then most availability already covered by the family's services, then TMDB
-// popularity.
+// idSet returns the ids as a membership set.
+func idSet(ids []int) map[int]bool {
+	set := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
+}
+
+// Rank orders films by fewest soft veto penalties, then most favorite people on the
+// film, then most liked genres, then most availability already covered by the
+// family's services, then TMDB popularity.
 func Rank(list []Ranked) {
 	sort.SliceStable(list, func(i, j int) bool { return Less(list[i], list[j]) })
 }
 
-// Less reports whether a ranks before b: fewer penalties, more favorites, more
-// subscription hits, then higher popularity. Penalties compare first and alone, so
-// no number of favorites lifts a film past one with fewer soft veto hits, and a
-// member's veto always outranks another member's favorite.
+// Less reports whether a ranks before b: fewer penalties, more favorite people, more
+// liked genres, more subscription hits, then higher popularity. Penalties compare
+// first and alone, so no number of favorites lifts a film past one with fewer soft
+// veto hits, and a member's veto always outranks another member's favorite. A
+// favorite actor or director outranks any number of liked genres, since one broad
+// genre would otherwise bury every film by a chosen person.
 func Less(a, b Ranked) bool {
 	if a.Result.Penalty != b.Result.Penalty {
 		return a.Result.Penalty < b.Result.Penalty
@@ -184,10 +217,23 @@ func Less(a, b Ranked) bool {
 	if a.Result.Boost != b.Result.Boost {
 		return a.Result.Boost > b.Result.Boost
 	}
+	if a.Result.GenreBoost != b.Result.GenreBoost {
+		return a.Result.GenreBoost > b.Result.GenreBoost
+	}
 	if a.Facts.SubscriptionHits != b.Facts.SubscriptionHits {
 		return a.Facts.SubscriptionHits > b.Facts.SubscriptionHits
 	}
 	return a.Facts.Popularity > b.Facts.Popularity
+}
+
+// HasHardVetoes reports whether any member has a hard veto topic.
+func (p Profile) HasHardVetoes() bool {
+	for _, m := range p.Members {
+		if len(m.HardVetoes) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // LowestCeiling returns the strictest certification ceiling across members, empty

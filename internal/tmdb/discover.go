@@ -18,6 +18,9 @@ type DiscoverQuery struct {
 	CertificationGTE string
 	// WithGenres are genre ids the film must all have.
 	WithGenres []int
+	// WithAnyGenres are genre ids of which the film must have at least one. It is
+	// ignored when WithGenres is set, since TMDB takes one genre filter.
+	WithAnyGenres []int
 	// WithoutGenres are genre ids the film must not have.
 	WithoutGenres []int
 	// WithKeywords are keyword ids the film may have any of.
@@ -27,6 +30,9 @@ type DiscoverQuery struct {
 	// WithAnyCast are person ids of which at least one must appear in the billed cast.
 	// It is ignored when WithCast is set, since TMDB takes one cast filter.
 	WithAnyCast []int
+	// WithAnyCrew are person ids of which at least one must appear in the crew, in
+	// any job.
+	WithAnyCrew []int
 	// VoteAverageGTE is the minimum TMDB vote average.
 	VoteAverageGTE float64
 	// VoteCountGTE is the minimum TMDB vote count.
@@ -62,8 +68,11 @@ func (c *HTTPClient) Discover(ctx context.Context, query DiscoverQuery) ([]model
 	if query.CertificationGTE != "" {
 		q.Set("certification.gte", query.CertificationGTE)
 	}
-	if len(query.WithGenres) > 0 {
+	switch {
+	case len(query.WithGenres) > 0:
 		q.Set("with_genres", joinIDs(query.WithGenres, ","))
+	case len(query.WithAnyGenres) > 0:
+		q.Set("with_genres", joinIDs(query.WithAnyGenres, "|"))
 	}
 	if len(query.WithoutGenres) > 0 {
 		q.Set("without_genres", joinIDs(query.WithoutGenres, ","))
@@ -76,6 +85,9 @@ func (c *HTTPClient) Discover(ctx context.Context, query DiscoverQuery) ([]model
 		q.Set("with_cast", joinIDs(query.WithCast, ","))
 	case len(query.WithAnyCast) > 0:
 		q.Set("with_cast", joinIDs(query.WithAnyCast, "|"))
+	}
+	if len(query.WithAnyCrew) > 0 {
+		q.Set("with_crew", joinIDs(query.WithAnyCrew, "|"))
 	}
 	if query.VoteAverageGTE > 0 {
 		q.Set("vote_average.gte", strconv.FormatFloat(query.VoteAverageGTE, 'f', 1, 64))

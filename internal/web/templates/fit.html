@@ -95,6 +95,12 @@
   }
   .fit-meta { font-size: 13px; color: var(--dim, #a3a4ab); margin-top: 4px; }
   .fit-meta.favored { color: var(--gold, #e8b13c); }
+  .fav-block + .fav-block { margin-top: 10px; }
+  .fav-sub {
+    display: block; margin-bottom: 5px;
+    font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--dim, #a3a4ab);
+  }
   .fav-picker { position: relative; max-width: 420px; }
   .fav-picker input {
     width: 100%;
@@ -151,9 +157,9 @@
 <main class="fit-wrap">
   <h1>Family fit</h1>
   <p class="fit-intro">Add everyone watching. Set each person's rating ceiling, the content they
-  cannot handle, the genres they would rather skip, and the actors they love. Cinatlas finds
-  popular films that pass everyone at once. Fewer skips rank first, then favorites, then what you
-  can already stream.</p>
+  cannot handle, the genres they would rather skip, and the actors, directors, and genres they
+  love. Cinatlas finds popular films that pass everyone at once. Fewer skips rank first, then
+  favorite actors and directors, then favorite genres, then what you can already stream.</p>
   {{if not .ContentChecks}}
   <p class="fit-note">Content checks are not configured on this server, so trigger vetoes show as
   unverified. Rating ceilings still apply.</p>
@@ -209,13 +215,31 @@
         </div>
       </div>
       <div class="veto-group">
-        <span>Favorite actors (ranks higher, but never past someone's skip):</span>
-        <div class="fav-picker">
-          <input type="text" class="fav-input" placeholder="Add an actor…" autocomplete="off"
-                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Add a favorite actor">
-          <ul class="fav-list" role="listbox" hidden></ul>
+        <span>Favorites (rank higher, but never past someone's skip):</span>
+        <div class="fav-block" data-kind="actors">
+          <span class="fav-sub">Actors</span>
+          <div class="fav-picker">
+            <input type="text" class="fav-input" placeholder="Add an actor…" autocomplete="off"
+                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Add a favorite actor">
+            <ul class="fav-list" role="listbox" hidden></ul>
+          </div>
+          <div class="fav-chips"></div>
         </div>
-        <div class="fav-chips"></div>
+        <div class="fav-block" data-kind="directors">
+          <span class="fav-sub">Directors</span>
+          <div class="fav-picker">
+            <input type="text" class="fav-input" placeholder="Add a director…" autocomplete="off"
+                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Add a favorite director">
+            <ul class="fav-list" role="listbox" hidden></ul>
+          </div>
+          <div class="fav-chips"></div>
+        </div>
+        <div class="fav-block">
+          <span class="fav-sub">Genres</span>
+          <div class="veto-options like-genres">
+            {{range .FavoriteGenres}}<label><input type="checkbox" value="{{.}}">{{.}}</label>{{end}}
+          </div>
+        </div>
       </div>
     </div>
   </template>

@@ -4,8 +4,14 @@
   "use strict";
 
   var STORAGE_KEY = "cinatlas-fit-profile";
-  // MAX_FAVORITES caps one person's favorite actors.
+  // MAX_FAVORITES caps one person's favorites of each kind.
   var MAX_FAVORITES = 10;
+  // PICKERS configures each favorite people picker: the profile field it fills, the
+  // role sent to the lookup, and its placeholder.
+  var PICKERS = {
+    actors: { field: "fav", role: "", placeholder: "Add an actor…" },
+    directors: { field: "dir", role: "director", placeholder: "Add a director…" }
+  };
   // SUGGEST_DELAY is how long typing pauses before a lookup, in milliseconds.
   var SUGGEST_DELAY = 180;
 
@@ -46,34 +52,58 @@
           if (cat) cat.open = true;
         }
       });
-      (member.soft || []).forEach(function (genre) {
-        var box = row.querySelector('.soft-vetoes input[value="' + genre + '"]');
-        if (box) box.checked = true;
-      });
+      checkGenres(row, ".soft-vetoes", member.soft);
+      checkGenres(row, ".like-genres", member.like);
     }
     row.querySelector(".member-remove").addEventListener("click", function () {
       row.remove();
     });
-    setupFavorites(row, (member && member.fav) || []);
+    row.picked = {};
+    Object.keys(PICKERS).forEach(function (kind) {
+      var block = row.querySelector('.fav-block[data-kind="' + kind + '"]');
+      var config = PICKERS[kind];
+      row.picked[config.field] = setupPicker(block, config, (member && member[config.field]) || []);
+    });
+    exclusiveGenres(row);
     membersEl.appendChild(node);
   }
 
-  // setupFavorites wires one person's favorite actor picker: a search box that
-  // suggests actors as you type, and a removable chip per chosen actor. The chosen
-  // list lives on the row as favorites, read back by readProfile.
-  function setupFavorites(row, initial) {
-    var input = row.querySelector(".fav-input");
-    var list = row.querySelector(".fav-list");
-    var chips = row.querySelector(".fav-chips");
+  // checkGenres ticks the genre boxes in one of a row's genre groups.
+  function checkGenres(row, group, genres) {
+    (genres || []).forEach(function (genre) {
+      var box = row.querySelector(group + ' input[value="' + genre + '"]');
+      if (box) box.checked = true;
+    });
+  }
+
+  // exclusiveGenres keeps a genre from being both skipped and loved by one person:
+  // ticking it in one group clears it in the other.
+  function exclusiveGenres(row) {
+    [[".soft-vetoes", ".like-genres"], [".like-genres", ".soft-vetoes"]].forEach(function (pair) {
+      row.querySelector(pair[0]).addEventListener("change", function (e) {
+        if (!e.target.checked) return;
+        var other = row.querySelector(pair[1] + ' input[value="' + e.target.value + '"]');
+        if (other) other.checked = false;
+      });
+    });
+  }
+
+  // setupPicker wires one favorite people picker inside block: a search box that
+  // suggests people as you type, and a removable chip per chosen person. It returns
+  // the chosen list, which readProfile reads back.
+  function setupPicker(block, config, initial) {
+    var input = block.querySelector(".fav-input");
+    var list = block.querySelector(".fav-list");
+    var chips = block.querySelector(".fav-chips");
     var timer = 0;
     var pending = null;
     var options = [];
     var active = -1;
-    row.favorites = [];
+    var picked = [];
 
     function renderChips() {
       chips.textContent = "";
-      row.favorites.forEach(function (fav, i) {
+      picked.forEach(function (fav, i) {
         var chip = document.createElement("span");
         chip.className = "fav-chip";
         chip.appendChild(document.createTextNode(fav.name));
@@ -82,14 +112,14 @@
         remove.textContent = "×";
         remove.setAttribute("aria-label", "Remove " + fav.name);
         remove.addEventListener("click", function () {
-          row.favorites.splice(i, 1);
+          picked.splice(i, 1);
           renderChips();
         });
         chip.appendChild(remove);
         chips.appendChild(chip);
       });
-      input.disabled = row.favorites.length >= MAX_FAVORITES;
-      input.placeholder = input.disabled ? "That's plenty of favorites" : "Add an actor…";
+      input.disabled = picked.length >= MAX_FAVORITES;
+      input.placeholder = input.disabled ? "That's plenty of favorites" : config.placeholder;
     }
 
     function close() {
@@ -108,9 +138,9 @@
     }
 
     function pick(person) {
-      var known = row.favorites.some(function (fav) { return fav.id === person.id; });
-      if (!known && row.favorites.length < MAX_FAVORITES) {
-        row.favorites.push({ id: person.id, name: person.name });
+      var known = picked.some(function (fav) { return fav.id === person.id; });
+      if (!known && picked.length < MAX_FAVORITES) {
+        picked.push({ id: person.id, name: person.name });
         renderChips();
       }
       input.value = "";
@@ -121,7 +151,7 @@
     function show(people) {
       close();
       options = people.filter(function (p) {
-        return !row.favorites.some(function (fav) { return fav.id === p.id; });
+        return !picked.some(function (fav) { return fav.id === p.id; });
       });
       if (!options.length) {
         return;
@@ -171,7 +201,9 @@
         return;
       }
       pending = new AbortController();
-      fetch("/people/suggest?q=" + encodeURIComponent(q), { signal: pending.signal })
+      var url = "/people/suggest?q=" + encodeURIComponent(q);
+      if (config.role) url += "&role=" + config.role;
+      fetch(url, { signal: pending.signal })
         .then(function (r) { return r.ok ? r.json() : []; })
         .then(function (people) {
           if (input.value.trim() === q) {
@@ -204,11 +236,12 @@
     input.addEventListener("blur", function () { setTimeout(close, 120); });
 
     initial.forEach(function (fav) {
-      if (fav && fav.id && fav.name && row.favorites.length < MAX_FAVORITES) {
-        row.favorites.push({ id: fav.id, name: fav.name });
+      if (fav && fav.id && fav.name && picked.length < MAX_FAVORITES) {
+        picked.push({ id: fav.id, name: fav.name });
       }
     });
     renderChips();
+    return picked;
   }
 
   function checkedValues(row, selector) {
@@ -222,12 +255,15 @@
     var members = Array.prototype.map.call(
       membersEl.querySelectorAll(".member"),
       function (row, i) {
+        var like = checkedValues(row, ".like-genres");
         return {
           name: row.querySelector(".member-name").value.trim() || "Person " + (i + 1),
           ceiling: row.querySelector(".member-ceiling").value || undefined,
           hard: checkedValues(row, ".hard-vetoes"),
           soft: checkedValues(row, ".soft-vetoes"),
-          fav: row.favorites.length ? row.favorites.slice() : undefined
+          fav: row.picked.fav.length ? row.picked.fav.slice() : undefined,
+          dir: row.picked.dir.length ? row.picked.dir.slice() : undefined,
+          like: like.length ? like : undefined
         };
       }
     );
