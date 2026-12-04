@@ -157,6 +157,14 @@ var accessRank = map[string]int{
 	AccessBuy:    4,
 }
 
+// Region is a country watch availability can be asked for.
+type Region struct {
+	// Code is the two-letter country code, such as GB.
+	Code string `json:"code"`
+	// Name is the English country name, such as United Kingdom.
+	Name string `json:"name"`
+}
+
 // Watch is where to watch one movie in one region.
 type Watch struct {
 	// Region is the two-letter country the answer applies to.

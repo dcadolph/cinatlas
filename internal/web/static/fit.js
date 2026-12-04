@@ -4,7 +4,6 @@
   "use strict";
 
   var STORAGE_KEY = "cinatlas-fit-profile";
-  var SERVICES_KEY = "cinatlas-fit-services";
   // MAX_FAVORITES caps one person's favorite actors.
   var MAX_FAVORITES = 10;
   // SUGGEST_DELAY is how long typing pauses before a lookup, in milliseconds.
@@ -14,6 +13,7 @@
   var template = document.getElementById("member-template");
   var builder = document.getElementById("builder");
   var servicesEl = document.getElementById("services");
+  var prefs = window.cinatlasPrefs;
 
   function encodeProfile(profile) {
     var json = JSON.stringify(profile);
@@ -241,20 +241,29 @@
       return;
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
-    localStorage.setItem(SERVICES_KEY, servicesEl.value.trim());
+    prefs.setServices(servicesEl.value.trim());
+    window.location.href = "/fit?" + fitParams(profile).toString();
+  }
+
+  // fitParams builds the query for a profile: the payload, plus the services
+  // and the viewer's country when services are given, since the country only
+  // matters for checking what those services carry.
+  function fitParams(profile) {
     var params = new URLSearchParams();
     params.set("p", encodeProfile(profile));
-    if (servicesEl.value.trim()) params.set("services", servicesEl.value.trim());
-    window.location.href = "/fit?" + params.toString();
+    var services = servicesEl.value.trim();
+    if (services) {
+      params.set("services", services);
+      var region = prefs.region();
+      if (region) params.set("region", region);
+    }
+    return params;
   }
 
   function copyShareLink() {
     var profile = readProfile();
     if (!profile.members.length) return;
-    var params = new URLSearchParams();
-    params.set("p", encodeProfile(profile));
-    if (servicesEl.value.trim()) params.set("services", servicesEl.value.trim());
-    var link = window.location.origin + "/fit?" + params.toString();
+    var link = window.location.origin + "/fit?" + fitParams(profile).toString();
     navigator.clipboard.writeText(link).then(function () {
       var btn = document.getElementById("share");
       var label = btn.textContent;
@@ -280,7 +289,7 @@
     addMemberRow(null);
   }
   if (!servicesEl.value) {
-    servicesEl.value = localStorage.getItem(SERVICES_KEY) || "";
+    servicesEl.value = prefs.rawServices();
   }
 
   document.getElementById("add-member").addEventListener("click", function () {

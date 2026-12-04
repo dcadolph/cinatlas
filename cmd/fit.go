@@ -35,7 +35,7 @@ func runFit(ctx context.Context, args []string) int {
 	}
 	triggers := loadDDTD(httpClient, log)
 	finder := fitfind.New(client, triggers, log)
-	results, excluded, err := finder.Find(ctx, profile, splitServices(opt.Services))
+	results, excluded, err := finder.Find(ctx, profile, fitfind.Viewer{Services: splitServices(opt.Services)})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas fit:", err)
 		return CodeError

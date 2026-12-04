@@ -33,7 +33,7 @@ what is worth watching next.
 | Source | Role | Notes |
 |---|---|---|
 | TMDB | Cast, crew, filmography, posters, backdrops, trending, IMDB ids | Free key required |
-| TMDB watch/providers | Streaming availability by region and access kind, watch-page link | JustWatch-backed, appended to the movie call |
+| TMDB watch/providers | Streaming availability by region and access kind, watch-page link | JustWatch-backed, its own call, cached 6 hours |
 | Wikidata | Filming locations (P915), settings (P840), countries (P495), coordinates (P625), Wikipedia sitelink | One SPARQL query per film |
 | Wikipedia | Street-level filming places mined from the article's filming section | Links with coordinates only |
 | IMDB | Outbound deep links: title, name, locations, full credits | No API used |
@@ -57,9 +57,20 @@ locations page instead of dead-ending. Settings (P840) display separately as
 ## Availability
 
 Availability answers "where can I watch this, truly, right now." TMDB's
-watch/providers data is JustWatch-backed and rides along on the movie call
-through append_to_response, so it costs no extra request. The response is keyed
-by country; the client keeps a region, default US, and reads only that entry.
+watch/providers data is JustWatch-backed and fetched in its own call beside the
+movie details, so it can expire sooner. The response is keyed by country and
+carries every country at once, so switching countries costs no extra request
+upstream. The client keeps a default region, US, for the CLI and the first page
+render.
+
+On the web the viewer picks a country from a menu in the where-to-watch heading.
+Pages are cached at the edge, which ignores cookies, so the country never rides
+on the page request. The page renders the default country, and the browser then
+fetches just the panel for the viewer's country from `/watch/panel`, a URL keyed
+by movie and country that is safe to cache. Until the viewer picks, the country
+is guessed from the browser's language, such as GB from en-GB. The pick lives in
+localStorage beside the services list, and family fit sends it along so its
+"on your services" check uses the same country.
 
 Each service appears once. A provider that both rents and sells a title is one
 entry with both kinds merged and ordered best first, not two rows that read as
@@ -132,8 +143,9 @@ set-in chips, more-like-this row. The globe opens on the whole Earth under NASA'
 Black Marble night imagery, turns to face the pins, and flies down to frame them,
 where the lights fade into OpenFreeMap's dark street map. Pins that span the date
 line frame across it. Reduced-motion settings skip the flight. A where-to-watch block leads the
-body: provider chips grouped into included and pay-extra, a "your services" box
-that greens the ones you already have, and a link to all watch options.
+body: a country menu in its heading, provider chips grouped into included and
+pay-extra, a "your services" box that greens the ones you already have, and a
+link to all watch options.
 Person pages: portrait hero and a poster-shelf filmography with merged roles,
 filterable by role (as actor versus as director or crew), medium (film or
 television), and genre, and sortable by fame, rating, year, or title. The

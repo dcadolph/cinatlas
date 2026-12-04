@@ -58,7 +58,9 @@ func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
 	data.ProfileParam = param
 	data.Profile = &profile
 
-	results, excluded, err := s.finder.Find(r.Context(), profile, splitServices(data.Services))
+	region, _ := parseRegion(r.URL.Query().Get("region"))
+	viewer := fitfind.Viewer{Services: splitServices(data.Services), Region: region}
+	results, excluded, err := s.finder.Find(r.Context(), profile, viewer)
 	if err != nil {
 		s.log.Error("fit discover failed", "err", err)
 		data.Error = "Film search failed. Try again."

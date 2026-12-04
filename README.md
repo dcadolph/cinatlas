@@ -100,7 +100,9 @@ a checkbox to flip the direction.
 
 `serve` runs the cinatlas website locally on 127.0.0.1:8878 and opens it in your
 browser: one search box, poster and cast cards, filming locations on an embedded
-map. Same data, same cache, zero setup beyond the key.
+map. Same data, same cache, zero setup beyond the key. On a movie page, the
+where-to-watch heading has a country menu, and your pick and your services stay
+in your browser.
 
 Output is human-readable text by default. Add `--json` for machine output, and
 `--pretty` to indent that JSON. Logs go to stderr, so data and diagnostics never mix.

@@ -1,0 +1,85 @@
+// prefs.js holds the two viewer preferences every page shares: the streaming
+// services they pay for and the country they watch in. Both live in
+// localStorage on this device only and are never sent anywhere except as the
+// country in a streaming lookup.
+
+(function () {
+  "use strict";
+
+  var SERVICES_KEY = "cinatlas.services";
+  var LEGACY_FIT_SERVICES_KEY = "cinatlas-fit-services";
+  var REGION_KEY = "cinatlas.region";
+
+  // read returns a stored value, or "" when storage is empty or disabled.
+  function read(key) {
+    try {
+      return window.localStorage.getItem(key) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  // write stores a value, or clears it when empty. Storage may be disabled or
+  // full; the page still works for this view.
+  function write(key, value) {
+    try {
+      if (value) {
+        window.localStorage.setItem(key, value);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    } catch (e) {
+      // Nothing to do: preferences simply do not persist.
+    }
+  }
+
+  // validRegion reports whether code is a two-letter country code.
+  function validRegion(code) {
+    return /^[A-Z]{2}$/.test(code || "");
+  }
+
+  // guessRegion reads the country from the browser's language settings, such
+  // as GB from en-GB, or returns "" when none names one.
+  function guessRegion() {
+    var langs = navigator.languages && navigator.languages.length
+      ? navigator.languages : [navigator.language || ""];
+    for (var i = 0; i < langs.length; i++) {
+      var m = /[-_]([A-Za-z]{2})$/.exec(langs[i] || "");
+      if (m) {
+        return m[1].toUpperCase();
+      }
+    }
+    return "";
+  }
+
+  // The family fit page once kept its own services list. Fold it into the
+  // shared one so both pages agree.
+  if (!read(SERVICES_KEY) && read(LEGACY_FIT_SERVICES_KEY)) {
+    write(SERVICES_KEY, read(LEGACY_FIT_SERVICES_KEY));
+  }
+
+  window.cinatlasPrefs = {
+    // rawServices returns the services text exactly as the viewer typed it.
+    rawServices: function () { return read(SERVICES_KEY); },
+    // setServices stores the services text.
+    setServices: function (raw) { write(SERVICES_KEY, (raw || "").trim() ? raw : ""); },
+    // services returns the lowercased, non-empty service tokens.
+    services: function () {
+      return read(SERVICES_KEY)
+        .split(",")
+        .map(function (s) { return s.trim().toLowerCase(); })
+        .filter(function (s) { return s.length > 0; });
+    },
+    // chosenRegion returns the country the viewer picked, or "".
+    chosenRegion: function () {
+      var r = read(REGION_KEY);
+      return validRegion(r) ? r : "";
+    },
+    // region returns the picked country, else the browser's guess, else "".
+    region: function () {
+      return this.chosenRegion() || guessRegion();
+    },
+    // setRegion stores the viewer's pick.
+    setRegion: function (code) { write(REGION_KEY, validRegion(code) ? code : ""); }
+  };
+})();

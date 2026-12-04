@@ -3,6 +3,7 @@ package fitfind
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -56,7 +57,7 @@ func TestFindRanksAndFilters(t *testing.T) {
 		"/movie/3": `{"id":3,"title":"Harsh Film"}`,
 	})
 	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
-	results, excluded, err := finder.Find(context.Background(), profile, []string{"netflix"})
+	results, excluded, err := finder.Find(context.Background(), profile, Viewer{Services: []string{"netflix"}})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
@@ -74,12 +75,62 @@ func TestFindRanksAndFilters(t *testing.T) {
 	}
 }
 
+// TestFindRegion checks subscription ranking follows the viewer's country, not
+// the client's default.
+func TestFindRegion(t *testing.T) {
+	t.Parallel()
+	routes := map[string]string{
+		"/discover/movie": `{"results":[
+			{"id":1,"title":"British Stream","release_date":"2020-01-01","popularity":10},
+			{"id":2,"title":"American Stream","release_date":"2021-01-01","popularity":20}]}`,
+		"/genre/movie/list":      `{"genres":[]}`,
+		"/genre/tv/list":         `{"genres":[]}`,
+		"/movie/1/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G"}]}]}`,
+		"/movie/2/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G"}]}]}`,
+		"/movie/1":               `{"id":1,"title":"British Stream"}`,
+		"/movie/2":               `{"id":2,"title":"American Stream"}`,
+		"/movie/1/watch/providers": `{"id":1,"results":{"GB":{
+			"flatrate":[{"provider_name":"Netflix"}]}}}`,
+		"/movie/2/watch/providers": `{"id":2,"results":{"US":{
+			"flatrate":[{"provider_name":"Netflix"}]}}}`,
+	}
+	tests := []struct {
+		Region     string
+		WantResult []string
+	}{{ // Test 0: Default country ranks the US stream first.
+		Region: "", WantResult: []string{"American Stream", "British Stream"},
+	}, { // Test 1: The default named outright behaves the same.
+		Region: "US", WantResult: []string{"American Stream", "British Stream"},
+	}, { // Test 2: Another country ranks its own stream first.
+		Region: "GB", WantResult: []string{"British Stream", "American Stream"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			finder := newFinder(t, routes)
+			profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
+			viewer := Viewer{Services: []string{"netflix"}, Region: test.Region}
+			results, _, err := finder.Find(context.Background(), profile, viewer)
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+			titles := make([]string, 0, len(results))
+			for _, r := range results {
+				titles = append(titles, r.Movie.Title)
+			}
+			if diff := cmp.Diff(test.WantResult, titles); diff != "" {
+				t.Errorf("order mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestFindDiscoverError checks a failing first discover page surfaces the error.
 func TestFindDiscoverError(t *testing.T) {
 	t.Parallel()
 	finder := newFinder(t, map[string]string{})
 	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
-	if _, _, err := finder.Find(context.Background(), profile, nil); !errors.Is(err, tmdb.ErrNotFound) {
+	if _, _, err := finder.Find(context.Background(), profile, Viewer{}); !errors.Is(err, tmdb.ErrNotFound) {
 		t.Errorf("got error %v, want tmdb.ErrNotFound", err)
 	}
 }
@@ -128,7 +179,7 @@ func TestFindFavorites(t *testing.T) {
 		{Name: "Sam", Favorites: []family.Favorite{{ID: 31, Name: "Tom Hanks"}, {ID: 32, Name: "Meg Ryan"}}},
 		{Name: "Alex", SoftVetoes: []string{"Horror"}, Favorites: []family.Favorite{{ID: 31, Name: "Tom Hanks"}}},
 	}}
-	results, _, err := finder.Find(context.Background(), profile, nil)
+	results, _, err := finder.Find(context.Background(), profile, Viewer{})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}

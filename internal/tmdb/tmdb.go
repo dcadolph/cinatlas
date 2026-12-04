@@ -187,6 +187,36 @@ func (c *HTTPClient) WatchProviders(ctx context.Context, id int, region string) 
 	return w, nil
 }
 
+// WatchRegions returns every country TMDB reports watch availability for,
+// sorted by English name.
+func (c *HTTPClient) WatchRegions(ctx context.Context) ([]model.Region, error) {
+	var dto struct {
+		Results []struct {
+			Code string `json:"iso_3166_1"`
+			Name string `json:"english_name"`
+		} `json:"results"`
+	}
+	q := url.Values{"language": {"en-US"}}
+	if err := c.get(ctx, "/watch/providers/regions", q, &dto); err != nil {
+		return nil, err
+	}
+	regions := make([]model.Region, 0, len(dto.Results))
+	for _, r := range dto.Results {
+		code := strings.ToUpper(strings.TrimSpace(r.Code))
+		if code == "" || r.Name == "" {
+			continue
+		}
+		regions = append(regions, model.Region{Code: code, Name: r.Name})
+	}
+	sort.Slice(regions, func(i, j int) bool { return regions[i].Name < regions[j].Name })
+	return regions, nil
+}
+
+// Region returns the client's default watch-availability country.
+func (c *HTTPClient) Region() string {
+	return c.region
+}
+
 // Trending returns this week's trending movies.
 func (c *HTTPClient) Trending(ctx context.Context) ([]model.Movie, error) {
 	return c.movieList(ctx, "/trending/movie/week")

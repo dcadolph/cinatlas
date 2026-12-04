@@ -144,6 +144,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /globe/pins", s.handleGlobePins)
 	mux.HandleFunc("GET /fit", s.handleFit)
 	mux.HandleFunc("GET /people/suggest", s.handlePeopleSuggest)
+	mux.HandleFunc("GET /watch/panel", s.handleWatchPanel)
 	mux.Handle("GET /static/", cacheStatic(http.FileServerFS(siteFS)))
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
 	mux.HandleFunc("/", s.handleNotFound)
@@ -185,6 +186,9 @@ type pageData struct {
 	PopularPeople []model.Person
 	// Similar is the more-like-this row under a movie.
 	Similar []model.Movie
+	// Regions lists the countries the movie page can show availability for,
+	// empty when the list could not be fetched.
+	Regions []model.Region
 	// PlaceName is the place a reverse search matched.
 	PlaceName string
 	// Stands are the stand-in pairings for the doubles page.
@@ -481,6 +485,14 @@ func (s *Server) handleMovie(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("recommendations fetch failed", "id", movie.TMDBID, "err", err)
 	} else {
 		data.Similar = similar[:min(len(similar), maxSimilar)]
+	}
+	if regions, err := s.tmdb.WatchRegions(ctx); err != nil {
+		s.log.Error("watch regions fetch failed", "err", err)
+	} else {
+		data.Regions = regions
+	}
+	if movie.WatchUnknown {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	data.Movie = movie
 	data.MapURL = mapEmbedURL(movie.Locations)

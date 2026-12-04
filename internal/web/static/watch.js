@@ -1,18 +1,23 @@
-// watch.js tags streaming providers the viewer already subscribes to. The list
-// of owned services lives in localStorage on this device only; nothing is sent
-// anywhere. A service matches a provider when its text appears in the provider
-// name, case-insensitively, so "prime" matches "Amazon Prime Video".
+// watch.js runs the where-to-watch section of a movie page. It tags the
+// streaming services the viewer already pays for and switches the country the
+// availability is shown for, fetching just the panel so nothing else reloads.
+// A service matches a provider when its text appears in the provider name,
+// case-insensitively, so "prime" matches "Amazon Prime Video".
 
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "cinatlas.services";
+  var prefs = window.cinatlasPrefs;
   var root = document.querySelector("[data-watch]");
-  if (!root) {
+  if (!root || !prefs) {
     return;
   }
   var input = root.querySelector("#my-services");
-  var providers = root.querySelectorAll(".provider");
+  var panel = root.querySelector("[data-watch-panel]");
+  var select = root.querySelector("#watch-region");
+  var movie = root.getAttribute("data-movie");
+  var shown = root.getAttribute("data-region") || "";
+  var pending = 0;
 
   // parse splits the raw input into lowercased, non-empty service tokens.
   function parse(raw) {
@@ -22,31 +27,84 @@
       .filter(function (s) { return s.length > 0; });
   }
 
-  // apply marks each provider owned when any token appears in its name.
-  function apply(tokens) {
-    providers.forEach(function (el) {
+  // tag marks each provider owned when any token appears in its name.
+  function tag() {
+    var tokens = parse(input.value);
+    panel.querySelectorAll(".provider").forEach(function (el) {
       var name = (el.getAttribute("data-provider") || "").toLowerCase();
       var owned = tokens.some(function (t) { return name.indexOf(t) !== -1; });
       el.classList.toggle("owned", owned);
     });
   }
 
-  var saved = "";
-  try {
-    saved = window.localStorage.getItem(STORAGE_KEY) || "";
-  } catch (e) {
-    saved = "";
+  // offered reports whether the country picker lists the code.
+  function offered(code) {
+    return !!select && Array.prototype.some.call(select.options, function (o) {
+      return o.value === code;
+    });
   }
-  input.value = saved;
-  apply(parse(saved));
 
-  input.addEventListener("input", function () {
-    var value = input.value;
-    apply(parse(value));
-    try {
-      window.localStorage.setItem(STORAGE_KEY, value);
-    } catch (e) {
-      // Storage disabled or full. Tagging still works for this view.
+  // show fetches the panel for the country and swaps it in. A slower answer
+  // to an earlier pick never overwrites a later one.
+  function show(code) {
+    if (!movie || !code) {
+      return;
     }
+    var ticket = ++pending;
+    if (code === shown) {
+      root.classList.remove("watch-loading");
+      return;
+    }
+    root.classList.add("watch-loading");
+    fetch("/watch/panel?id=" + encodeURIComponent(movie) + "&region=" + encodeURIComponent(code))
+      .then(function (resp) {
+        if (!resp.ok) {
+          throw new Error("status " + resp.status);
+        }
+        return resp.text();
+      })
+      .then(function (html) {
+        if (ticket !== pending) {
+          return;
+        }
+        panel.innerHTML = html;
+        shown = code;
+        root.setAttribute("data-region", code);
+        tag();
+      })
+      .catch(function () {
+        if (ticket !== pending) {
+          return;
+        }
+        if (select) {
+          select.value = shown;
+        }
+        root.classList.add("watch-failed");
+        window.setTimeout(function () { root.classList.remove("watch-failed"); }, 4000);
+      })
+      .then(function () {
+        if (ticket === pending) {
+          root.classList.remove("watch-loading");
+        }
+      });
+  }
+
+  input.value = prefs.rawServices();
+  tag();
+  input.addEventListener("input", function () {
+    prefs.setServices(input.value);
+    tag();
   });
+
+  if (select) {
+    select.addEventListener("change", function () {
+      prefs.setRegion(select.value);
+      show(select.value);
+    });
+    var wanted = prefs.region();
+    if (wanted && offered(wanted) && wanted !== shown) {
+      select.value = wanted;
+      show(wanted);
+    }
+  }
 })();

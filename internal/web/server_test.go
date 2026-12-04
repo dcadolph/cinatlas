@@ -87,6 +87,20 @@ func newSite(t *testing.T) *httptest.Server {
 			`"credits":{"cast":[{"id":10,"name":"Al Pacino","character":"Vincent Hanna"}],` +
 			`"crew":[{"id":20,"name":"Michael Mann","job":"Director"}]}}`))
 	})
+	mux.HandleFunc("/movie/1/watch/providers", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":1,"results":{` +
+			`"US":{"link":"https://watch.example/us","flatrate":[{"provider_name":"Max"}],` +
+			`"rent":[{"provider_name":"Apple TV"}]},` +
+			`"GB":{"link":"https://watch.example/gb","flatrate":[{"provider_name":"Netflix"}]}}}`))
+	})
+	mux.HandleFunc("/movie/9/watch/providers", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	mux.HandleFunc("/watch/providers/regions", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[` +
+			`{"iso_3166_1":"US","english_name":"United States of America"},` +
+			`{"iso_3166_1":"GB","english_name":"United Kingdom"}]}`))
+	})
 	mux.HandleFunc("/search/multi", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"results":[` +
 			`{"media_type":"movie","id":1,"title":"Heat","release_date":"1995-12-15",` +
@@ -179,6 +193,10 @@ func TestPages(t *testing.T) {
 			"2h 50m", "★ 7.9", "Crime",
 			"More like this", "Companion Piece",
 			"Not the one?", "2013", "imdb.com/title/tt0113277",
+			`data-region="US"`, `<option value="GB">United Kingdom</option>`,
+			`<option value="US" selected>United States of America</option>`,
+			"Included in a subscription", `data-provider="Max"`, "Rent or buy",
+			"https://watch.example/us", "/static/prefs.js",
 		},
 	}, { // Test 2: Movie page by id skips search.
 		Path: "/movie?id=1", WantStatus: http.StatusOK,

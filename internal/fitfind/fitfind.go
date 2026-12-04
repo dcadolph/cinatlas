@@ -65,15 +65,24 @@ func New(client *tmdb.HTTPClient, triggers ddd.TriggerSource, log *slog.Logger) 
 	return &Finder{tmdb: client, triggers: triggers, log: log}
 }
 
+// Viewer is how the family watches: the services they pay for and the country
+// they watch in.
+type Viewer struct {
+	// Services are the streaming services the family subscribes to.
+	Services []string
+	// Region is the two-letter country availability is checked in, empty for
+	// the client's default.
+	Region string
+}
+
 // Find returns the films passing every member's constraints, best fit first, plus
 // the count of candidates someone's limits excluded.
-func (f *Finder) Find(ctx context.Context, profile family.Profile,
-	services []string) ([]Result, int, error) {
+func (f *Finder) Find(ctx context.Context, profile family.Profile, viewer Viewer) ([]Result, int, error) {
 	candidates, err := f.candidates(ctx, profile)
 	if err != nil {
 		return nil, 0, err
 	}
-	results, excluded := f.evaluate(ctx, profile, candidates, services)
+	results, excluded := f.evaluate(ctx, profile, candidates, viewer)
 	return results, excluded, nil
 }
 
@@ -118,7 +127,7 @@ func (f *Finder) candidates(ctx context.Context, profile family.Profile) ([]mode
 // evaluate hydrates and scores every candidate concurrently, returning the passing
 // films ranked best first plus the excluded count.
 func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
-	candidates []model.Movie, services []string) ([]Result, int) {
+	candidates []model.Movie, viewer Viewer) ([]Result, int) {
 	var mu sync.Mutex
 	var results []Result
 	excluded := 0
@@ -135,7 +144,7 @@ func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
 		go func(m model.Movie) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			result, ok := f.score(ctx, profile, m, services)
+			result, ok := f.score(ctx, profile, m, viewer)
 			mu.Lock()
 			defer mu.Unlock()
 			if !ok {
@@ -195,7 +204,7 @@ func ranked(r Result) family.Ranked {
 
 // score hydrates one candidate, returning it when it passes the profile.
 func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movie,
-	services []string) (Result, bool) {
+	viewer Viewer) (Result, bool) {
 	cert, err := f.tmdb.Certification(ctx, m.TMDBID)
 	if err != nil {
 		f.log.Error("certification fetch failed", "id", m.TMDBID, "err", err)
@@ -228,7 +237,16 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		full.Popularity = m.Popularity
 		m = *full
 	}
-	hits := model.TagOwnership(m.Availability, services...)
+	if viewer.Region != "" && viewer.Region != f.tmdb.Region() {
+		m.WatchRegion = viewer.Region
+		if watch, err := f.tmdb.WatchProviders(ctx, m.TMDBID, viewer.Region); err != nil {
+			f.log.Error("fit watch fetch failed", "id", m.TMDBID, "region", viewer.Region, "err", err)
+			m.Availability, m.WatchURL, m.WatchUnknown = nil, "", true
+		} else {
+			m.Availability, m.WatchURL, m.WatchUnknown = watch.Availability, watch.URL, false
+		}
+	}
+	hits := model.TagOwnership(m.Availability, viewer.Services...)
 	boost, favored := family.Favored(profile, castIDs(m))
 	return Result{
 		Movie:            m,
