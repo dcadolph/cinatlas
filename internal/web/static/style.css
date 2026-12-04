@@ -664,6 +664,40 @@ a.shelf-card:hover .shelf-art {
 }
 
 /* Ticket-stub year badge. */
+.watch-badge {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  padding: 3px 10px 3px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #eafff2;
+  background: rgba(20, 92, 52, 0.86);
+  border: 1px solid #38b26b;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: badge-in 0.24s ease-out both;
+}
+.watch-badge::before { content: "✓ "; }
+@keyframes badge-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch-badge { animation: none; }
+}
+@media print {
+  .watch-badge { display: none; }
+}
+
 .year-badge {
   position: absolute;
   top: 8px;

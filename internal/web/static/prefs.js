@@ -33,6 +33,15 @@
     }
   }
 
+  // announce tells other scripts on the page that a preference changed.
+  function announce() {
+    try {
+      document.dispatchEvent(new CustomEvent("cinatlas:prefs"));
+    } catch (e) {
+      // Very old browsers lack CustomEvent; pages still work without it.
+    }
+  }
+
   // validRegion reports whether code is a two-letter country code.
   function validRegion(code) {
     return /^[A-Z]{2}$/.test(code || "");
@@ -62,7 +71,10 @@
     // rawServices returns the services text exactly as the viewer typed it.
     rawServices: function () { return read(SERVICES_KEY); },
     // setServices stores the services text.
-    setServices: function (raw) { write(SERVICES_KEY, (raw || "").trim() ? raw : ""); },
+    setServices: function (raw) {
+      write(SERVICES_KEY, (raw || "").trim() ? raw : "");
+      announce();
+    },
     // services returns the lowercased, non-empty service tokens.
     services: function () {
       return read(SERVICES_KEY)
@@ -80,6 +92,9 @@
       return this.chosenRegion() || guessRegion();
     },
     // setRegion stores the viewer's pick.
-    setRegion: function (code) { write(REGION_KEY, validRegion(code) ? code : ""); }
+    setRegion: function (code) {
+      write(REGION_KEY, validRegion(code) ? code : "");
+      announce();
+    }
   };
 })();

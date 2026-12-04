@@ -86,6 +86,14 @@ Prime Video." On the CLI the list comes from a flag or environment variable; on
 the web it lives in browser localStorage and never leaves the device. Nothing
 about a viewer's subscriptions is stored server-side or sent anywhere.
 
+Once a viewer has named services, poster cards across the site carry a small
+badge for films their services already include. The browser asks
+`/watch/badges` about the cards as they near the screen, up to 24 ids per
+request, sending only ids and a country. The server answers with each film's
+included services from the same 6-hour availability cache, and the browser does
+the matching, one name per service the viewer named. A viewer with no services
+set makes no requests at all.
+
 Availability rotates as licensing windows open and close, so it is the most
 perishable data cinatlas holds. It is fetched apart from the movie details and
 cached for 6 hours, against 24 for everything else, and a failed fetch says the

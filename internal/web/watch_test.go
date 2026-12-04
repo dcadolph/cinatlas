@@ -1,8 +1,10 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,6 +118,108 @@ func TestWatchPanelCaching(t *testing.T) {
 			_ = resp.Body.Close()
 			if got := resp.Header.Get("Cache-Control"); got != test.WantHeader {
 				t.Errorf("Cache-Control = %q, want %q", got, test.WantHeader)
+			}
+		})
+	}
+}
+
+// TestParseIDs checks id lists are deduped, bounded, and strict.
+func TestParseIDs(t *testing.T) {
+	t.Parallel()
+	many := make([]string, maxBadgeIDs+1)
+	for i := range many {
+		many[i] = strconv.Itoa(i + 1)
+	}
+	full := strings.Join(many[:maxBadgeIDs], ",")
+	tests := []struct {
+		In         string
+		WantResult []int
+		WantOK     bool
+	}{{ // Test 0: A plain list keeps its order.
+		In: "3,1,2", WantResult: []int{3, 1, 2}, WantOK: true,
+	}, { // Test 1: Repeats and spaces are folded.
+		In: " 3, 3 ,1", WantResult: []int{3, 1}, WantOK: true,
+	}, { // Test 2: Exactly the cap passes.
+		In: full, WantOK: true,
+	}, { // Test 3: One past the cap is refused.
+		In: strings.Join(many, ","), WantOK: false,
+	}, { // Test 4: Empty is refused.
+		In: "", WantOK: false,
+	}, { // Test 5: A non-number is refused.
+		In: "1,x", WantOK: false,
+	}, { // Test 6: Zero is refused.
+		In: "0", WantOK: false,
+	}, { // Test 7: A trailing comma is refused.
+		In: "1,", WantOK: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got, ok := parseIDs(test.In)
+			if ok != test.WantOK {
+				t.Fatalf("ok = %v, want %v", ok, test.WantOK)
+			}
+			if test.WantResult == nil {
+				return
+			}
+			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestWatchBadges checks the badge endpoint names only included services per
+// movie and country, leaves out failures, and refuses bad input.
+func TestWatchBadges(t *testing.T) {
+	t.Parallel()
+	site := newSite(t)
+	tests := []struct {
+		Path       string
+		WantStatus int
+		WantResult badgeAnswer
+		WantCache  string
+	}{{ // Test 0: Default country lists included services only, not rentals.
+		Path: "/watch/badges?ids=1", WantStatus: http.StatusOK,
+		WantResult: badgeAnswer{Region: "US", Movies: map[string][]string{"1": {"Max"}}},
+		WantCache:  watchMaxAge,
+	}, { // Test 1: Another country answers for itself; a movie with no
+		// record is simply absent.
+		Path: "/watch/badges?ids=1,4&region=gb", WantStatus: http.StatusOK,
+		WantResult: badgeAnswer{Region: "GB", Movies: map[string][]string{"1": {"Netflix"}}},
+		WantCache:  watchMaxAge,
+	}, { // Test 2: A failed lookup is left out and the answer is not cached.
+		Path: "/watch/badges?ids=1,9", WantStatus: http.StatusOK,
+		WantResult: badgeAnswer{Region: "US", Movies: map[string][]string{"1": {"Max"}}},
+		WantCache:  "no-store",
+	}, { // Test 3: Missing ids are refused.
+		Path: "/watch/badges", WantStatus: http.StatusBadRequest,
+	}, { // Test 4: A bad region is refused.
+		Path: "/watch/badges?ids=1&region=x1", WantStatus: http.StatusBadRequest,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			resp, err := http.Get(site.URL + test.Path)
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != test.WantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, test.WantStatus)
+			}
+			if test.WantStatus != http.StatusOK {
+				return
+			}
+			if got := resp.Header.Get("Cache-Control"); got != test.WantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, test.WantCache)
+			}
+			var got badgeAnswer
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
