@@ -232,20 +232,12 @@ func SortAvailability(av []Availability) {
 }
 
 // TagOwnership marks each availability whose provider the viewer subscribes
-// to. A token matches a provider case-insensitively as a substring, so "prime"
-// matches "Amazon Prime Video". It returns how many entries were tagged.
+// to, as ServiceMatches decides. It returns how many entries were tagged.
 func TagOwnership(av []Availability, services ...string) int {
-	tokens := make([]string, 0, len(services))
-	for _, s := range services {
-		if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
-			tokens = append(tokens, s)
-		}
-	}
 	tagged := 0
 	for i := range av {
-		name := strings.ToLower(av[i].Provider)
-		for _, t := range tokens {
-			if strings.Contains(name, t) {
+		for _, s := range services {
+			if ServiceMatches(av[i].Provider, s) {
 				av[i].Owned = true
 				tagged++
 				break
@@ -253,6 +245,42 @@ func TagOwnership(av []Availability, services ...string) int {
 		}
 	}
 	return tagged
+}
+
+// ServiceMatches reports whether a service the viewer named matches a
+// provider name. Case is ignored, "+" reads as "plus", and the service must
+// start at a word, so "prime" matches "Amazon Prime Video" and "disney+"
+// matches "Disney Plus", but "max" does not match "Cinemax". A blank service
+// matches nothing.
+func ServiceMatches(provider, service string) bool {
+	p, s := normalizeService(provider), normalizeService(service)
+	if s == "" {
+		return false
+	}
+	for from := 0; from <= len(p)-len(s); {
+		i := strings.Index(p[from:], s)
+		if i < 0 {
+			return false
+		}
+		at := from + i
+		if at == 0 || !isWordByte(p[at-1]) {
+			return true
+		}
+		from = at + 1
+	}
+	return false
+}
+
+// normalizeService lowercases a name, spells "+" as "plus", and collapses
+// runs of spaces, so "Disney+" and "Disney Plus" compare equal.
+func normalizeService(name string) string {
+	name = strings.ReplaceAll(strings.ToLower(name), "+", " plus ")
+	return strings.Join(strings.Fields(name), " ")
+}
+
+// isWordByte reports whether b is an ASCII letter or digit.
+func isWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
 }
 
 // SortCredits orders credits in place: "az" by title, "new" and "old" by

@@ -1,8 +1,7 @@
 // watch.js runs the where-to-watch section of a movie page. It tags the
 // streaming services the viewer already pays for and switches the country the
 // availability is shown for, fetching just the panel so nothing else reloads.
-// A service matches a provider when its text appears in the provider name,
-// case-insensitively, so "prime" matches "Amazon Prime Video".
+// Services match provider names by the shared rule in prefs.js.
 
 (function () {
   "use strict";
@@ -27,12 +26,12 @@
       .filter(function (s) { return s.length > 0; });
   }
 
-  // tag marks each provider owned when any token appears in its name.
+  // tag marks each provider owned when any named service matches it.
   function tag() {
     var tokens = parse(input.value);
     panel.querySelectorAll(".provider").forEach(function (el) {
-      var name = (el.getAttribute("data-provider") || "").toLowerCase();
-      var owned = tokens.some(function (t) { return name.indexOf(t) !== -1; });
+      var name = el.getAttribute("data-provider") || "";
+      var owned = tokens.some(function (t) { return prefs.matches(name, t); });
       el.classList.toggle("owned", owned);
     });
   }

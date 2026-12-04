@@ -47,7 +47,7 @@
     tokens.forEach(function (t) {
       var best = "";
       services.forEach(function (name) {
-        if (name.toLowerCase().indexOf(t) !== -1 && (!best || name.length < best.length)) {
+        if (prefs.matches(name, t) && (!best || name.length < best.length)) {
           best = name;
         }
       });

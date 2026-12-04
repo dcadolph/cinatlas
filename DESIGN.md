@@ -80,9 +80,11 @@ and pay-extra is the point. A web search tells you a title is "on"
 a service; it rarely tells you whether your subscription already covers it.
 
 Personalization stays local. The viewer names the services they subscribe to
-and each matching provider is tagged as already theirs. A service token matches
-a provider name as a case-insensitive substring, so "prime" matches "Amazon
-Prime Video." On the CLI the list comes from a flag or environment variable; on
+and each matching provider is tagged as already theirs. A service matches
+a provider name when it starts at a word, ignoring case and reading "+" as
+"plus", so "prime" matches "Amazon Prime Video" and "disney+" matches "Disney
+Plus", but "max" does not match "Cinemax". The Go code and the browser apply
+the same rule. On the CLI the list comes from a flag or environment variable; on
 the web it lives in browser localStorage and never leaves the device. Nothing
 about a viewer's subscriptions is stored server-side or sent anywhere.
 

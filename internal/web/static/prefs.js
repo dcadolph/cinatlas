@@ -61,6 +61,31 @@
     return "";
   }
 
+  // normalize lowercases a name, spells "+" as "plus", and collapses spaces,
+  // so "Disney+" and "Disney Plus" compare equal.
+  function normalize(name) {
+    return (name || "").toLowerCase().replace(/\+/g, " plus ").split(/\s+/)
+      .filter(function (w) { return w.length > 0; }).join(" ");
+  }
+
+  // matches reports whether a service the viewer named matches a provider
+  // name: case ignored, "+" read as "plus", and the service starting at a
+  // word, so "max" matches "HBO Max" but not "Cinemax". The server applies
+  // the same rule.
+  function matches(provider, service) {
+    var p = normalize(provider);
+    var s = normalize(service);
+    if (!s) {
+      return false;
+    }
+    for (var at = p.indexOf(s); at !== -1; at = p.indexOf(s, at + 1)) {
+      if (at === 0 || !/[a-z0-9]/.test(p.charAt(at - 1))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // The family fit page once kept its own services list. Fold it into the
   // shared one so both pages agree.
   if (!read(SERVICES_KEY) && read(LEGACY_FIT_SERVICES_KEY)) {
@@ -82,6 +107,8 @@
         .map(function (s) { return s.trim().toLowerCase(); })
         .filter(function (s) { return s.length > 0; });
     },
+    // matches reports whether a named service matches a provider name.
+    matches: matches,
     // chosenRegion returns the country the viewer picked, or "".
     chosenRegion: function () {
       var r = read(REGION_KEY);
