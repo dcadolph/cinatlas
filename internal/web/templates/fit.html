@@ -27,16 +27,16 @@
     min-width: 140px;
     padding: 8px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--line-hi);
+    background: var(--surface);
     color: inherit;
     font: inherit;
   }
   .member-head select {
     padding: 8px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--line-hi);
+    background: var(--surface);
     color: inherit;
     font: inherit;
   }
@@ -51,7 +51,7 @@
   .veto-group { margin-top: 10px; }
   .veto-group > span { display: block; font-size: 13px; color: var(--dim, #a3a4ab); margin-bottom: 6px; }
   .veto-cat {
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--line-hi);
     border-radius: 8px;
     margin: 4px 0;
     padding: 0 10px;
@@ -64,7 +64,7 @@
     letter-spacing: 0.02em;
     list-style-position: inside;
   }
-  .veto-cat[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+  .veto-cat[open] > summary { border-bottom: 1px solid var(--line); }
   .veto-options { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 0 10px; }
   .veto-options label { font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
   .fit-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
@@ -72,8 +72,8 @@
     flex: 1 1 260px;
     padding: 9px 12px;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--line-hi);
+    background: var(--surface);
     color: inherit;
     font: inherit;
   }
@@ -87,7 +87,7 @@
     letter-spacing: 0.04em;
   }
   .unverified-badge {
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    border: 1px solid var(--line-hi);
     border-radius: 6px;
     padding: 1px 7px;
     font-size: 12px;
@@ -106,8 +106,8 @@
     width: 100%;
     padding: 8px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--line-hi);
+    background: var(--surface);
     color: inherit;
     font: inherit;
   }
@@ -119,7 +119,7 @@
     list-style: none;
     border: 1px solid rgba(232, 177, 60, 0.35);
     border-radius: 10px;
-    background: rgba(12, 14, 20, 0.97);
+    background: var(--card);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   }
   .fav-list li {
@@ -132,7 +132,7 @@
   .fav-list li[aria-selected="true"], .fav-list li:hover { background: rgba(232, 177, 60, 0.14); }
   .fav-list img, .fav-list .fav-noimg {
     width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none;
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--card-hi);
   }
   .fav-list .fav-known { color: var(--dim, #a3a4ab); font-size: 12px; }
   .fav-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

@@ -40,6 +40,12 @@
     attributionControl: { compact: true }
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+  // Compact attribution still opens expanded on load, which on a phone covers the
+  // bottom of the globe. Fold it to its info button; a tap opens it.
+  map.once("load", function () {
+    var attrib = document.querySelector(".maplibregl-ctrl-attrib");
+    if (attrib) attrib.classList.remove("maplibregl-compact-show");
+  });
   var world = newWorldControl();
   map.addControl(world, "top-right");
   var spin = newSpinner();
@@ -494,7 +500,7 @@
         var pad = 90;
         if (person) {
           pad = window.innerWidth > 720 ? { top: 90, bottom: 90, left: 380, right: 90 }
-            : { top: 260, bottom: 50, left: 40, right: 40 };
+            : { top: Math.round(mount.getBoundingClientRect().bottom) + 24, bottom: 50, left: 40, right: 40 };
         }
         map.fitBounds(bounds, { padding: pad, maxZoom: 8, pitch: person ? 12 : 0, duration: ms, essential: true });
       } else {

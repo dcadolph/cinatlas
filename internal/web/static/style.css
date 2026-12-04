@@ -417,6 +417,16 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
 }
 .hero-plain .hero-scrim { background: none; }
 
+/* Text over a photo stays light in either theme, because the scrim darkens it. */
+.hero:not(.hero-plain) .hero-text {
+  --fg: #f0efec;
+  --dim: #cfd0d6;
+  --faint: #a3a4ab;
+  --gold: #e8b13c;
+  --gold-line: rgba(232, 177, 60, 0.55);
+  color: var(--fg);
+}
+
 .hero-inner {
   display: flex;
   gap: 30px;
@@ -577,7 +587,9 @@ h2::after {
 }
 
 .map-side { display: flex; flex-direction: column; gap: 12px; }
-.globe-btn { text-align: center; text-decoration: none; }
+.globe-btn { display: inline-block; text-align: center; text-decoration: none; }
+/* Hero actions wrap on phones, so each keeps a box that pushes the next row down. */
+.hero-text > .btn-primary, .hero-text > .btn-ghost { vertical-align: middle; margin-bottom: 8px; }
 .globe-btn:hover { text-decoration: none; }
 
 .setin { margin-bottom: 4px; }
@@ -842,6 +854,11 @@ a.shelf-card:hover .shelf-art {
 
 @media (max-width: 720px) {
   .hero-inner { flex-direction: column; align-items: flex-start; padding: 30px 20px 22px; }
+  /* Stacked on a phone, the text starts high on the photo, so the scrim darkens
+     sooner. */
+  .hero:not(.hero-plain) .hero-scrim {
+    background: linear-gradient(180deg, var(--scrim-top) 0%, rgba(8, 9, 12, 0.72) 42%, var(--scrim-bot) 100%);
+  }
   .poster { width: 150px; }
   .result-body { padding: 22px 20px 26px; }
   .where-grid { grid-template-columns: 1fr; }
