@@ -101,10 +101,30 @@ func newSite(t *testing.T) *httptest.Server {
 			`{"iso_3166_1":"US","english_name":"United States of America"},` +
 			`{"iso_3166_1":"GB","english_name":"United Kingdom"}]}`))
 	})
+	mux.HandleFunc("/tv/77", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":77,"name":"Night Shift","first_air_date":"2010-01-01",` +
+			`"last_air_date":"2014-06-01","status":"Ended","number_of_seasons":4,` +
+			`"number_of_episodes":40,"networks":[{"name":"FX"}],` +
+			`"created_by":[{"id":30,"name":"Ann Writer"}],"external_ids":{"imdb_id":"tt0113277"},` +
+			`"aggregate_credits":{"cast":[{"id":31,"name":"Lead Actor",` +
+			`"roles":[{"character":"The Lead"}]}]}}`))
+	})
+	mux.HandleFunc("/tv/77/watch/providers", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":77,"results":{"US":{"link":"https://watch.example/tv",` +
+			`"flatrate":[{"provider_name":"Hulu"}]}}}`))
+	})
+	mux.HandleFunc("/tv/77/recommendations", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[{"id":78,"name":"Day Shift","first_air_date":"2016-01-01"}]}`))
+	})
+	mux.HandleFunc("/search/tv", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[{"id":77,"name":"Night Shift","first_air_date":"2010-01-01"},` +
+			`{"id":79,"name":"Night Shift Again","first_air_date":"2020-01-01"}]}`))
+	})
 	mux.HandleFunc("/search/multi", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"results":[` +
 			`{"media_type":"movie","id":1,"title":"Heat","release_date":"1995-12-15",` +
 			`"poster_path":"/heat.jpg"},` +
+			`{"media_type":"tv","id":77,"name":"Night Shift","first_air_date":"2010-01-01"},` +
 			`{"media_type":"person","id":5,"name":"Michael Mann",` +
 			`"known_for_department":"Directing"}]}`))
 	})
@@ -130,7 +150,9 @@ func newSite(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("/person/5", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":5,"name":"Michael Mann","imdb_id":"nm0000520",` +
-			`"known_for_department":"Directing","combined_credits":{"cast":[],` +
+			`"known_for_department":"Directing","combined_credits":{"cast":[` +
+			`{"id":77,"media_type":"tv","name":"Night Shift","character":"Guest",` +
+			`"first_air_date":"2010-01-01","vote_count":500}],` +
 			`"crew":[{"id":1,"media_type":"movie","title":"Heat","job":"Director",` +
 			`"release_date":"1995-12-15","poster_path":"/heat.jpg","vote_count":7000}]}}`))
 	})
@@ -244,6 +266,31 @@ func TestPages(t *testing.T) {
 			"People", "Michael Mann", "/person?id=5",
 			"Filmed at", "filmed-here page",
 		},
+	}, { // Test 10b: Unified search lists series in their own shelf, linked
+		// to series pages.
+		Path: "/search?q=heat", WantStatus: http.StatusOK,
+		WantContains: []string{"Series", "Night Shift", `href="/tv?id=77"`},
+	}, { // Test 10c: A series page renders the run, counts, network,
+		// creators, cast, availability, similar series, and its globe.
+		Path: "/tv?id=77", WantStatus: http.StatusOK,
+		WantContains: []string{
+			"Night Shift", "2010–2014", "The full run", "4 seasons", "40 episodes", "FX",
+			"Created by", "Ann Writer", "Lead Actor", "The Lead",
+			`data-media="tv"`, `data-provider="Hulu"`, "https://watch.example/tv",
+			"Day Shift", `href="/tv?id=78"`, "/globe?tv=77",
+		},
+	}, { // Test 10d: A series search resolves the top match and offers others.
+		Path: "/tv?q=night+shift", WantStatus: http.StatusOK,
+		WantContains: []string{"Night Shift", "Not the one?", `href="/tv?id=79"`},
+	}, { // Test 10e: A series missing upstream is a 404, not a gateway error.
+		Path: "/tv?id=404", WantStatus: http.StatusNotFound,
+		WantContains: []string{"That title is not in the database."},
+	}, { // Test 10f: A person's series credit links to the series page.
+		Path: "/person?id=5", WantStatus: http.StatusOK,
+		WantContains: []string{`href="/tv?id=77"`, "Night Shift"},
+	}, { // Test 10g: A series globe links back to the series.
+		Path: "/globe?tv=77", WantStatus: http.StatusOK,
+		WantContains: []string{"Night Shift", "back to the series", "/tv?id=77"},
 	}, { // Test 11: Unified search with no query renders guidance.
 		Path: "/search", WantStatus: http.StatusNotFound,
 		WantContains: []string{"Type a film, a name, or a place."},

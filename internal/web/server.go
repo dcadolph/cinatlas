@@ -8,6 +8,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -92,6 +93,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 	}
 	tmpl, err := template.New("site").Funcs(template.FuncMap{
 		"asset":     assetURL(assets),
+		"shelf":     newShelf,
 		"runtime":   formatRuntime,
 		"rating":    formatRating,
 		"shortDate": formatShortDate,
@@ -143,6 +145,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /movie", s.handleMovie)
+	mux.HandleFunc("GET /tv", s.handleShow)
 	mux.HandleFunc("GET /person", s.handlePerson)
 	mux.HandleFunc("GET /place", s.handlePlace)
 	mux.HandleFunc("GET /doubles", s.handleDoubles)
@@ -235,14 +238,47 @@ type pageData struct {
 	SearchPeople []model.Person
 	// AtMovies are unified-search films shot at the query as a place.
 	AtMovies []model.Movie
+	// SearchShows are unified-search series matches in relevance order.
+	SearchShows []model.Movie
 	// PeopleFirst orders the people shelf above movies when a person
 	// outranked every movie.
 	PeopleFirst bool
+	// ShowsFirst orders the series shelf above movies when a series
+	// outranked everything else.
+	ShowsFirst bool
 	// Corrected is the relaxed query a fuzzy fallback matched on, empty
 	// when the original query found results directly.
 	Corrected string
 	// Error is a human-readable failure to show instead of a result.
 	Error string
+}
+
+// applyMulti fills the unified-search shelves from one blended search, each
+// capped at a shelf's length.
+func (d *pageData) applyMulti(m tmdb.Multi) {
+	d.SearchMovies = m.Movies[:min(len(m.Movies), maxShelf)]
+	d.SearchShows = m.Shows[:min(len(m.Shows), maxShelf)]
+	d.SearchPeople = m.People[:min(len(m.People), maxShelf)]
+}
+
+// hasSearchResults reports whether any unified-search shelf has an entry.
+func (d *pageData) hasSearchResults() bool {
+	return len(d.SearchMovies) > 0 || len(d.SearchShows) > 0 ||
+		len(d.SearchPeople) > 0 || len(d.AtMovies) > 0
+}
+
+// shelf is one titled row of posters, for templates that render films and
+// series alike.
+type shelf struct {
+	// Heading names the row, such as Movies or Series.
+	Heading string
+	// Titles are the posters in order.
+	Titles []model.Movie
+}
+
+// newShelf builds a shelf for a template call.
+func newShelf(heading string, titles []model.Movie) shelf {
+	return shelf{Heading: heading, Titles: titles}
 }
 
 // handleSearch renders one query across every axis at once: movies, people,
@@ -262,14 +298,13 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		movies, people, firstKind, err := s.tmdb.SearchMulti(ctx, query)
+		multi, err := s.tmdb.SearchMulti(ctx, query)
 		if err != nil {
 			s.log.Error("multi search failed", "query", query, "err", err)
 			return
 		}
-		data.SearchMovies = movies[:min(len(movies), maxShelf)]
-		data.SearchPeople = people[:min(len(people), maxShelf)]
-		first = firstKind
+		data.applyMulti(multi)
+		first = multi.First
 	}()
 	go func() {
 		defer wg.Done()
@@ -283,10 +318,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 
 	data.PeopleFirst = first == "person"
-	if len(data.SearchMovies) == 0 && len(data.SearchPeople) == 0 && len(data.AtMovies) == 0 {
+	data.ShowsFirst = first == model.MediaTV
+	if !data.hasSearchResults() {
 		s.fuzzyFallback(ctx, query, &data)
 	}
-	if len(data.SearchMovies) == 0 && len(data.SearchPeople) == 0 && len(data.AtMovies) == 0 {
+	if !data.hasSearchResults() {
 		data.Error = fmt.Sprintf("Nothing found for %q. Try another film, name, or place.", query)
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
@@ -301,17 +337,17 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 // It is a no-op when nothing plausible is found.
 func (s *Server) fuzzyFallback(ctx context.Context, query string, data *pageData) {
 	for _, variant := range relaxQuery(query) {
-		movies, people, first, err := s.tmdb.SearchMulti(ctx, variant)
+		multi, err := s.tmdb.SearchMulti(ctx, variant)
 		if err != nil {
 			s.log.Error("fuzzy search failed", "variant", variant, "err", err)
 			continue
 		}
-		if len(movies) == 0 && len(people) == 0 {
+		if len(multi.Movies) == 0 && len(multi.Shows) == 0 && len(multi.People) == 0 {
 			continue
 		}
-		data.SearchMovies = movies[:min(len(movies), maxShelf)]
-		data.SearchPeople = people[:min(len(people), maxShelf)]
-		data.PeopleFirst = first == "person"
+		data.applyMulti(multi)
+		data.PeopleFirst = multi.First == "person"
+		data.ShowsFirst = multi.First == model.MediaTV
 		data.Corrected = variant
 		return
 	}
@@ -465,46 +501,66 @@ func futureReleases(movies []model.Movie, now time.Time, limit int) []model.Movi
 // handleMovie resolves a movie by id or query and renders its full card:
 // details, top-billed cast, filming locations with a map, and similar titles.
 func (s *Server) handleMovie(w http.ResponseWriter, r *http.Request) {
+	s.handleTitle(w, r, "")
+}
+
+// handleShow resolves a series by id or query and renders the same card a
+// movie gets, with the series facts in place of the film ones.
+func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
+	s.handleTitle(w, r, model.MediaTV)
+}
+
+// handleTitle renders the card for a film or, for model.MediaTV, a series.
+func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media string) {
 	ctx := r.Context()
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	data := pageData{Query: query}
 
-	id, ok := s.resolveMovieID(ctx, r, &data)
+	fetch, similar, resolve := s.tmdb.Movie, s.tmdb.Recommendations, s.resolveMovieID
+	if media == model.MediaTV {
+		fetch, similar, resolve = s.tmdb.Show, s.tmdb.ShowRecommendations, s.resolveShowID
+	}
+	id, ok := resolve(ctx, r, &data)
 	if !ok {
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
 	}
-	movie, err := s.tmdb.Movie(ctx, id)
+	title, err := fetch(ctx, id)
+	if errors.Is(err, tmdb.ErrNotFound) {
+		data.Error = "That title is not in the database."
+		s.render(w, http.StatusNotFound, "index.html", data)
+		return
+	}
 	if err != nil {
-		s.log.Error("movie fetch failed", "id", id, "err", err)
-		data.Error = "That movie could not be loaded. Try again."
+		s.log.Error("title fetch failed", "media", media, "id", id, "err", err)
+		data.Error = "That title could not be loaded. Try again."
 		s.render(w, http.StatusBadGateway, "index.html", data)
 		return
 	}
-	s.attachPlaces(ctx, movie)
-	if len(movie.Cast) > maxCast {
-		movie.Cast = movie.Cast[:maxCast]
+	s.attachPlaces(ctx, title)
+	if len(title.Cast) > maxCast {
+		title.Cast = title.Cast[:maxCast]
 		data.MoreCast = true
-		data.FullCreditsURL = imdb.FullCreditsURL(movie.IMDBID)
+		data.FullCreditsURL = imdb.FullCreditsURL(title.IMDBID)
 	}
 	if data.Query == "" {
-		data.Query = movie.Title
+		data.Query = title.Title
 	}
-	if similar, err := s.tmdb.Recommendations(ctx, movie.TMDBID); err != nil {
-		s.log.Error("recommendations fetch failed", "id", movie.TMDBID, "err", err)
+	if recs, err := similar(ctx, title.TMDBID); err != nil {
+		s.log.Error("recommendations fetch failed", "media", media, "id", title.TMDBID, "err", err)
 	} else {
-		data.Similar = similar[:min(len(similar), maxSimilar)]
+		data.Similar = recs[:min(len(recs), maxSimilar)]
 	}
 	if regions, err := s.tmdb.WatchRegions(ctx); err != nil {
 		s.log.Error("watch regions fetch failed", "err", err)
 	} else {
 		data.Regions = regions
 	}
-	if movie.WatchUnknown {
+	if title.WatchUnknown {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	data.Movie = movie
-	data.MapURL = mapEmbedURL(movie.Locations)
+	data.Movie = title
+	data.MapURL = mapEmbedURL(title.Locations)
 	s.render(w, http.StatusOK, "index.html", data)
 }
 
@@ -520,6 +576,38 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) {
 	}
 	movie.Locations = located.Filming
 	movie.SetIn = located.SetIn
+}
+
+// resolveShowID picks the series id from the id parameter or the top search
+// match, filling alternates and the error message as it goes.
+func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
+	if idStr := r.URL.Query().Get("id"); idStr != "" {
+		id, err := strconv.Atoi(idStr)
+		if err != nil || id <= 0 {
+			data.Error = "That link looks malformed."
+			return 0, false
+		}
+		return id, true
+	}
+	if data.Query == "" {
+		data.Error = "Type a series title to look it up."
+		return 0, false
+	}
+	results, err := s.tmdb.SearchShow(ctx, data.Query)
+	if err != nil {
+		s.log.Error("series search failed", "query", data.Query, "err", err)
+		data.Error = "Search failed. Try again."
+		return 0, false
+	}
+	if len(results) == 0 {
+		data.Error = fmt.Sprintf("No series found for %q.", data.Query)
+		return 0, false
+	}
+	if len(results) > 1 {
+		end := min(len(results), maxAlternates+1)
+		data.MovieAlternates = results[1:end]
+	}
+	return results[0].TMDBID, true
 }
 
 // resolveMovieID picks the movie id from the id parameter or the top search
@@ -857,9 +945,12 @@ type globeData struct {
 	Mode string
 	// Title is the movie title.
 	Title string
-	// Year is the release year, zero when unknown.
-	Year int
-	// MovieURL links back to the movie page.
+	// Year is the release year, or the run of years for a series, empty
+	// when unknown.
+	Year string
+	// IsTV reports that the title is a series rather than a film.
+	IsTV bool
+	// MovieURL links back to the title's page.
 	MovieURL string
 	// Pins is the JSON pin array, marshaled server-side from parsed data.
 	Pins template.JS
@@ -923,7 +1014,7 @@ type pinsResponse struct {
 // filmography-wide pins, or the landing prompt when neither is named.
 func (s *Server) handleGlobe(w http.ResponseWriter, r *http.Request) {
 	switch {
-	case r.URL.Query().Get("id") != "":
+	case r.URL.Query().Get("id") != "" || r.URL.Query().Get("tv") != "":
 		s.movieGlobe(w, r)
 	case r.URL.Query().Get("person") != "" || strings.TrimSpace(r.URL.Query().Get("q")) != "":
 		s.personGlobe(w, r)
@@ -933,17 +1024,21 @@ func (s *Server) handleGlobe(w http.ResponseWriter, r *http.Request) {
 }
 
 // movieGlobe renders the interactive globe with every resolved filming pin for
-// one film.
+// one film, or for one series when the tv parameter names it.
 func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	id, err := strconv.Atoi(r.URL.Query().Get("id"))
-	if err != nil {
+	fetch, idParam := s.tmdb.Movie, r.URL.Query().Get("id")
+	if tv := r.URL.Query().Get("tv"); tv != "" {
+		fetch, idParam = s.tmdb.Show, tv
+	}
+	id, err := strconv.Atoi(idParam)
+	if err != nil || id <= 0 {
 		s.handleNotFound(w, r)
 		return
 	}
-	movie, err := s.tmdb.Movie(ctx, id)
+	movie, err := fetch(ctx, id)
 	if err != nil {
-		s.log.Error("movie fetch failed", "id", id, "err", err)
+		s.log.Error("title fetch failed", "id", id, "err", err)
 		s.handleNotFound(w, r)
 		return
 	}
@@ -969,8 +1064,9 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "globe.html", globeData{
 		Mode:     "movie",
 		Title:    movie.Title,
-		Year:     movie.Year,
-		MovieURL: "/movie?id=" + strconv.Itoa(movie.TMDBID),
+		Year:     movie.YearSpan(),
+		IsTV:     movie.IsTV(),
+		MovieURL: movie.Path(),
 		// Safe as trusted JS: json.Marshal output of typed data, with HTML
 		// characters escaped by encoding/json.
 		Pins: template.JS(raw),

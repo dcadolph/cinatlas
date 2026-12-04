@@ -30,7 +30,7 @@ func runWatch(ctx context.Context, args []string) int {
 	if code != CodeOK {
 		return code
 	}
-	movie, code := resolveMovie(ctx, client, title)
+	movie, code := resolveMovie(ctx, client, title, opt.TV)
 	if code != CodeOK {
 		return code
 	}
@@ -49,6 +49,8 @@ func watchResult(m *model.Movie) model.Movie {
 	return model.Movie{
 		TMDBID:       m.TMDBID,
 		IMDBID:       m.IMDBID,
+		Media:        m.Media,
+		Series:       m.Series,
 		Title:        m.Title,
 		Year:         m.Year,
 		Availability: m.Availability,

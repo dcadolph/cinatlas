@@ -4,14 +4,18 @@ package render
 import (
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
-// Cast writes a movie's title, director, and billed cast.
+// Cast writes a title, its director or a series' creators, and the billed cast.
 func Cast(w io.Writer, m model.Movie) error {
 	p := newPrinter(w)
 	writeTitle(p, m)
+	if m.Series != nil && len(m.Series.Creators) > 0 {
+		p.printf("Created by %s\n", strings.Join(m.Series.Creators, ", "))
+	}
 	if m.Director != "" {
 		p.printf("Directed by %s\n", m.Director)
 	}
@@ -166,10 +170,11 @@ func creditRole(c model.Credit) string {
 	return c.Character
 }
 
-// writeTitle writes a movie title with its year when known.
+// writeTitle writes a title with its year, or a series with its run of years,
+// when known.
 func writeTitle(p *printer, m model.Movie) {
-	if m.Year > 0 {
-		p.printf("%s (%d)\n", m.Title, m.Year)
+	if span := m.YearSpan(); span != "" {
+		p.printf("%s (%s)\n", m.Title, span)
 	} else {
 		p.println(m.Title)
 	}

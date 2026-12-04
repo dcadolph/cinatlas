@@ -41,6 +41,7 @@ Flags:
   --refresh           Bypass cached responses and refetch
   --region string     Country for watch availability (default "US")
   --services string   Your streaming services, comma-separated, to tag what you own
+  --tv                Treat the subject as a television series (where, cast, watch)
   --log-level string  Stderr log level: debug, info, warn, error (default "info")
 
 Environment:
@@ -71,6 +72,8 @@ type options struct {
 	// Services is the comma-separated list of streaming services the viewer
 	// subscribes to, used to tag what they can already watch.
 	Services string
+	// TV makes title commands look up a television series instead of a film.
+	TV bool
 }
 
 // newFlagSet returns a flag set preloaded with the common flags and env defaults.
@@ -83,6 +86,7 @@ func newFlagSet(name string, opt *options) *flag.FlagSet {
 	fs.StringVar(&opt.LogLevel, "log-level", envOr("CINATLAS_LOG_LEVEL", "info"), "stderr log level")
 	fs.StringVar(&opt.Region, "region", envOr("CINATLAS_REGION", "US"), "country for watch availability")
 	fs.StringVar(&opt.Services, "services", os.Getenv("CINATLAS_SERVICES"), "your streaming services, comma-separated")
+	fs.BoolVar(&opt.TV, "tv", false, "treat the subject as a television series")
 	return fs
 }
 

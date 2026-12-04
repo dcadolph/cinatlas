@@ -10,10 +10,10 @@ to coordinates and link straight to Google Maps and Google Earth.
 
 ## What it answers
 
-- Where a movie was filmed, on a map.
+- Where a movie or series was filmed, on a map.
 - Which places a place has stood in for, and which places have stood in for it.
-- Who is in a movie, and who directed it.
-- Where a movie is streaming right now, and which services you already pay for.
+- Who is in a movie or series, and who directed or created it.
+- Where a movie or series is streaming right now, and which services you already pay for.
 - What else a person was in or directed.
 - Who someone is and their notable roles.
 - Which popular films fit your whole family at once: everyone's rating ceiling, the content
@@ -71,10 +71,16 @@ cinatlas doubles Vancouver
 cinatlas doubles --played-by "New York City"
 cinatlas cast Heat
 cinatlas watch Dune --services "Max, Prime"
+cinatlas watch --tv "Breaking Bad"
 cinatlas films "Denis Villeneuve"
 cinatlas who "Stephen Tobolowsky"
 cinatlas serve
 ```
+
+Television series are first class. Add `--tv` to `where`, `cast`, or `watch` to
+look up a series instead of a film, and the site gives each series its own page
+at `/tv` with its run of years, seasons, network, creators, cast, filming
+locations, and where it streams.
 
 `at` searches the other direction: name a place, get the films with recorded
 locations there. Coverage mirrors Wikidata, so film hubs are rich and small

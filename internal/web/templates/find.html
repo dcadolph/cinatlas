@@ -47,7 +47,7 @@
     </div>
     {{end}}
     {{if .Movies}}
-    {{template "movieShelf" .Movies}}
+    {{template "movieShelf" (shelf "Movies" .Movies)}}
     {{else}}
     <p class="find-empty">Nothing matched that mood. Try describing it a different way.</p>
     {{end}}

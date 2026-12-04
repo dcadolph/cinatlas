@@ -49,7 +49,7 @@
   <section class="alternates">
     <span class="alt-label">Not the one?</span>
     {{range .MovieAlternates}}
-    <a class="alt-pill" href="/movie?id={{.TMDBID}}">
+    <a class="alt-pill" href="{{.Path}}">
       {{if .PosterURL}}<img class="alt-thumb" src="{{.PosterURL}}" alt="" loading="lazy">{{end}}
       <span>{{.Title}}{{if .Year}} <em>{{.Year}}</em>{{end}}</span>
     </a>
@@ -115,11 +115,11 @@
   {{end}}
 
   {{define "movieShelf"}}
-  <section class="search-section" data-section="movies">
-    <h2>Movies <span class="count">{{len .}}</span></h2>
+  <section class="search-section" data-section="{{.Heading}}">
+    <h2>{{.Heading}} <span class="count">{{len .Titles}}</span></h2>
     <div class="shelf">
-      {{range .}}
-      <a class="shelf-card" href="/movie?id={{.TMDBID}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      {{range .Titles}}
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
         <div class="shelf-art">
           {{if .PosterURL}}
           <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
@@ -157,15 +157,21 @@
   </section>
   {{end}}
 
-  {{if or .SearchMovies .SearchPeople .AtMovies}}
+  {{if or .SearchMovies .SearchShows .SearchPeople .AtMovies}}
   {{if .Corrected}}
   <p class="did-you-mean">Showing results for <strong>{{.Corrected}}</strong> — nothing matched “{{.Query}}”.</p>
   {{end}}
   {{if .PeopleFirst}}
     {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
-    {{if .SearchMovies}}{{template "movieShelf" .SearchMovies}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+  {{else if .ShowsFirst}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
+    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
   {{else}}
-    {{if .SearchMovies}}{{template "movieShelf" .SearchMovies}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
     {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
   {{end}}
   {{if .AtMovies}}
@@ -204,18 +210,24 @@
           {{if .PosterURL}}
           <img class="poster" src="{{.PosterURL}}" alt="{{.Title}} poster">
           {{else}}
-          <div class="poster poster-empty">🎬</div>
+          <div class="poster poster-empty">{{if .IsTV}}📺{{else}}🎬{{end}}</div>
           {{end}}
           <div class="hero-text">
-            <span class="eyebrow">Now showing</span>
-            <h1>{{.Title}}{{if .Year}} <span class="year">{{.Year}}</span>{{end}}</h1>
+            <span class="eyebrow">{{if .IsTV}}{{if and .Series .Series.Ended}}The full run{{else}}On the air{{end}}{{else}}Now showing{{end}}</span>
+            <h1>{{.Title}}{{with .YearSpan}} <span class="year">{{.}}</span>{{end}}</h1>
             {{if .Tagline}}<p class="tagline-line">“{{.Tagline}}”</p>{{end}}
             <div class="chips">
               {{if .Rating}}<span class="chip chip-gold">★ {{rating .Rating}}</span>{{end}}
-              {{if .Runtime}}<span class="chip">{{runtime .Runtime}}</span>{{end}}
+              {{with .Series}}
+              {{if .Seasons}}<span class="chip">{{.Seasons}} season{{if ne .Seasons 1}}s{{end}}</span>{{end}}
+              {{if .Episodes}}<span class="chip">{{.Episodes}} episode{{if ne .Episodes 1}}s{{end}}</span>{{end}}
+              {{range .Networks}}<span class="chip">{{.}}</span>{{end}}
+              {{end}}
+              {{if .Runtime}}<span class="chip">{{runtime .Runtime}}{{if .IsTV}} an episode{{end}}</span>{{end}}
               {{range .Genres}}<span class="chip">{{.}}</span>{{end}}
             </div>
             {{if .Director}}<p class="byline">Directed by <a href="/person?q={{.Director}}">{{.Director}}</a></p>{{end}}
+            {{with .Series}}{{if .Creators}}<p class="byline">Created by {{range $i, $c := .Creators}}{{if $i}}, {{end}}<a href="/person?q={{$c}}">{{$c}}</a>{{end}}</p>{{end}}{{end}}
             {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
           </div>
         </div>
@@ -225,7 +237,7 @@
     <div class="result-body">
       {{if .Overview}}<p class="overview">{{.Overview}}</p>{{end}}
 
-      <section class="watch" data-watch data-movie="{{.TMDBID}}" data-region="{{.WatchRegion}}">
+      <section class="watch" data-watch data-movie="{{.TMDBID}}" data-media="{{.Media}}" data-region="{{.WatchRegion}}">
         <h2 class="watch-head">Where to watch
           {{if $.Regions}}
           <label class="watch-region-pick">
@@ -271,7 +283,7 @@
           <div class="map-frame">
             <iframe src="{{$.MapURL}}" loading="lazy" title="Filming location map"></iframe>
           </div>
-          <a class="btn-primary globe-btn" href="/globe?id={{.TMDBID}}">Open the globe 🌍</a>
+          <a class="btn-primary globe-btn" href="{{.GlobePath}}">Open the globe 🌍</a>
         </div>
         {{end}}
       </div>
@@ -314,7 +326,7 @@
       <h2>More like this</h2>
       <div class="shelf">
         {{range $.Similar}}
-        <a class="shelf-card" href="/movie?id={{.TMDBID}}" title="{{.Title}}">
+        <a class="shelf-card" href="{{.Path}}" title="{{.Title}}">
           <div class="shelf-art">
             {{if .PosterURL}}
             <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
@@ -413,8 +425,8 @@
       <h2>The work</h2>
       <div class="shelf">
         {{range .Credits}}
-        {{if and .TMDBID (eq .Kind "movie")}}
-        <a class="shelf-card" href="/movie?id={{.TMDBID}}">
+        {{if .Path}}
+        <a class="shelf-card" href="{{.Path}}">
         {{else}}
         <div class="shelf-card shelf-flat">
         {{end}}
@@ -428,7 +440,7 @@
           </div>
           <span class="shelf-title">{{.Title}}</span>
           {{if .Job}}<span class="shelf-sub">{{.Job}}</span>{{else if .Character}}<span class="shelf-sub">{{.Character}}</span>{{end}}
-        {{if and .TMDBID (eq .Kind "movie")}}</a>{{else}}</div>{{end}}
+        {{if .Path}}</a>{{else}}</div>{{end}}
         {{end}}
       </div>
       {{else}}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 // TestParseRegion checks country codes are normalized and anything else is
@@ -39,7 +40,7 @@ func TestParseRegion(t *testing.T) {
 			if ok != test.WantOK {
 				t.Fatalf("ok = %v, want %v", ok, test.WantOK)
 			}
-			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+			if diff := cmp.Diff(test.WantResult, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -67,6 +68,11 @@ func TestWatchPanel(t *testing.T) {
 		Path: "/watch/panel?id=9&region=US", WantStatus: http.StatusOK,
 		WantContains: []string{"Streaming info is unavailable right now."},
 		WantAbsent:   []string{"Not streaming"},
+	}, { // Test 2b: A series answers from its own record.
+		Path: "/watch/panel?id=77&region=US&media=tv", WantStatus: http.StatusOK,
+		WantContains: []string{`data-provider="Hulu"`},
+	}, { // Test 2c: An unknown media kind is refused.
+		Path: "/watch/panel?id=77&region=US&media=radio", WantStatus: http.StatusBadRequest,
 	}, { // Test 3: A bad id is refused.
 		Path: "/watch/panel?id=abc&region=US", WantStatus: http.StatusBadRequest,
 	}, { // Test 4: A zero id is refused.
@@ -93,6 +99,15 @@ func TestWatchPanel(t *testing.T) {
 			}
 		})
 	}
+}
+
+// seq returns the ids from first to last, comma-separated.
+func seq(first, last int) string {
+	ids := make([]string, 0, last-first+1)
+	for i := first; i <= last; i++ {
+		ids = append(ids, strconv.Itoa(i))
+	}
+	return strings.Join(ids, ",")
 }
 
 // TestWatchPanelCaching checks a good answer may be cached by the edge and a
@@ -143,8 +158,8 @@ func TestParseIDs(t *testing.T) {
 		In: full, WantOK: true,
 	}, { // Test 3: One past the cap is refused.
 		In: strings.Join(many, ","), WantOK: false,
-	}, { // Test 4: Empty is refused.
-		In: "", WantOK: false,
+	}, { // Test 4: Empty is allowed and holds nothing.
+		In: "", WantOK: true,
 	}, { // Test 5: A non-number is refused.
 		In: "1,x", WantOK: false,
 	}, { // Test 6: Zero is refused.
@@ -162,7 +177,7 @@ func TestParseIDs(t *testing.T) {
 			if test.WantResult == nil {
 				return
 			}
-			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+			if diff := cmp.Diff(test.WantResult, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -192,8 +207,16 @@ func TestWatchBadges(t *testing.T) {
 		Path: "/watch/badges?ids=1,9", WantStatus: http.StatusOK,
 		WantResult: badgeAnswer{Region: "US", Movies: map[string][]string{"1": {"Max"}}},
 		WantCache:  "no-store",
-	}, { // Test 3: Missing ids are refused.
+	}, { // Test 3: No titles at all are refused.
 		Path: "/watch/badges", WantStatus: http.StatusBadRequest,
+	}, { // Test 3b: Series answer under shows, beside films.
+		Path: "/watch/badges?ids=1&tv=77", WantStatus: http.StatusOK,
+		WantResult: badgeAnswer{Region: "US", Movies: map[string][]string{"1": {"Max"}},
+			Shows: map[string][]string{"77": {"Hulu"}}},
+		WantCache: watchMaxAge,
+	}, { // Test 3c: More than the cap across both lists is refused.
+		Path:       "/watch/badges?ids=" + seq(1, 13) + "&tv=" + seq(1, 12),
+		WantStatus: http.StatusBadRequest,
 	}, { // Test 4: A bad region is refused.
 		Path: "/watch/badges?ids=1&region=x1", WantStatus: http.StatusBadRequest,
 	}}
@@ -218,7 +241,7 @@ func TestWatchBadges(t *testing.T) {
 			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 				t.Fatalf("decode: %v", err)
 			}
-			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+			if diff := cmp.Diff(test.WantResult, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})

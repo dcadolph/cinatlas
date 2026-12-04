@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -139,5 +140,24 @@ func TestPerson(t *testing.T) {
 	}
 	if got := b.String(); got != want {
 		t.Errorf("Person\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestCastSeries checks a series prints its run of years and its creators.
+func TestCastSeries(t *testing.T) {
+	t.Parallel()
+	m := model.Movie{
+		Title: "Breaking Bad", Year: 2008, Media: model.MediaTV,
+		Series: &model.Series{Status: "Ended", EndYear: 2013, Creators: []string{"Vince Gilligan"}},
+		Cast:   []model.Person{{Name: "Bryan Cranston", Character: "Walter White"}},
+	}
+	var b bytes.Buffer
+	if err := Cast(&b, m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{"Breaking Bad (2008–2013)\n", "Created by Vince Gilligan\n", "Bryan Cranston"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, b.String())
+		}
 	}
 }

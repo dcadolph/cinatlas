@@ -121,3 +121,86 @@ func TestSortAvailability(t *testing.T) {
 		t.Errorf("SortAvailability\n got %+v\nwant %+v", in, want)
 	}
 }
+
+// TestTitlePaths checks films and series link to their own pages and globes.
+func TestTitlePaths(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In        Movie
+		WantPath  string
+		WantGlobe string
+	}{{ // Test 0: A film.
+		In: Movie{TMDBID: 949}, WantPath: "/movie?id=949", WantGlobe: "/globe?id=949",
+	}, { // Test 1: A series.
+		In: Movie{TMDBID: 1396, Media: MediaTV}, WantPath: "/tv?id=1396", WantGlobe: "/globe?tv=1396",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := test.In.Path(); got != test.WantPath {
+				t.Errorf("Path = %q, want %q", got, test.WantPath)
+			}
+			if got := test.In.GlobePath(); got != test.WantGlobe {
+				t.Errorf("GlobePath = %q, want %q", got, test.WantGlobe)
+			}
+		})
+	}
+}
+
+// TestYearSpan checks the years a title covers read right for films and for
+// series running, finished, and finished in their first year.
+func TestYearSpan(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         Movie
+		WantResult string
+	}{{ // Test 0: A film shows its year.
+		In: Movie{Year: 1995}, WantResult: "1995",
+	}, { // Test 1: No year shows nothing.
+		In: Movie{Media: MediaTV, Series: &Series{Status: "Ended", EndYear: 2013}}, WantResult: "",
+	}, { // Test 2: A finished series shows its run.
+		In: Movie{Year: 2008, Media: MediaTV, Series: &Series{Status: "Ended", EndYear: 2013}}, WantResult: "2008–2013",
+	}, { // Test 3: A running series is open-ended.
+		In: Movie{Year: 2019, Media: MediaTV, Series: &Series{Status: "Returning Series"}}, WantResult: "2019–",
+	}, { // Test 4: A series that ended in its first year shows one year.
+		In: Movie{Year: 2020, Media: MediaTV, Series: &Series{Status: "Canceled", EndYear: 2020}}, WantResult: "2020",
+	}, { // Test 5: A finished series with no end date shows its start.
+		In: Movie{Year: 2001, Media: MediaTV, Series: &Series{Status: "Ended"}}, WantResult: "2001",
+	}, { // Test 6: A series from a list, without series facts, shows its start.
+		In: Movie{Year: 2015, Media: MediaTV}, WantResult: "2015",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := test.In.YearSpan(); got != test.WantResult {
+				t.Errorf("YearSpan = %q, want %q", got, test.WantResult)
+			}
+		})
+	}
+}
+
+// TestCreditPath checks credits link to film or series pages, and nowhere
+// without an id or a known medium.
+func TestCreditPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         Credit
+		WantResult string
+	}{{ // Test 0: A film credit.
+		In: Credit{TMDBID: 1, Kind: "movie"}, WantResult: "/movie?id=1",
+	}, { // Test 1: A series credit.
+		In: Credit{TMDBID: 2, Kind: MediaTV}, WantResult: "/tv?id=2",
+	}, { // Test 2: No id.
+		In: Credit{Kind: "movie"}, WantResult: "",
+	}, { // Test 3: Unknown medium.
+		In: Credit{TMDBID: 3}, WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := test.In.Path(); got != test.WantResult {
+				t.Errorf("Path = %q, want %q", got, test.WantResult)
+			}
+		})
+	}
+}

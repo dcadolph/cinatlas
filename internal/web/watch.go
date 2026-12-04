@@ -36,6 +36,19 @@ func parseRegion(raw string) (string, bool) {
 	return code, true
 }
 
+// parseMedia reads the media parameter: model.MediaTV for a series, empty for
+// a film. It reports false for anything else.
+func parseMedia(raw string) (string, bool) {
+	switch raw {
+	case "", "movie":
+		return "", true
+	case model.MediaTV:
+		return model.MediaTV, true
+	default:
+		return "", false
+	}
+}
+
 // handleWatchPanel renders the where-to-watch panel for one movie in one
 // country, so the movie page can switch countries without a reload or a
 // cookie the edge cache would ignore.
@@ -51,8 +64,13 @@ func (s *Server) handleWatchPanel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "region must be a two-letter country code", http.StatusBadRequest)
 		return
 	}
-	m := model.Movie{TMDBID: id, WatchRegion: region}
-	watch, err := s.tmdb.WatchProviders(r.Context(), id, region)
+	media, ok := parseMedia(q.Get("media"))
+	if !ok {
+		http.Error(w, "media must be tv or empty", http.StatusBadRequest)
+		return
+	}
+	m := model.Movie{TMDBID: id, Media: media, WatchRegion: region}
+	watch, err := s.tmdb.WatchProviders(r.Context(), media, id, region)
 	if err != nil {
 		s.log.Error("watch providers fetch failed", "id", id, "region", region, "err", err)
 		m.WatchUnknown = true
@@ -65,20 +83,33 @@ func (s *Server) handleWatchPanel(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "watchPanel", m)
 }
 
-// badgeAnswer is the badge endpoint's reply: for each movie id, the services
+// badgeAnswer is the badge endpoint's reply: for each title, the services
 // whose subscription already covers it in the region.
 type badgeAnswer struct {
 	// Region is the two-letter country the answer applies to.
 	Region string `json:"region"`
-	// Movies maps a movie id to its included services. Movies with none, or
+	// Movies maps a film id to its included services. Films with none, or
 	// whose lookup failed, are absent.
 	Movies map[string][]string `json:"movies"`
+	// Shows maps a series id to its included services, on the same terms.
+	Shows map[string][]string `json:"shows"`
 }
 
-// parseIDs reads a comma-separated list of positive movie ids, deduped in
-// first-seen order. It reports false for an empty list, a bad id, or more
-// than maxBadgeIDs distinct ids.
+// badgeTitle is one title a badge request asks about.
+type badgeTitle struct {
+	// media is model.MediaTV for a series, empty for a film.
+	media string
+	// id is the TMDB id within its medium.
+	id int
+}
+
+// parseIDs reads a comma-separated list of positive ids, deduped in
+// first-seen order. An empty list is allowed. It reports false for a bad id
+// or more than maxBadgeIDs distinct ids.
 func parseIDs(raw string) ([]int, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, true
+	}
 	seen := make(map[int]bool)
 	ids := make([]int, 0, maxBadgeIDs)
 	for _, part := range strings.Split(raw, ",") {
@@ -95,7 +126,26 @@ func parseIDs(raw string) ([]int, bool) {
 			return nil, false
 		}
 	}
-	return ids, len(ids) > 0
+	return ids, true
+}
+
+// parseBadgeTitles reads the film and series id lists of a badge request,
+// requiring at least one title and at most maxBadgeIDs across both.
+func parseBadgeTitles(movieIDs, showIDs string) ([]badgeTitle, bool) {
+	movies, okMovies := parseIDs(movieIDs)
+	shows, okShows := parseIDs(showIDs)
+	total := len(movies) + len(shows)
+	if !okMovies || !okShows || total == 0 || total > maxBadgeIDs {
+		return nil, false
+	}
+	titles := make([]badgeTitle, 0, total)
+	for _, id := range movies {
+		titles = append(titles, badgeTitle{id: id})
+	}
+	for _, id := range shows {
+		titles = append(titles, badgeTitle{media: model.MediaTV, id: id})
+	}
+	return titles, true
 }
 
 // includedServices returns the names of the services whose subscription
@@ -110,15 +160,16 @@ func includedServices(av []model.Availability) []string {
 	return names
 }
 
-// handleWatchBadges answers which services cover each of a shelf of movies in
+// handleWatchBadges answers which services cover each of a shelf of titles in
 // one country, so poster cards can show what is on the viewer's services. The
 // viewer's services never leave the browser: only ids and a country arrive,
 // and the browser does the matching. Without a region the default applies.
 func (s *Server) handleWatchBadges(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	ids, ok := parseIDs(q.Get("ids"))
+	titles, ok := parseBadgeTitles(q.Get("ids"), q.Get("tv"))
 	if !ok {
-		http.Error(w, "ids must be 1 to 24 positive numbers, comma-separated", http.StatusBadRequest)
+		http.Error(w, "ids and tv must hold 1 to 24 positive numbers in all, comma-separated",
+			http.StatusBadRequest)
 		return
 	}
 	region := s.tmdb.Region()
@@ -129,33 +180,40 @@ func (s *Server) handleWatchBadges(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	answer := badgeAnswer{Region: region, Movies: make(map[string][]string, len(ids))}
+	answer := badgeAnswer{Region: region, Movies: map[string][]string{}, Shows: map[string][]string{}}
 	var mu sync.Mutex
 	failed := false
 	sem := make(chan struct{}, badgeWorkers)
 	var wg sync.WaitGroup
-	for _, id := range ids {
+	for _, title := range titles {
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
 			continue
 		}
 		wg.Add(1)
-		go func(id int) {
+		go func(t badgeTitle) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			watch, err := s.tmdb.WatchProviders(ctx, id, region)
+			watch, err := s.tmdb.WatchProviders(ctx, t.media, t.id, region)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				s.log.Error("badge watch fetch failed", "id", id, "region", region, "err", err)
+				s.log.Error("badge watch fetch failed", "media", t.media, "id", t.id,
+					"region", region, "err", err)
 				failed = true
 				return
 			}
-			if names := includedServices(watch.Availability); len(names) > 0 {
-				answer.Movies[strconv.Itoa(id)] = names
+			names := includedServices(watch.Availability)
+			if len(names) == 0 {
+				return
 			}
-		}(id)
+			if t.media == model.MediaTV {
+				answer.Shows[strconv.Itoa(t.id)] = names
+			} else {
+				answer.Movies[strconv.Itoa(t.id)] = names
+			}
+		}(title)
 	}
 	wg.Wait()
 	if failed || ctx.Err() != nil {

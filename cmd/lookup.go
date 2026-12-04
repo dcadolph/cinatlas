@@ -10,19 +10,24 @@ import (
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
 
-// resolveMovie searches for a title, then fetches full details for the top match.
-// It returns the movie and CodeOK, or a nil movie and a non-OK code.
-func resolveMovie(ctx context.Context, client *tmdb.HTTPClient, title string) (*model.Movie, int) {
-	results, err := client.SearchMovie(ctx, title)
+// resolveMovie searches for a title, then fetches full details for the top
+// match: a film, or a series when tv is set. It returns the title and CodeOK,
+// or nil and a non-OK code.
+func resolveMovie(ctx context.Context, client *tmdb.HTTPClient, title string, tv bool) (*model.Movie, int) {
+	search, fetch, kind := client.SearchMovie, client.Movie, "movie"
+	if tv {
+		search, fetch, kind = client.SearchShow, client.Show, "series"
+	}
+	results, err := search(ctx, title)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas: search failed:", err)
 		return nil, CodeError
 	}
 	if len(results) == 0 {
-		fmt.Fprintf(os.Stderr, "cinatlas: no movie found for %q\n", title)
+		fmt.Fprintf(os.Stderr, "cinatlas: no %s found for %q\n", kind, title)
 		return nil, CodeNotFound
 	}
-	movie, err := client.Movie(ctx, results[0].TMDBID)
+	movie, err := fetch(ctx, results[0].TMDBID)
 	if err != nil {
 		if errors.Is(err, tmdb.ErrNotFound) {
 			return nil, CodeNotFound

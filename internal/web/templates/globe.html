@@ -218,7 +218,7 @@
 {{else if eq .Mode "movie"}}
 <header class="globe-bar">
   <a class="brand" href="/">cin<b>•</b>atlas</a>
-  <span class="globe-title">{{.Title}}{{if .Year}} ({{.Year}}){{end}} · <a href="{{.MovieURL}}">back to the film</a></span>
+  <span class="globe-title">{{.Title}}{{if .Year}} ({{.Year}}){{end}} · <a href="{{.MovieURL}}">back to the {{if .IsTV}}series{{else}}film{{end}}</a></span>
 </header>
 <div id="map" data-globe data-mode="movie"></div>
 <script id="movie-pins" type="application/json">{{.Pins}}</script>

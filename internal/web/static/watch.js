@@ -15,6 +15,7 @@
   var panel = root.querySelector("[data-watch-panel]");
   var select = root.querySelector("#watch-region");
   var movie = root.getAttribute("data-movie");
+  var media = root.getAttribute("data-media") || "";
   var shown = root.getAttribute("data-region") || "";
   var pending = 0;
 
@@ -55,7 +56,9 @@
       return;
     }
     root.classList.add("watch-loading");
-    fetch("/watch/panel?id=" + encodeURIComponent(movie) + "&region=" + encodeURIComponent(code))
+    var url = "/watch/panel?id=" + encodeURIComponent(movie) + "&region=" + encodeURIComponent(code) +
+      (media ? "&media=" + encodeURIComponent(media) : "");
+    fetch(url)
       .then(function (resp) {
         if (!resp.ok) {
           throw new Error("status " + resp.status);

@@ -22,6 +22,13 @@ and Google Earth, and render on an interactive globe.
 Plus the natural adjacent: what else did this director make, who directed this, and
 what is worth watching next.
 
+Every title question works for television series as well as films. A series is the
+same shared title type with a block of series facts (seasons, episodes, networks,
+creators, status, and end year), so the card, the streaming panel, the badges, and
+the globe serve both without a second code path. TMDB's series endpoints have the
+same watch/providers shape, and the IMDB id from their external ids drives the
+same Wikidata location lookup.
+
 ## Non-goals
 
 - Not a tracker, watchlist, or social feed. Those exist and are crowded.
@@ -142,7 +149,7 @@ the browser, not a Go dependency.
 
 Global flags: `--json`, `--pretty`, `--refresh` to bypass the cache,
 `--region` for watch availability, `--services` to tag what you already have,
-`--log-level`.
+`--tv` to make `where`, `cast`, and `watch` look up a series, `--log-level`.
 
 ## Website
 
@@ -162,7 +169,10 @@ Person pages: portrait hero and a poster-shelf filmography with merged roles,
 filterable by role (as actor versus as director or crew), medium (film or
 television), and genre, and sortable by fame, rating, year, or title. The
 role filter separates a person's acting from their directing and producing,
-which otherwise mix in one list.
+which otherwise mix in one list. Film and series credits both link to their
+pages. Series pages at `/tv` reuse the movie card with the run of years,
+season and episode counts, networks, and creators, and search shows series in
+their own shelf.
 
 An after-dark lens lives behind the devil in the top bar, gated by an 18+
 confirmation stored locally. Selection is keyword-driven: films qualify by the

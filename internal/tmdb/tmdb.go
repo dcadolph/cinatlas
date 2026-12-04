@@ -143,7 +143,7 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 	}
 	watchCh := make(chan watchResult, 1)
 	go func() {
-		w, err := c.WatchProviders(ctx, id, "")
+		w, err := c.WatchProviders(ctx, "", id, "")
 		watchCh <- watchResult{watch: w, err: err}
 	}()
 	var dto movieDTO
@@ -166,17 +166,18 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 	return &movie, nil
 }
 
-// WatchProviders returns where to watch the movie in the region, or in the
-// client's own region when region is empty. A movie TMDB holds no record for
-// yields an empty answer rather than an error.
-func (c *HTTPClient) WatchProviders(ctx context.Context, id int, region string) (model.Watch, error) {
+// WatchProviders returns where to watch a title in the region, or in the
+// client's own region when region is empty. Media is model.MediaTV for a
+// series and empty for a film. A title TMDB holds no record for yields an
+// empty answer rather than an error.
+func (c *HTTPClient) WatchProviders(ctx context.Context, media string, id int, region string) (model.Watch, error) {
 	region = strings.ToUpper(strings.TrimSpace(region))
 	if region == "" {
 		region = c.region
 	}
 	w := model.Watch{Region: region}
 	var dto providersDTO
-	err := c.get(ctx, "/movie/"+strconv.Itoa(id)+"/watch/providers", nil, &dto)
+	err := c.get(ctx, titlePath(media, id)+"/watch/providers", nil, &dto)
 	if errors.Is(err, ErrNotFound) {
 		return w, nil
 	}
@@ -300,46 +301,59 @@ func (c *HTTPClient) movieList(ctx context.Context, path string) ([]model.Movie,
 	return movies, nil
 }
 
-// SearchMulti returns movies and people matching the query in TMDB's blended
-// relevance order, plus which kind ranked first: movie, person, or empty.
-func (c *HTTPClient) SearchMulti(ctx context.Context, query string) ([]model.Movie, []model.Person, string, error) {
+// SearchMulti returns the movies, series, and people matching the query in
+// TMDB's blended relevance order, plus which kind ranked first.
+func (c *HTTPClient) SearchMulti(ctx context.Context, query string) (Multi, error) {
 	var out struct {
 		Results []multiDTO `json:"results"`
 	}
 	q := url.Values{"query": {query}}
 	if err := c.get(ctx, "/search/multi", q, &out); err != nil {
-		return nil, nil, "", err
+		return Multi{}, err
 	}
-	var movies []model.Movie
-	var people []model.Person
-	first := ""
+	var m Multi
 	for _, r := range out.Results {
 		switch r.MediaType {
 		case "movie":
-			movies = append(movies, r.movie())
+			m.Movies = append(m.Movies, r.movie())
+		case "tv":
+			m.Shows = append(m.Shows, r.show())
 		case "person":
-			people = append(people, r.person())
+			m.People = append(m.People, r.person())
 		default:
 			continue
 		}
-		if first == "" {
-			first = r.MediaType
+		if m.First == "" {
+			m.First = r.MediaType
 		}
 	}
-	return movies, people, first, nil
+	return m, nil
+}
+
+// Multi is one blended search, split by kind, each list in relevance order.
+type Multi struct {
+	// Movies are the film matches.
+	Movies []model.Movie
+	// Shows are the television series matches.
+	Shows []model.Movie
+	// People are the person matches.
+	People []model.Person
+	// First is the kind of the most relevant match: movie, tv, or person.
+	First string
 }
 
 // multiDTO is one blended search result, movie or person by media type.
 type multiDTO struct {
-	MediaType   string        `json:"media_type"`
-	ID          int           `json:"id"`
-	Title       string        `json:"title"`
-	ReleaseDate string        `json:"release_date"`
-	PosterPath  string        `json:"poster_path"`
-	Name        string        `json:"name"`
-	ProfilePath string        `json:"profile_path"`
-	KnownFor    string        `json:"known_for_department"`
-	KnownForArr []knownForDTO `json:"known_for"`
+	MediaType    string        `json:"media_type"`
+	ID           int           `json:"id"`
+	Title        string        `json:"title"`
+	ReleaseDate  string        `json:"release_date"`
+	FirstAirDate string        `json:"first_air_date"`
+	PosterPath   string        `json:"poster_path"`
+	Name         string        `json:"name"`
+	ProfilePath  string        `json:"profile_path"`
+	KnownFor     string        `json:"known_for_department"`
+	KnownForArr  []knownForDTO `json:"known_for"`
 }
 
 // personListDTO is a person entry from a list endpoint such as popular people.

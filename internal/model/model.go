@@ -8,10 +8,19 @@ import (
 	"strings"
 )
 
-// Movie is a film with the facts cinatlas reports about it.
+// MediaTV marks a title as a television series. Films leave Media empty.
+const MediaTV = "tv"
+
+// Movie is a film or television series with the facts cinatlas reports about
+// it. A series sets Media to MediaTV and fills Series; everything else reads
+// the same for both.
 type Movie struct {
-	// TMDBID is the Movie Database identifier.
+	// TMDBID is the Movie Database identifier, unique within its medium.
 	TMDBID int `json:"tmdbId"`
+	// Media is MediaTV for a series, empty for a film.
+	Media string `json:"media,omitempty"`
+	// Series holds the facts only a series has, nil for a film.
+	Series *Series `json:"series,omitempty"`
 	// IMDBID is the IMDB title identifier, such as tt0083658.
 	IMDBID string `json:"imdbId,omitempty"`
 	// Title is the primary display title.
@@ -63,6 +72,70 @@ type Movie struct {
 	IMDBLocationsURL string `json:"imdbLocationsUrl,omitempty"`
 }
 
+// Series holds the facts only a television series has.
+type Series struct {
+	// Seasons counts the seasons aired or announced.
+	Seasons int `json:"seasons,omitempty"`
+	// Episodes counts the episodes aired or announced.
+	Episodes int `json:"episodes,omitempty"`
+	// Networks lists the networks or services that carry it first.
+	Networks []string `json:"networks,omitempty"`
+	// Creators lists the credited creators.
+	Creators []string `json:"creators,omitempty"`
+	// Status is TMDB's status, such as Ended or Returning Series.
+	Status string `json:"status,omitempty"`
+	// EndYear is the year the last episode aired, zero while it is still
+	// running or when unknown.
+	EndYear int `json:"endYear,omitempty"`
+}
+
+// IsTV reports whether the title is a television series.
+func (m Movie) IsTV() bool {
+	return m.Media == MediaTV
+}
+
+// Path returns the site path of the title's page.
+func (m Movie) Path() string {
+	if m.IsTV() {
+		return "/tv?id=" + strconv.Itoa(m.TMDBID)
+	}
+	return "/movie?id=" + strconv.Itoa(m.TMDBID)
+}
+
+// GlobePath returns the site path of the title's globe.
+func (m Movie) GlobePath() string {
+	if m.IsTV() {
+		return "/globe?tv=" + strconv.Itoa(m.TMDBID)
+	}
+	return "/globe?id=" + strconv.Itoa(m.TMDBID)
+}
+
+// YearSpan renders the years a title covers: "1995" for a film, "2008–2013"
+// for a finished series, "2019–" for one still running, and "" when the start
+// year is unknown.
+func (m Movie) YearSpan() string {
+	if m.Year == 0 {
+		return ""
+	}
+	start := strconv.Itoa(m.Year)
+	if !m.IsTV() || m.Series == nil {
+		return start
+	}
+	switch {
+	case m.Series.EndYear == 0 && !m.Series.Ended():
+		return start + "–"
+	case m.Series.EndYear == 0 || m.Series.EndYear == m.Year:
+		return start
+	default:
+		return start + "–" + strconv.Itoa(m.Series.EndYear)
+	}
+}
+
+// Ended reports whether the series has finished for good.
+func (s Series) Ended() bool {
+	return s.Status == "Ended" || s.Status == "Canceled"
+}
+
 // Person is someone credited on a film.
 type Person struct {
 	// TMDBID is the Movie Database identifier.
@@ -112,6 +185,22 @@ type Credit struct {
 	Crew bool `json:"crew,omitempty"`
 	// PosterURL is the title poster, empty when none exists.
 	PosterURL string `json:"posterUrl,omitempty"`
+}
+
+// Path returns the site path of the credited title's page, or "" when the
+// credit has no TMDB id or an unknown medium.
+func (c Credit) Path() string {
+	if c.TMDBID == 0 {
+		return ""
+	}
+	switch c.Kind {
+	case "movie":
+		return "/movie?id=" + strconv.Itoa(c.TMDBID)
+	case MediaTV:
+		return "/tv?id=" + strconv.Itoa(c.TMDBID)
+	default:
+		return ""
+	}
 }
 
 // Location is a real-world place tied to a film.

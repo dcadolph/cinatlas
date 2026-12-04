@@ -239,7 +239,7 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 	}
 	if viewer.Region != "" && viewer.Region != f.tmdb.Region() {
 		m.WatchRegion = viewer.Region
-		if watch, err := f.tmdb.WatchProviders(ctx, m.TMDBID, viewer.Region); err != nil {
+		if watch, err := f.tmdb.WatchProviders(ctx, "", m.TMDBID, viewer.Region); err != nil {
 			f.log.Error("fit watch fetch failed", "id", m.TMDBID, "region", viewer.Region, "err", err)
 			m.Availability, m.WatchURL, m.WatchUnknown = nil, "", true
 		} else {
