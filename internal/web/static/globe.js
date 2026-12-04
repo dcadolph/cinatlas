@@ -288,12 +288,17 @@
     }
   }
 
-  // setupPerson fetches the person's pins and wires the filter box.
+  // HIDE_COARSE_KEY remembers whether the reader hides country-wide pins.
+  var HIDE_COARSE_KEY = "cinatlas-globe-hide-coarse";
+
+  // setupPerson fetches the person's pins and wires the filter box and the
+  // country-wide pin switch.
   function setupPerson() {
     var person = mount.getAttribute("data-person");
     var scope = mount.getAttribute("data-scope") || "focused";
     var countEl = mount.querySelector(".globe-count");
     var filterEl = mount.querySelector(".globe-filter");
+    var coarseEl = mount.querySelector(".globe-hide-coarse");
     var entries = [];
 
     var url = "/globe/pins?person=" + encodeURIComponent(person) + "&scope=" + encodeURIComponent(scope);
@@ -306,12 +311,25 @@
       })
       .then(function (data) {
         entries = addPins(data.pins || [], true);
-        report(countEl, data, entries.length);
+        var refresh = function () {
+          var hide = coarseEl ? coarseEl.checked : false;
+          applyFilter(entries, filterEl ? filterEl.value : "", hide, countEl, data);
+        };
         if (filterEl) {
-          filterEl.addEventListener("input", function () {
-            applyFilter(entries, filterEl.value, countEl, data);
+          filterEl.addEventListener("input", refresh);
+        }
+        var anyCoarse = entries.some(function (entry) { return entry.coarse; });
+        if (coarseEl && anyCoarse) {
+          coarseEl.checked = storedHideCoarse();
+          coarseEl.closest(".coarse-toggle").hidden = false;
+          coarseEl.addEventListener("change", function () {
+            try {
+              localStorage.setItem(HIDE_COARSE_KEY, coarseEl.checked ? "1" : "0");
+            } catch (err) { /* Private browsing: the switch still works for this visit. */ }
+            refresh();
           });
         }
+        refresh();
       })
       .catch(function () {
         if (countEl) {
@@ -345,7 +363,7 @@
       }
       bounds.extend([pin.lon < west ? pin.lon + 360 : pin.lon, pin.lat]);
       var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
-      entries.push({ marker: marker, hay: hay });
+      entries.push({ marker: marker, hay: hay, coarse: pin.source === "country" });
     });
     frame(pins, bounds);
     return entries;
@@ -412,13 +430,23 @@
     return box;
   }
 
-  // applyFilter shows only markers whose text contains the query and updates
-  // the count line.
-  function applyFilter(entries, raw, countEl, data) {
+  // storedHideCoarse reports whether the reader last chose to hide country-wide
+  // pins.
+  function storedHideCoarse() {
+    try {
+      return localStorage.getItem(HIDE_COARSE_KEY) === "1";
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // applyFilter shows only markers whose text contains the query, leaving out
+  // country-wide pins when hideCoarse is set, and updates the count line.
+  function applyFilter(entries, raw, hideCoarse, countEl, data) {
     var q = (raw || "").trim().toLowerCase();
     var shown = 0;
     entries.forEach(function (entry) {
-      var match = q === "" || entry.hay.indexOf(q) !== -1;
+      var match = (q === "" || entry.hay.indexOf(q) !== -1) && !(hideCoarse && entry.coarse);
       entry.marker.getElement().style.display = match ? "" : "none";
       if (match) {
         shown++;

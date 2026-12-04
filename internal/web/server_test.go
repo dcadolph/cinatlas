@@ -300,6 +300,9 @@ func TestPages(t *testing.T) {
 	}, { // Test 10i: A page past the end says so instead of showing nothing.
 		Path: "/person?id=5&page=9", WantStatus: http.StatusOK,
 		WantContains: []string{"There is no page 9."},
+	}, { // Test 10j: A person's globe offers the country-wide pin switch, hidden until pins load.
+		Path: "/globe?person=5", WantStatus: http.StatusOK,
+		WantContains: []string{"Michael Mann", `class="coarse-toggle" hidden`, "Hide country-wide pins"},
 	}, { // Test 11: Unified search with no query renders guidance.
 		Path: "/search", WantStatus: http.StatusNotFound,
 		WantContains: []string{"Type a film, a name, or a place."},
