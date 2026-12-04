@@ -155,7 +155,14 @@ func TestFit(t *testing.T) {
 		}},
 		Facts:      FilmFacts{Certification: "PG", Cast: []int{60}},
 		WantResult: FitResult{Passed: true},
-	}, { // Test 14: A liked genre never rescues a film that fails a hard limit.
+	}, { // Test 14: A failed content lookup reports one unchecked reason, not missing data.
+		Profile: Profile{Members: []Member{
+			{Name: "Sam", HardVetoes: []string{"animal-death", "jump-scares"}},
+			{Name: "Alex", HardVetoes: []string{"animal-death"}},
+		}},
+		Facts:      FilmFacts{Certification: "PG", TriggersMissing: true},
+		WantResult: FitResult{Passed: true, Unverified: []string{ContentUnchecked}},
+	}, { // Test 15: A liked genre never rescues a film that fails a hard limit.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", Ceiling: "G", Genres: []string{"Animation"}},
 		}},

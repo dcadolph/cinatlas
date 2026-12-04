@@ -161,6 +161,9 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, resp.Body) //nolint:errcheck // Drain for connection reuse.
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return fmt.Errorf("%w: %s: %s", ErrRateLimited, path, resp.Status)
+		}
 		return fmt.Errorf("%w: %s: %s", ErrStatus, path, resp.Status)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

@@ -4,6 +4,7 @@ package fitfind
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sort"
 	"strings"
@@ -34,6 +35,8 @@ type Result struct {
 	Movie model.Movie `json:"movie"`
 	// Unverified lists the constraints that had no data for this film.
 	Unverified []string `json:"unverified,omitempty"`
+	// ContentUnchecked reports the content lookup failed, so hard vetoes went unchecked.
+	ContentUnchecked bool `json:"contentUnchecked,omitempty"`
 	// Penalty counts soft veto hits, lower first.
 	Penalty int `json:"penalty,omitempty"`
 	// SubscriptionHits counts services the family already has carrying the film.
@@ -262,20 +265,27 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 	if err != nil {
 		f.log.Error("certification fetch failed", "id", m.TMDBID, "err", err)
 	}
-	triggers := map[string]family.Trigger{}
-	if f.triggers != nil && profile.HasHardVetoes() {
-		triggers, err = f.triggers.TriggersFor(ctx, m.Title, m.Year)
-		if err != nil {
-			f.log.Error("trigger fetch failed", "title", m.Title, "err", err)
-			triggers = map[string]family.Trigger{}
-		}
-	}
 	facts := family.FilmFacts{
 		Title:         m.Title,
 		Certification: cert,
 		Genres:        m.Genres,
-		Triggers:      triggers,
 		Popularity:    m.Popularity,
+	}
+	// A film over someone's rating ceiling fails whatever its content, so it spends
+	// none of the content lookup budget.
+	if !family.Fit(profile, facts).Passed {
+		return Result{}, false
+	}
+	if f.triggers != nil && profile.HasHardVetoes() {
+		facts.Triggers, err = f.triggers.TriggersFor(ctx, m.Title, m.Year)
+		switch {
+		case errors.Is(err, ddd.ErrRateLimited):
+			f.log.Debug("trigger fetch rate limited", "title", m.Title)
+			facts.TriggersMissing = true
+		case err != nil:
+			f.log.Error("trigger fetch failed", "title", m.Title, "err", err)
+			facts.TriggersMissing = true
+		}
 	}
 	fit := family.Fit(profile, facts)
 	if !fit.Passed {
@@ -308,6 +318,7 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 	return Result{
 		Movie:            m,
 		Unverified:       fit.Unverified,
+		ContentUnchecked: facts.TriggersMissing,
 		Penalty:          fit.Penalty,
 		SubscriptionHits: hits,
 		Boost:            boost,

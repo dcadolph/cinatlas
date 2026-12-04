@@ -33,7 +33,7 @@ func runFit(ctx context.Context, args []string) int {
 	if code != CodeOK {
 		return code
 	}
-	triggers := loadDDTD(httpClient, log)
+	triggers := loadDDTD(opt, log)
 	finder := fitfind.New(client, triggers, log)
 	results, excluded, err := finder.Find(ctx, profile, fitfind.Viewer{Services: splitServices(opt.Services)})
 	if err != nil {

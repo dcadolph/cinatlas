@@ -125,13 +125,13 @@ func loadTMDB(h *http.Client, region string) (*tmdb.HTTPClient, int) {
 
 // loadDDTD builds the optional DoesTheDogDie trigger source from the environment
 // key, nil when unset or unusable so fit content checks degrade to unverified.
-func loadDDTD(h *http.Client, log *slog.Logger) ddd.TriggerSource {
+func loadDDTD(opt options, log *slog.Logger) ddd.TriggerSource {
 	key := os.Getenv("CINATLAS_DDTD_KEY")
 	if key == "" {
 		log.Info("CINATLAS_DDTD_KEY not set: fit content checks disabled")
 		return nil
 	}
-	client, err := ddd.New(key, ddd.WithHTTPClient(h))
+	client, err := ddd.New(key, ddd.WithHTTPClient(newTriggerHTTPClient(opt)))
 	if err != nil {
 		log.Warn("doesthedogdie client init failed: fit content checks disabled", "err", err)
 		return nil

@@ -249,6 +249,9 @@
     <h2>Fits {{if .Profile.Name}}{{.Profile.Name}}{{else}}everyone{{end}}</h2>
     <p class="fit-note">{{len .Results}} films pass every constraint. {{.Excluded}} popular titles
     were excluded by someone's limits.</p>
+    {{if .Unchecked}}<p class="fit-note">{{.Unchecked}} of them could not be checked for content
+    yet, because the content service answers a few lookups a minute. Search again in a minute to
+    check more.</p>{{end}}
     {{if .Results}}
     <div class="shelf">
       {{range .Results}}

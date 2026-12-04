@@ -68,6 +68,9 @@ type FilmFacts struct {
 	Genres []string
 	// Triggers maps content topic keys to their crowdsourced state.
 	Triggers map[string]Trigger
+	// TriggersMissing reports the trigger lookup failed, so hard vetoes are unchecked
+	// rather than known to have no data.
+	TriggersMissing bool
 	// SubscriptionHits counts availability entries the family's services already cover.
 	SubscriptionHits int
 	// Popularity is the TMDB popularity used as the final ranking tiebreaker.
@@ -106,6 +109,9 @@ type Ranked struct {
 	Result FitResult
 }
 
+// ContentUnchecked is the unverified reason for a film whose content lookup failed.
+const ContentUnchecked = "Content not checked yet"
+
 // certRanks orders US certifications from mildest to strictest.
 var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5}
 
@@ -138,7 +144,11 @@ func Fit(p Profile, f FilmFacts) FitResult {
 				res.Passed = false
 				res.Failures = append(res.Failures, fmt.Sprintf("Fails %s: %s", m.Name, topic))
 			case TriggerUnknown:
-				if !seen[topic] {
+				switch {
+				case f.TriggersMissing && !seen["unchecked"]:
+					seen["unchecked"] = true
+					res.Unverified = append(res.Unverified, ContentUnchecked)
+				case !f.TriggersMissing && !seen[topic]:
 					seen[topic] = true
 					res.Unverified = append(res.Unverified, fmt.Sprintf("No data: %s", topic))
 				}

@@ -39,6 +39,8 @@ type fitData struct {
 	Results []fitfind.Result
 	// Excluded counts the candidates that failed someone's constraints.
 	Excluded int
+	// Unchecked counts the passing films whose content lookup failed.
+	Unchecked int
 	// Services is the comma-separated streaming services the family has.
 	Services string
 	// ContentChecks reports whether a trigger source is wired, so the page can
@@ -83,6 +85,11 @@ func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Results, data.Excluded = results, excluded
+	for _, r := range results {
+		if r.ContentUnchecked {
+			data.Unchecked++
+		}
+	}
 	s.render(w, http.StatusOK, "fit.html", data)
 }
 

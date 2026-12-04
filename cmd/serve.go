@@ -36,7 +36,7 @@ func runServe(ctx context.Context, args []string) int {
 	if code != CodeOK {
 		return code
 	}
-	server, err := web.New(client, newLocator(httpClient, client), loadDDTD(httpClient, log), log)
+	server, err := web.New(client, newLocator(httpClient, client), loadDDTD(opt, log), log)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas serve:", err)
 		return CodeError

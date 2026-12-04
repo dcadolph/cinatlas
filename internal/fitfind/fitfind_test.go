@@ -296,7 +296,7 @@ func TestFindTriggerLookups(t *testing.T) {
 			{"id":1,"title":"Gentle Film","release_date":"2020-01-01","popularity":10}]}`,
 		"/genre/movie/list":      `{"genres":[]}`,
 		"/genre/tv/list":         `{"genres":[]}`,
-		"/movie/1/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G"}]}]}`,
+		"/movie/1/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"PG"}]}]}`,
 		"/movie/1":               `{"id":1,"title":"Gentle Film"}`,
 	}
 	tests := []struct {
@@ -306,6 +306,8 @@ func TestFindTriggerLookups(t *testing.T) {
 		Member: family.Member{Name: "Sam", Ceiling: "PG", SoftVetoes: []string{"Horror"}}, WantCalls: 0,
 	}, { // Test 1: A hard veto looks the film up.
 		Member: family.Member{Name: "Sam", HardVetoes: []string{"animal-death"}}, WantCalls: 1,
+	}, { // Test 2: A film over the ceiling fails without a lookup.
+		Member: family.Member{Name: "Sam", Ceiling: "G", HardVetoes: []string{"animal-death"}}, WantCalls: 0,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

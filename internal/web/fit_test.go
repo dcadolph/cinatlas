@@ -169,6 +169,28 @@ func TestFitTriggerVeto(t *testing.T) {
 	}
 }
 
+// TestFitContentUnchecked checks a rate-limited content lookup still passes the film,
+// marks it unverified, and says how many films went unchecked.
+func TestFitContentUnchecked(t *testing.T) {
+	t.Parallel()
+	limited := ddd.TriggerSourceFunc(func(context.Context, string, int) (map[string]family.Trigger, error) {
+		return nil, ddd.ErrRateLimited
+	})
+	site := newFitSite(t, limited)
+	p := encodeTestProfile(t, family.Profile{Members: []family.Member{
+		{Name: "Sam", Ceiling: "PG", HardVetoes: []string{"animal-death"}},
+	}})
+	status, body := fetch(t, site, "/fit?p="+p)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", status)
+	}
+	for _, want := range []string{"Gentle Film", "Content not checked yet", "1 of them could not be checked"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q", want)
+		}
+	}
+}
+
 // TestFitUnverifiedWithoutTriggers checks a hard veto with no trigger source still
 // passes films but marks them unverified.
 func TestFitUnverifiedWithoutTriggers(t *testing.T) {

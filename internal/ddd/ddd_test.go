@@ -198,6 +198,11 @@ func TestGetErrors(t *testing.T) {
 			w.Write([]byte("not json")) //nolint:errcheck // Irrelevant for this test.
 		},
 		Want: ErrDecodeBody,
+	}, { // Test 2: Too many requests is a rate limit error.
+		Handler: func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		},
+		Want: ErrRateLimited,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

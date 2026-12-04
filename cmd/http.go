@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -23,6 +24,14 @@ const defaultCacheTTL = 24 * time.Hour
 // the most perishable data the app reads, so it expires well before the rest.
 const watchCacheTTL = 6 * time.Hour
 
+// triggerCacheTTL is how long cached content trigger answers stay fresh. Crowd votes
+// settle slowly, and the API allows only 5,000 lookups a month, so these keep far
+// longer than other responses.
+const triggerCacheTTL = 30 * 24 * time.Hour
+
+// triggerCacheMaxBytes caps the content trigger cache, whose answers are small.
+const triggerCacheMaxBytes = 64 << 20
+
 // defaultCacheMaxMB caps the response cache size in megabytes, keeping it
 // well under the small ephemeral disks hosting platforms give containers.
 const defaultCacheMaxMB = 512
@@ -32,6 +41,21 @@ func newHTTPClient(opt options) *http.Client {
 	transport := httpcache.New(cacheDir(), cacheTTL(),
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL))
+	return &http.Client{Timeout: httpTimeout, Transport: transport}
+}
+
+// newTriggerHTTPClient returns the HTTP client for content trigger lookups: its own
+// long-lived cache in a subdirectory, over a budget that keeps uncached requests
+// under the API's per-minute limit. The separate directory keeps the main cache's
+// shorter sweep from evicting these entries.
+func newTriggerHTTPClient(opt options) *http.Client {
+	dir := cacheDir()
+	if dir != "" {
+		dir = filepath.Join(dir, "doesthedogdie")
+	}
+	transport := httpcache.New(dir, triggerCacheTTL,
+		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(triggerCacheMaxBytes),
+		httpcache.WithBase(ddd.NewBudget(nil, ddd.DefaultPerMinute)))
 	return &http.Client{Timeout: httpTimeout, Transport: transport}
 }
 
