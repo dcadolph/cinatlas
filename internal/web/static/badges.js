@@ -44,23 +44,23 @@
     return prefs.region();
   }
 
-  // matches returns one name per viewer service that covers the film, so
-  // Netflix and its ad tier count once. Each takes the shortest matching
-  // provider name, which is the plainest one.
-  function matches(services, tokens) {
-    var names = [];
-    tokens.forEach(function (t) {
-      var best = "";
-      services.forEach(function (name) {
-        if (prefs.matches(name, t) && (!best || name.length < best.length)) {
-          best = name;
-        }
-      });
-      if (best && names.indexOf(best) === -1) {
-        names.push(best);
+  // mine returns, for each service the viewer named that covers the title,
+  // the viewer's own word for it and the providers it matched, so Netflix and
+  // its ad tier count once and the badge reads "Prime", not a long provider
+  // name cut short.
+  function mine(services) {
+    var found = [];
+    prefs.rawServices().split(",").forEach(function (raw) {
+      var word = raw.trim();
+      if (!word) {
+        return;
+      }
+      var hits = services.filter(function (name) { return prefs.matches(name, word); });
+      if (hits.length) {
+        found.push({ label: word.charAt(0).toUpperCase() + word.slice(1), providers: hits });
       }
     });
-    return names;
+    return found;
   }
 
   // paint sets or clears the badge on one card from what is known.
@@ -70,8 +70,8 @@
       return;
     }
     var old = art.querySelector(".watch-badge");
-    var mine = matches(known[region() + ":" + titleKey(card)] || [], prefs.services());
-    if (!mine.length) {
+    var found = mine(known[region() + ":" + titleKey(card)] || []);
+    if (!found.length) {
       if (old) {
         old.remove();
       }
@@ -79,8 +79,8 @@
     }
     var badge = old || document.createElement("span");
     badge.className = "watch-badge";
-    badge.textContent = mine.length > 1 ? mine[0] + " +" + (mine.length - 1) : mine[0];
-    badge.title = "Included with " + mine.join(", ");
+    badge.textContent = found[0].label + (found.length > 1 ? " +" + (found.length - 1) : "");
+    badge.title = "Included with " + found.map(function (f) { return f.providers[0]; }).join(", ");
     if (!old) {
       art.appendChild(badge);
     }
