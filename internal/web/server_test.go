@@ -6,9 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
@@ -291,6 +294,12 @@ func TestPages(t *testing.T) {
 	}, { // Test 10g: A series globe links back to the series.
 		Path: "/globe?tv=77", WantStatus: http.StatusOK,
 		WantContains: []string{"Night Shift", "back to the series", "/tv?id=77"},
+	}, { // Test 10h: Filters that match nothing say so and offer a way back.
+		Path: "/person?id=5&decade=1950&sort=newest", WantStatus: http.StatusOK,
+		WantContains: []string{"The work", "Nothing in Michael Mann", `href="/person?id=5&amp;sort=newest"`},
+	}, { // Test 10i: A page past the end says so instead of showing nothing.
+		Path: "/person?id=5&page=9", WantStatus: http.StatusOK,
+		WantContains: []string{"There is no page 9."},
 	}, { // Test 11: Unified search with no query renders guidance.
 		Path: "/search", WantStatus: http.StatusNotFound,
 		WantContains: []string{"Type a film, a name, or a place."},
@@ -346,6 +355,33 @@ func TestMapFocus(t *testing.T) {
 			}
 			if ok && got.Name != test.WantName {
 				t.Errorf("focus = %q, want %q", got.Name, test.WantName)
+			}
+		})
+	}
+}
+
+// TestPersonURL checks person links keep every set filter, drop empty and zero
+// values, and encode in a stable order.
+func TestPersonURL(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantResult string
+		Params     url.Values
+	}{{ // Test 0: Every set filter rides along with the page.
+		Params: url.Values{
+			"sort": {"newest"}, "decade": {"1990"}, "media": {"movie"},
+			"role": {"crew"}, "genre": {"Crime"}, "page": {"2"},
+		},
+		WantResult: "/person?decade=1990&genre=Crime&id=5&media=movie&page=2&role=crew&sort=newest",
+	}, { // Test 1: Empty and zero values are left out.
+		Params:     url.Values{"sort": {""}, "decade": {"0"}, "media": {""}},
+		WantResult: "/person?id=5",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, personURL(5, test.Params)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

@@ -421,8 +421,8 @@
         {{end}}
         <noscript><button class="btn-ghost" type="submit">Apply</button></noscript>
       </form>
-      {{if .Credits}}
       <h2>The work</h2>
+      {{if .Credits}}
       <div class="shelf">
         {{range .Credits}}
         {{if .Path}}
@@ -443,14 +443,19 @@
         {{if .Path}}</a>{{else}}</div>{{end}}
         {{end}}
       </div>
+      {{else if $.Filtered}}
+      <p class="muted">Nothing in {{.Name}}'s work matches these filters.
+        <a href="{{$.PersonClear}}">Clear the filters</a> to see all of it.</p>
+      {{else if gt $.Page 1}}
+      <p class="muted">There is no page {{$.Page}}. <a href="{{$.PersonClear}}">Back to the first page</a>.</p>
       {{else}}
-      <p class="muted">No credits in that decade. Pick another.</p>
+      <p class="muted">No credits on record for {{.Name}}.</p>
       {{end}}
       {{if gt $.TotalPages 1}}
       <nav class="pager">
-        {{if gt $.Page 1}}<a class="alt-pill" href="/person?id={{.TMDBID}}&sort={{$.Sort}}&decade={{if $.Decade}}{{$.Decade}}{{end}}&page={{sub $.Page 1}}">← Previous</a>{{end}}
+        {{if $.PersonPrev}}<a class="alt-pill" href="{{$.PersonPrev}}">← Previous</a>{{end}}
         <span class="muted">Page {{$.Page}} of {{$.TotalPages}}</span>
-        {{if lt $.Page $.TotalPages}}<a class="alt-pill" href="/person?id={{.TMDBID}}&sort={{$.Sort}}&decade={{if $.Decade}}{{$.Decade}}{{end}}&page={{add $.Page 1}}">Next →</a>{{end}}
+        {{if $.PersonNext}}<a class="alt-pill" href="{{$.PersonNext}}">Next →</a>{{end}}
       </nav>
       {{end}}
     </div>

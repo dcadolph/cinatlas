@@ -232,6 +232,16 @@ type pageData struct {
 	Genre string
 	// Genres lists the genres available to filter a person's credits by.
 	Genres []string
+	// Filtered reports that some filter narrows a person's credits.
+	Filtered bool
+	// PersonPrev links the previous page of a person's credits with every filter
+	// kept, empty on the first page.
+	PersonPrev string
+	// PersonNext links the next page of a person's credits with every filter kept,
+	// empty on the last page.
+	PersonNext string
+	// PersonClear links the person's credits with every filter cleared.
+	PersonClear string
 	// SearchMovies are unified-search movie matches in relevance order.
 	SearchMovies []model.Movie
 	// SearchPeople are unified-search person matches in relevance order.
@@ -881,6 +891,20 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	total := len(credits)
 	data.Page = page
 	data.TotalPages = (total + creditsPerPage - 1) / creditsPerPage
+	data.Filtered = data.Decade != 0 || data.Media != "" || data.Role != "" || data.Genre != ""
+	data.PersonClear = personURL(id, url.Values{"sort": {data.Sort}})
+	filters := url.Values{
+		"sort": {data.Sort}, "decade": {strconv.Itoa(data.Decade)},
+		"media": {data.Media}, "role": {data.Role}, "genre": {data.Genre},
+	}
+	if page > 1 {
+		filters.Set("page", strconv.Itoa(page-1))
+		data.PersonPrev = personURL(id, filters)
+	}
+	if page < data.TotalPages {
+		filters.Set("page", strconv.Itoa(page+1))
+		data.PersonNext = personURL(id, filters)
+	}
 	start := (page - 1) * creditsPerPage
 	if start >= total {
 		credits = nil
@@ -890,6 +914,18 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	person.Credits = credits
 	data.Person = person
 	s.render(w, http.StatusOK, "index.html", data)
+}
+
+// personURL links a person's page with the given parameters, leaving out empty and
+// zero values so links stay short.
+func personURL(id int, params url.Values) string {
+	q := url.Values{"id": {strconv.Itoa(id)}}
+	for key, vals := range params {
+		if len(vals) > 0 && vals[0] != "" && vals[0] != "0" {
+			q.Set(key, vals[0])
+		}
+	}
+	return "/person?" + q.Encode()
 }
 
 // resolvePersonID picks the person id from the id parameter or the top search
