@@ -54,6 +54,7 @@ func watchResult(m *model.Movie) model.Movie {
 		Availability: m.Availability,
 		WatchRegion:  m.WatchRegion,
 		WatchURL:     m.WatchURL,
+		WatchUnknown: m.WatchUnknown,
 		IMDBURL:      m.IMDBURL,
 	}
 }

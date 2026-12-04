@@ -76,8 +76,10 @@ the web it lives in browser localStorage and never leaves the device. Nothing
 about a viewer's subscriptions is stored server-side or sent anywhere.
 
 Availability rotates as licensing windows open and close, so it is the most
-perishable data cinatlas holds. The response cache TTL governs freshness; the
-region is always shown so a stale or wrong-country answer is never silent.
+perishable data cinatlas holds. It is fetched apart from the movie details and
+cached for 6 hours, against 24 for everything else, and a failed fetch says the
+answer is unknown rather than "not streaming". The region is always shown so a
+stale or wrong-country answer is never silent.
 
 ## Architecture
 

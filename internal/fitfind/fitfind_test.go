@@ -50,8 +50,9 @@ func TestFindRanksAndFilters(t *testing.T) {
 		"/movie/2/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G"}]}]}`,
 		"/movie/3/release_dates": `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"R"}]}]}`,
 		"/movie/1":               `{"id":1,"title":"Popular Film"}`,
-		"/movie/2": `{"id":2,"title":"Streamable Film","watch/providers":{"results":{"US":{
-			"flatrate":[{"provider_name":"Netflix"}]}}}}`,
+		"/movie/2":               `{"id":2,"title":"Streamable Film"}`,
+		"/movie/2/watch/providers": `{"id":2,"results":{"US":{
+			"flatrate":[{"provider_name":"Netflix"}]}}}`,
 		"/movie/3": `{"id":3,"title":"Harsh Film"}`,
 	})
 	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}

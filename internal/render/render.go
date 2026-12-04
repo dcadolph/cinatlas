@@ -38,6 +38,11 @@ func Watch(w io.Writer, m model.Movie) error {
 	if region == "" {
 		region = "your region"
 	}
+	if m.WatchUnknown {
+		p.printf("Streaming info for %s is unavailable right now. Try again in a minute.\n", region)
+		writeIMDB(p, m.IMDBURL)
+		return p.err
+	}
 	if len(m.Availability) == 0 {
 		p.printf("Not streaming in %s right now.\n", region)
 		if m.WatchURL != "" {

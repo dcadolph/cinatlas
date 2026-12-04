@@ -54,6 +54,9 @@ type Movie struct {
 	// WatchURL links the region's TMDB watch page, which lists every service
 	// and links out to JustWatch. Empty when the region has no data.
 	WatchURL string `json:"watchUrl,omitempty"`
+	// WatchUnknown reports that availability could not be fetched, so an
+	// empty Availability means nothing is known, not that nothing streams.
+	WatchUnknown bool `json:"watchUnknown,omitempty"`
 	// IMDBURL is the deep link to the IMDB title page.
 	IMDBURL string `json:"imdbUrl,omitempty"`
 	// IMDBLocationsURL is the deep link to the IMDB filming-locations page.
@@ -152,6 +155,17 @@ var accessRank = map[string]int{
 	AccessAds:    2,
 	AccessRent:   3,
 	AccessBuy:    4,
+}
+
+// Watch is where to watch one movie in one region.
+type Watch struct {
+	// Region is the two-letter country the answer applies to.
+	Region string `json:"region"`
+	// Availability lists the ways to watch, best for the viewer first. Empty
+	// when nothing is on record in the region.
+	Availability []Availability `json:"availability,omitempty"`
+	// URL links the region's TMDB watch page. Empty when the region has no data.
+	URL string `json:"url,omitempty"`
 }
 
 // Availability is every way to watch a movie on one service in one region. A

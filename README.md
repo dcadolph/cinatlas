@@ -92,8 +92,8 @@ never appears.
 already covers and what costs extra to rent or buy. Set `--region` (default
 `US`) for your country and `--services` to the ones you subscribe to, and the
 output marks the services you already have. Availability comes from TMDB's
-JustWatch-backed data and rotates as licensing windows change, so the cache is
-worth refreshing here more than elsewhere.
+JustWatch-backed data and rotates as licensing windows change, so it is cached
+for 6 hours instead of the usual 24.
 
 The website carries the same thing at `/doubles`, linked from the top bar, with
 a checkbox to flip the direction.
@@ -108,10 +108,11 @@ Output is human-readable text by default. Add `--json` for machine output, and
 ## Caching
 
 Successful responses are cached on disk for 24 hours, so repeat questions answer
-instantly and stay clear of API rate limits. The cache lives in the OS user cache
+instantly and stay clear of API rate limits. Streaming availability changes
+faster than anything else, so it is fetched on its own and kept for 6 hours. The cache lives in the OS user cache
 directory under `cinatlas`. Use `--refresh` to bypass it, `CINATLAS_CACHE_DIR` to
 move it, and `CINATLAS_CACHE_TTL` (a Go duration like `1h` or `72h`) to change
-freshness.
+freshness. A setting shorter than 6 hours applies to streaming data too.
 
 ## Where the locations come from
 

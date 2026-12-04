@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -109,15 +110,15 @@ func TestMovie(t *testing.T) {
 func TestMovieWatchProviders(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, map[string]string{
-		"/movie/1": `{"id":1,"title":"Heat","imdb_id":"tt0113277",` +
-			`"watch/providers":{"results":{` +
+		"/movie/1": `{"id":1,"title":"Heat","imdb_id":"tt0113277"}`,
+		"/movie/1/watch/providers": `{"id":1,"results":{` +
 			`"US":{"link":"https://justwatch.example/us",` +
 			`"buy":[{"provider_name":"Apple TV","logo_path":"/apple.jpg"},` +
 			`{"provider_name":"Amazon Video","logo_path":"/amz.jpg"}],` +
 			`"flatrate":[{"provider_name":"Max","logo_path":"/max.jpg"}],` +
 			`"rent":[{"provider_name":"Amazon Video","logo_path":"/amz.jpg"}]},` +
 			`"GB":{"link":"https://justwatch.example/gb",` +
-			`"flatrate":[{"provider_name":"Netflix","logo_path":"/nflx.jpg"}]}}}}`,
+			`"flatrate":[{"provider_name":"Netflix","logo_path":"/nflx.jpg"}]}}}`,
 	})
 	c, err := New("testkey", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()), WithRegion("us"))
 	if err != nil {
@@ -150,9 +151,9 @@ func TestMovieWatchProviders(t *testing.T) {
 func TestMovieWatchProvidersMissingRegion(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, map[string]string{
-		"/movie/1": `{"id":1,"title":"Heat",` +
-			`"watch/providers":{"results":{"GB":{"link":"x","flatrate":[` +
-			`{"provider_name":"Netflix"}]}}}}`,
+		"/movie/1": `{"id":1,"title":"Heat"}`,
+		"/movie/1/watch/providers": `{"id":1,"results":{"GB":{"link":"x","flatrate":[` +
+			`{"provider_name":"Netflix"}]}}}`,
 	})
 	c, err := New("testkey", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()), WithRegion("US"))
 	if err != nil {
@@ -164,6 +165,68 @@ func TestMovieWatchProvidersMissingRegion(t *testing.T) {
 	}
 	if len(got.Availability) != 0 || got.WatchURL != "" {
 		t.Errorf("want empty availability, got %+v link %q", got.Availability, got.WatchURL)
+	}
+}
+
+// TestMovieWatchProvidersFailure checks a failed availability fetch still
+// returns the movie, flagged so nobody reads it as "not streaming".
+func TestMovieWatchProvidersFailure(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/movie/1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":1,"title":"Heat"}`))
+	})
+	mux.HandleFunc("/movie/1/watch/providers", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	got, err := newClient(t, srv).Movie(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Movie: %v", err)
+	}
+	if got.Title != "Heat" || !got.WatchUnknown || len(got.Availability) != 0 {
+		t.Errorf("got title %q unknown %v availability %+v, want Heat, true, none",
+			got.Title, got.WatchUnknown, got.Availability)
+	}
+}
+
+// TestWatchProvidersRegion checks an explicit region overrides the client's,
+// and a movie with no record answers empty without an error.
+func TestWatchProvidersRegion(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t, map[string]string{
+		"/movie/1/watch/providers": `{"id":1,"results":{` +
+			`"US":{"link":"us","flatrate":[{"provider_name":"Max"}]},` +
+			`"GB":{"link":"gb","flatrate":[{"provider_name":"Netflix"}]}}}`,
+	})
+	c := newClient(t, srv)
+	tests := []struct {
+		ID         int
+		Region     string
+		WantResult model.Watch
+	}{{ // Test 0: Explicit region, lowercase, is normalized and used.
+		ID: 1, Region: " gb ",
+		WantResult: model.Watch{Region: "GB", URL: "gb",
+			Availability: []model.Availability{{Provider: "Netflix", Kinds: []string{model.AccessStream}}}},
+	}, { // Test 1: Empty region falls back to the client's.
+		ID: 1, Region: "",
+		WantResult: model.Watch{Region: "US", URL: "us",
+			Availability: []model.Availability{{Provider: "Max", Kinds: []string{model.AccessStream}}}},
+	}, { // Test 2: No record for the movie answers empty.
+		ID: 2, Region: "US", WantResult: model.Watch{Region: "US"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got, err := c.WatchProviders(context.Background(), test.ID, test.Region)
+			if err != nil {
+				t.Fatalf("WatchProviders: %v", err)
+			}
+			if !reflect.DeepEqual(got, test.WantResult) {
+				t.Errorf("WatchProviders\n got %+v\nwant %+v", got, test.WantResult)
+			}
+		})
 	}
 }
 

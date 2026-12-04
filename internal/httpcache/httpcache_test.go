@@ -1,6 +1,7 @@
 package httpcache
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -233,5 +234,38 @@ func TestSweepRemovesExpiredAndTemps(t *testing.T) {
 	}
 	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
 		t.Errorf("orphaned temp still on disk: %v", err)
+	}
+}
+
+// TestPathTTL checks a path rule shortens freshness only for matching paths,
+// and a rule longer than the default is clamped to it.
+func TestPathTTL(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Path     string
+		RuleTTL  time.Duration
+		Age      time.Duration
+		WantHits int64
+	}{{ // Test 0: Matching path past its rule refetches.
+		Path: "/movie/1/watch/providers", RuleTTL: time.Hour, Age: 2 * time.Hour, WantHits: 2,
+	}, { // Test 1: Matching path inside its rule is a hit.
+		Path: "/movie/1/watch/providers", RuleTTL: 3 * time.Hour, Age: 2 * time.Hour, WantHits: 1,
+	}, { // Test 2: Other paths keep the default window.
+		Path: "/movie/1", RuleTTL: time.Hour, Age: 2 * time.Hour, WantHits: 1,
+	}, { // Test 3: A rule longer than the default is clamped to it.
+		Path: "/movie/1/watch/providers", RuleTTL: 48 * time.Hour, Age: 25 * time.Hour, WantHits: 2,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			srv, hits := newBackend(t, http.StatusOK, "x")
+			tr := New(t.TempDir(), 24*time.Hour, WithPathTTL("/watch/providers", test.RuleTTL))
+			get(t, tr, srv.URL+test.Path)
+			tr.now = func() time.Time { return time.Now().Add(test.Age) }
+			get(t, tr, srv.URL+test.Path)
+			if n := hits.Load(); n != test.WantHits {
+				t.Errorf("backend hits = %d, want %d", n, test.WantHits)
+			}
+		})
 	}
 }

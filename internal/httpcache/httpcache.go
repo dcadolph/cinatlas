@@ -51,12 +51,30 @@ func WithMaxBytes(n int64) Option {
 	return func(t *Transport) { t.maxBytes = n }
 }
 
+// WithPathTTL gives requests whose URL path ends in suffix their own freshness
+// window, for data that goes stale faster than the rest. A window longer than
+// the transport's default is clamped to it, so the sweep never keeps an entry
+// past its own freshness. Later rules for the same suffix replace earlier ones.
+func WithPathTTL(suffix string, ttl time.Duration) Option {
+	return func(t *Transport) {
+		if suffix == "" || ttl <= 0 {
+			return
+		}
+		if t.pathTTL == nil {
+			t.pathTTL = make(map[string]time.Duration)
+		}
+		t.pathTTL[suffix] = ttl
+	}
+}
+
 // Transport is a caching HTTP round tripper backed by a directory of files.
 type Transport struct {
 	// dir is the cache directory. Empty disables caching entirely.
 	dir string
-	// ttl is how long entries stay fresh.
+	// ttl is how long entries stay fresh unless a path rule says otherwise.
 	ttl time.Duration
+	// pathTTL maps a URL path suffix to its own, shorter freshness window.
+	pathTTL map[string]time.Duration
 	// maxBytes bounds the directory size; zero or negative means no cap.
 	maxBytes int64
 	// refresh bypasses cache reads while still storing fresh responses.
@@ -193,7 +211,7 @@ func (t *Transport) load(path string, req *http.Request) (*http.Response, bool) 
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return nil, false
 	}
-	if t.now().Sub(e.SavedAt) > t.ttl {
+	if t.now().Sub(e.SavedAt) > t.ttlFor(req.URL) {
 		return nil, false
 	}
 	header := http.Header{}
@@ -211,6 +229,18 @@ func (t *Transport) load(path string, req *http.Request) (*http.Response, bool) 
 		ContentLength: int64(len(e.Body)),
 		Request:       req,
 	}, true
+}
+
+// ttlFor returns the freshness window for the URL: the shortest matching path
+// rule, never longer than the default.
+func (t *Transport) ttlFor(u *url.URL) time.Duration {
+	ttl := t.ttl
+	for suffix, d := range t.pathTTL {
+		if d < ttl && strings.HasSuffix(u.Path, suffix) {
+			ttl = d
+		}
+	}
+	return ttl
 }
 
 // store writes a cache entry atomically via a temp file rename.

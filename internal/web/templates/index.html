@@ -226,6 +226,8 @@
         {{end}}
         {{if .WatchURL}}<a class="btn-ghost" href="{{.WatchURL}}">All watch options ↗</a>{{end}}
       </div>
+      {{else if .WatchUnknown}}
+      <p class="muted">Streaming info is unavailable right now. Try again in a minute.</p>
       {{else}}
       <p class="muted">Not streaming in {{if .WatchRegion}}{{.WatchRegion}}{{else}}your region{{end}} right now.
         {{if .WatchURL}}<a href="{{.WatchURL}}">Check watch options ↗</a>{{end}}

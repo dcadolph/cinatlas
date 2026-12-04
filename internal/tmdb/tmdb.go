@@ -130,10 +130,24 @@ func (c *HTTPClient) SearchMovie(ctx context.Context, query string) ([]model.Mov
 }
 
 // Movie returns full details for the movie with the given id, including the
-// director, billed cast, and IMDB link.
+// director, billed cast, IMDB link, and where to watch it in the client's
+// region. Availability is fetched on its own, so it can go stale on a shorter
+// clock than the details; when only that fetch fails, the movie still returns
+// with WatchUnknown set.
 func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
+	type watchResult struct {
+		// watch is the region's availability.
+		watch model.Watch
+		// err is the fetch error, nil on success.
+		err error
+	}
+	watchCh := make(chan watchResult, 1)
+	go func() {
+		w, err := c.WatchProviders(ctx, id, "")
+		watchCh <- watchResult{watch: w, err: err}
+	}()
 	var dto movieDTO
-	q := url.Values{"append_to_response": {"credits,watch/providers"}}
+	q := url.Values{"append_to_response": {"credits"}}
 	if err := c.get(ctx, "/movie/"+strconv.Itoa(id), q, &dto); err != nil {
 		return nil, err
 	}
@@ -143,8 +157,34 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 	movie.IMDBURL = imdb.TitleURL(movie.IMDBID)
 	movie.IMDBLocationsURL = imdb.LocationsURL(movie.IMDBID)
 	movie.WatchRegion = c.region
-	movie.Availability, movie.WatchURL = dto.WatchProviders.forRegion(c.region)
+	wr := <-watchCh
+	if wr.err != nil {
+		movie.WatchUnknown = true
+		return &movie, nil
+	}
+	movie.Availability, movie.WatchURL = wr.watch.Availability, wr.watch.URL
 	return &movie, nil
+}
+
+// WatchProviders returns where to watch the movie in the region, or in the
+// client's own region when region is empty. A movie TMDB holds no record for
+// yields an empty answer rather than an error.
+func (c *HTTPClient) WatchProviders(ctx context.Context, id int, region string) (model.Watch, error) {
+	region = strings.ToUpper(strings.TrimSpace(region))
+	if region == "" {
+		region = c.region
+	}
+	w := model.Watch{Region: region}
+	var dto providersDTO
+	err := c.get(ctx, "/movie/"+strconv.Itoa(id)+"/watch/providers", nil, &dto)
+	if errors.Is(err, ErrNotFound) {
+		return w, nil
+	}
+	if err != nil {
+		return w, err
+	}
+	w.Availability, w.URL = dto.forRegion(region)
+	return w, nil
 }
 
 // Trending returns this week's trending movies.
@@ -438,21 +478,20 @@ func (c *HTTPClient) get(ctx context.Context, path string, q url.Values, out any
 
 // movieDTO is the subset of the TMDB movie payload cinatlas reads.
 type movieDTO struct {
-	ID             int          `json:"id"`
-	Title          string       `json:"title"`
-	ReleaseDate    string       `json:"release_date"`
-	IMDBID         string       `json:"imdb_id"`
-	Overview       string       `json:"overview"`
-	Tagline        string       `json:"tagline"`
-	Runtime        int          `json:"runtime"`
-	VoteAverage    float64      `json:"vote_average"`
-	Popularity     float64      `json:"popularity"`
-	Genres         []genreDTO   `json:"genres"`
-	GenreIDs       []int        `json:"genre_ids"`
-	PosterPath     string       `json:"poster_path"`
-	BackdropPath   string       `json:"backdrop_path"`
-	Credits        creditsDTO   `json:"credits"`
-	WatchProviders providersDTO `json:"watch/providers"`
+	ID           int        `json:"id"`
+	Title        string     `json:"title"`
+	ReleaseDate  string     `json:"release_date"`
+	IMDBID       string     `json:"imdb_id"`
+	Overview     string     `json:"overview"`
+	Tagline      string     `json:"tagline"`
+	Runtime      int        `json:"runtime"`
+	VoteAverage  float64    `json:"vote_average"`
+	Popularity   float64    `json:"popularity"`
+	Genres       []genreDTO `json:"genres"`
+	GenreIDs     []int      `json:"genre_ids"`
+	PosterPath   string     `json:"poster_path"`
+	BackdropPath string     `json:"backdrop_path"`
+	Credits      creditsDTO `json:"credits"`
 }
 
 // providersDTO holds watch availability keyed by two-letter country code.

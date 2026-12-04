@@ -105,6 +105,22 @@ func TestWatchNone(t *testing.T) {
 	}
 }
 
+// TestWatchUnknown checks a failed availability fetch never reads as "not
+// streaming".
+func TestWatchUnknown(t *testing.T) {
+	t.Parallel()
+	m := model.Movie{Title: "Heat", WatchRegion: "US", WatchUnknown: true}
+	want := "Heat\n" +
+		"Streaming info for US is unavailable right now. Try again in a minute.\n"
+	var b bytes.Buffer
+	if err := Watch(&b, m); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := b.String(); got != want {
+		t.Errorf("WatchUnknown\n got %q\nwant %q", got, want)
+	}
+}
+
 // TestPerson checks the person view formatting.
 func TestPerson(t *testing.T) {
 	t.Parallel()
