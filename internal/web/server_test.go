@@ -310,3 +310,43 @@ func TestPages(t *testing.T) {
 		})
 	}
 }
+
+// TestMapFocus checks the embedded map centers on the densest cluster of
+// filming places, never on a lone state centroid, and falls back to coarse
+// places only when nothing finer exists.
+func TestMapFocus(t *testing.T) {
+	t.Parallel()
+	california := model.ResolvedLocation("California", "wikidata", 37.0, -120.0)
+	longBeach := model.ResolvedLocation("Long Beach", "wikidata", 33.77, -118.19)
+	santaMonica := model.ResolvedLocation("Santa Monica", "wikidata", 34.02, -118.49)
+	malibu := model.ResolvedLocation("Malibu", "wikidata", 34.03, -118.78)
+	usa := model.ResolvedLocation("United States", "country", 39.8, -98.6)
+	tests := []struct {
+		In       []model.Location
+		WantName string
+		WantOK   bool
+	}{{ // Test 0: The Los Angeles cluster beats the state centroid listed first.
+		In: []model.Location{california, longBeach, santaMonica, malibu}, WantName: "Long Beach", WantOK: true,
+	}, { // Test 1: With no cluster, the first fine place wins.
+		In:       []model.Location{california, model.ResolvedLocation("Paris", "wikidata", 48.85, 2.35)},
+		WantName: "California", WantOK: true,
+	}, { // Test 2: A country place never beats a finer one.
+		In: []model.Location{usa, california}, WantName: "California", WantOK: true,
+	}, { // Test 3: Country places serve when nothing finer exists.
+		In: []model.Location{model.UnresolvedLocation("Somewhere", "wikidata"), usa}, WantName: "United States", WantOK: true,
+	}, { // Test 4: Nothing resolved means no map.
+		In: []model.Location{model.UnresolvedLocation("Somewhere", "wikidata")}, WantOK: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got, ok := mapFocus(test.In)
+			if ok != test.WantOK {
+				t.Fatalf("ok = %v, want %v", ok, test.WantOK)
+			}
+			if ok && got.Name != test.WantName {
+				t.Errorf("focus = %q, want %q", got.Name, test.WantName)
+			}
+		})
+	}
+}

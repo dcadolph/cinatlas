@@ -1274,22 +1274,59 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 	_, _ = buf.WriteTo(w)
 }
 
-// mapEmbedURL builds the OpenStreetMap iframe URL for the first location with
-// coordinates. The value is built only from parsed floats, so it is safe to
-// mark as a trusted template URL.
-func mapEmbedURL(locs []model.Location) template.URL {
-	for _, loc := range locs {
-		if !loc.Resolved {
-			continue
+// mapClusterKM is how near two filming places must be to count as one shoot
+// when choosing where the embedded map looks.
+const mapClusterKM = 100
+
+// mapFocus returns the resolved location the embedded map should center on:
+// the one with the most other locations within mapClusterKM, earliest on a
+// tie. Real filming spots cluster, while a state or country centroid stands
+// alone, so this lands on the city where most of the shooting happened.
+// Country-level places are skipped unless nothing finer exists.
+func mapFocus(locs []model.Location) (model.Location, bool) {
+	var candidates []model.Location
+	for _, coarse := range []bool{false, true} {
+		for _, loc := range locs {
+			if loc.Resolved && (loc.Source == "country") == coarse {
+				candidates = append(candidates, loc)
+			}
 		}
-		bbox := fmt.Sprintf("%.4f,%.4f,%.4f,%.4f",
-			loc.Longitude-0.35, loc.Latitude-0.25, loc.Longitude+0.35, loc.Latitude+0.25)
-		v := url.Values{
-			"bbox":   {bbox},
-			"layer":  {"mapnik"},
-			"marker": {fmt.Sprintf("%.4f,%.4f", loc.Latitude, loc.Longitude)},
+		if len(candidates) > 0 {
+			break
 		}
-		return template.URL("https://www.openstreetmap.org/export/embed.html?" + v.Encode())
 	}
-	return ""
+	if len(candidates) == 0 {
+		return model.Location{}, false
+	}
+	best, bestCount := 0, -1
+	for i, a := range candidates {
+		count := 0
+		for j, b := range candidates {
+			if i != j && model.DistanceKM(a.Latitude, a.Longitude, b.Latitude, b.Longitude) <= mapClusterKM {
+				count++
+			}
+		}
+		if count > bestCount {
+			best, bestCount = i, count
+		}
+	}
+	return candidates[best], true
+}
+
+// mapEmbedURL builds the OpenStreetMap iframe URL centered on the map focus.
+// The value is built only from parsed floats, so it is safe to mark as a
+// trusted template URL.
+func mapEmbedURL(locs []model.Location) template.URL {
+	loc, ok := mapFocus(locs)
+	if !ok {
+		return ""
+	}
+	bbox := fmt.Sprintf("%.4f,%.4f,%.4f,%.4f",
+		loc.Longitude-0.35, loc.Latitude-0.25, loc.Longitude+0.35, loc.Latitude+0.25)
+	v := url.Values{
+		"bbox":   {bbox},
+		"layer":  {"mapnik"},
+		"marker": {fmt.Sprintf("%.4f,%.4f", loc.Latitude, loc.Longitude)},
+	}
+	return template.URL("https://www.openstreetmap.org/export/embed.html?" + v.Encode())
 }
