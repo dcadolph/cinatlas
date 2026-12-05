@@ -83,7 +83,7 @@
   <h3 class="watch-sub">Included in a subscription</h3>
   <ul class="providers">
     {{range .Availability}}{{if .Included}}
-    <li class="provider" data-provider="{{.Provider}}">
+    <li class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}">
       {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{end}}
       <span class="provider-name">{{.Provider}}</span>
       <span class="provider-kind">{{.KindLabel}}</span>

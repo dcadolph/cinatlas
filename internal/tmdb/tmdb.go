@@ -588,7 +588,11 @@ func (p providersDTO) forRegion(region string) ([]model.Availability, string) {
 		for _, prov := range tier {
 			entry, ok := byProvider[prov.Name]
 			if !ok {
-				entry = &model.Availability{Provider: prov.Name, LogoURL: imageURL("w92", prov.LogoPath)}
+				entry = &model.Availability{
+					Provider: prov.Name,
+					LogoURL:  imageURL("w92", prov.LogoPath),
+					Library:  model.LibraryService(prov.Name),
+				}
 				byProvider[prov.Name] = entry
 				order = append(order, prov.Name)
 			}

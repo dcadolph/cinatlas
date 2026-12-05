@@ -204,3 +204,57 @@ func TestCreditPath(t *testing.T) {
 		})
 	}
 }
+
+// TestLibraryService checks which providers count as free with a library card.
+func TestLibraryService(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Provider   string
+		WantResult bool
+	}{{ // Test 0: Kanopy counts.
+		Provider: "Kanopy", WantResult: true,
+	}, { // Test 1: Hoopla counts, case ignored.
+		Provider: "hoopla", WantResult: true,
+	}, { // Test 2: A paid service does not.
+		Provider: "Netflix", WantResult: false,
+	}, { // Test 3: A blank name does not.
+		Provider: "", WantResult: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := LibraryService(test.Provider); got != test.WantResult {
+				t.Errorf("LibraryService(%q) = %v, want %v", test.Provider, got, test.WantResult)
+			}
+		})
+	}
+}
+
+// TestKindLabel checks kind joining and the library card wording.
+func TestKindLabel(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantResult string
+		In         Availability
+	}{{ // Test 0: Kinds join with a dot.
+		In: Availability{Kinds: []string{AccessRent, AccessBuy}}, WantResult: "rent · buy",
+	}, { // Test 1: A library service names the card on its free kind.
+		In:         Availability{Kinds: []string{AccessFree}, Library: true},
+		WantResult: "free with a library card",
+	}, { // Test 2: A library flag leaves other kinds alone.
+		In:         Availability{Kinds: []string{AccessStream, AccessFree}, Library: true},
+		WantResult: "stream · free with a library card",
+	}, { // Test 3: Free on an ordinary service stays plain.
+		In: Availability{Kinds: []string{AccessFree}}, WantResult: "free",
+	}, { // Test 4: No kinds yields an empty label.
+		In: Availability{}, WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := test.In.KindLabel(); got != test.WantResult {
+				t.Errorf("KindLabel() = %q, want %q", got, test.WantResult)
+			}
+		})
+	}
+}

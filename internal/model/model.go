@@ -285,6 +285,20 @@ type Availability struct {
 	// Owned reports that the viewer subscribes to this service, set by
 	// TagOwnership. Only meaningful when an included kind is present.
 	Owned bool `json:"owned,omitempty"`
+	// Library reports a service that is free with a public library card,
+	// such as Kanopy or Hoopla, as LibraryService decides.
+	Library bool `json:"library,omitempty"`
+}
+
+// LibraryService reports whether a provider is free to anyone with a card
+// from a participating public library.
+func LibraryService(provider string) bool {
+	for _, service := range []string{"kanopy", "hoopla"} {
+		if ServiceMatches(provider, service) {
+			return true
+		}
+	}
+	return false
 }
 
 // Included reports whether any of the service's kinds need no extra payment
@@ -298,9 +312,20 @@ func (a Availability) Included() bool {
 	return false
 }
 
-// KindLabel joins the kinds for display, such as "rent · buy".
+// KindLabel joins the kinds for display, such as "rent · buy". A library
+// service names the card its free kind needs.
 func (a Availability) KindLabel() string {
-	return strings.Join(a.Kinds, " · ")
+	kinds := a.Kinds
+	if a.Library {
+		kinds = make([]string, len(a.Kinds))
+		for i, k := range a.Kinds {
+			kinds[i] = k
+			if k == AccessFree {
+				kinds[i] = "free with a library card"
+			}
+		}
+	}
+	return strings.Join(kinds, " · ")
 }
 
 // bestRank returns the rank of the service's best kind for the viewer, or a

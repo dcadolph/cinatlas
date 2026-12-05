@@ -995,6 +995,7 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   letter-spacing: 0.5px;
 }
 .provider-paid { opacity: 0.82; }
+.provider-library .provider-kind { color: var(--gold); }
 .provider-owned {
   display: none;
   font-size: 12px;

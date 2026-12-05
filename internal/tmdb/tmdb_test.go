@@ -117,6 +117,7 @@ func TestMovieWatchProviders(t *testing.T) {
 			`"buy":[{"provider_name":"Apple TV","logo_path":"/apple.jpg"},` +
 			`{"provider_name":"Amazon Video","logo_path":"/amz.jpg"}],` +
 			`"flatrate":[{"provider_name":"Max","logo_path":"/max.jpg"}],` +
+			`"free":[{"provider_name":"Kanopy","logo_path":"/kan.jpg"}],` +
 			`"rent":[{"provider_name":"Amazon Video","logo_path":"/amz.jpg"}]},` +
 			`"GB":{"link":"https://justwatch.example/gb",` +
 			`"flatrate":[{"provider_name":"Netflix","logo_path":"/nflx.jpg"}]}}}`,
@@ -129,10 +130,15 @@ func TestMovieWatchProviders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Movie: %v", err)
 	}
-	// Stream sorts before rent before buy; Amazon Video is one merged entry
-	// with both rent and buy, not two; GB is not mixed in.
+	// Stream sorts before free before rent before buy; Kanopy is flagged as a
+	// library service; Amazon Video is one merged entry with both rent and
+	// buy, not two; GB is not mixed in.
 	wantAvail := []model.Availability{
 		{Provider: "Max", Kinds: []string{model.AccessStream}, LogoURL: "https://image.tmdb.org/t/p/w92/max.jpg"},
+		{
+			Provider: "Kanopy", Kinds: []string{model.AccessFree},
+			LogoURL: "https://image.tmdb.org/t/p/w92/kan.jpg", Library: true,
+		},
 		{Provider: "Amazon Video", Kinds: []string{model.AccessRent, model.AccessBuy}, LogoURL: "https://image.tmdb.org/t/p/w92/amz.jpg"},
 		{Provider: "Apple TV", Kinds: []string{model.AccessBuy}, LogoURL: "https://image.tmdb.org/t/p/w92/apple.jpg"},
 	}
