@@ -244,14 +244,19 @@ func TestPerson(t *testing.T) {
 			`{"id":1,"media_type":"movie","title":"Heat","job":"Screenplay",` +
 			`"release_date":"1995-12-15","vote_count":7000},` +
 			`{"id":2,"media_type":"movie","title":"Collateral","job":"Director",` +
-			`"release_date":"2004-08-06","vote_count":3000}]}}`,
+			`"release_date":"2004-08-06","vote_count":3000},` +
+			`{"id":3,"media_type":"tv","name":"Crime Story","job":"Executive Producer",` +
+			`"first_air_date":"1986-09-18","vote_count":90,"episode_count":44},` +
+			`{"id":3,"media_type":"tv","name":"Crime Story","job":"Writer",` +
+			`"first_air_date":"1986-09-18","vote_count":90,"episode_count":2}]}}`,
 	})
 	got, err := newClient(t, srv).Person(context.Background(), 5)
 	if err != nil {
 		t.Fatalf("Person: %v", err)
 	}
 	// Fame orders Heat above the newer Collateral; the Self talk-show
-	// appearance is dropped entirely.
+	// appearance is dropped entirely. Repeat series credits keep the larger
+	// episode count.
 	want := &model.Person{
 		TMDBID:   5,
 		IMDBID:   "nm0000520",
@@ -260,6 +265,10 @@ func TestPerson(t *testing.T) {
 		Credits: []model.Credit{
 			{TMDBID: 1, Kind: "movie", Title: "Heat", Year: 1995, Job: "Director, Screenplay", Votes: 7000, Crew: true},
 			{TMDBID: 2, Kind: "movie", Title: "Collateral", Year: 2004, Job: "Director", Votes: 3000, Crew: true},
+			{
+				TMDBID: 3, Kind: "tv", Title: "Crime Story", Year: 1986, Job: "Executive Producer, Writer",
+				Votes: 90, Episodes: 44, Crew: true,
+			},
 		},
 		IMDBURL: "https://www.imdb.com/name/nm0000520/",
 	}

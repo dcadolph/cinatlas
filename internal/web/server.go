@@ -967,10 +967,10 @@ func (s *Server) resolvePersonID(ctx context.Context, r *http.Request, data *pag
 // packed filmography cannot stall the page or drown the map. Focused is the
 // default lens; all opens the full set at the cost of a slower cold load.
 const (
-	// focusedFilmCap limits the focused lens to the most-voted credits.
-	focusedFilmCap = 30
-	// allFilmCap bounds the full lens so an outlier career stays tractable.
-	allFilmCap = 80
+	// focusedTitleCap limits the focused lens to the most-voted credits.
+	focusedTitleCap = 30
+	// allTitleCap bounds the full lens so an outlier career stays tractable.
+	allTitleCap = 80
 	// globeWorkers bounds concurrent per-film location lookups.
 	globeWorkers = 8
 )
@@ -1024,13 +1024,13 @@ type globePin struct {
 	Maps string `json:"maps"`
 	// Earth links the place on Google Earth.
 	Earth string `json:"earth"`
-	// Film is the title the pin belongs to, set only in person mode.
+	// Film is the film or series the pin belongs to, set only in person mode.
 	Film string `json:"film,omitempty"`
-	// Year is the film's release year, set only in person mode.
+	// Year is the title's first release year, set only in person mode.
 	Year int `json:"year,omitempty"`
-	// MovieURL links the film page, set only in person mode.
+	// MovieURL links the film or series page, set only in person mode.
 	MovieURL string `json:"movieUrl,omitempty"`
-	// Role is the person's character or job on the film, person mode only.
+	// Role is the person's character or job on the title, person mode only.
 	Role string `json:"role,omitempty"`
 }
 
@@ -1038,9 +1038,9 @@ type globePin struct {
 type pinsResponse struct {
 	// Pins are every resolved marker across the scoped filmography.
 	Pins []globePin `json:"pins"`
-	// Films counts the credits that were considered.
-	Films int `json:"films"`
-	// Resolved counts the films that yielded at least one pin.
+	// Titles counts the films and series that were considered.
+	Titles int `json:"titles"`
+	// Resolved counts the titles that yielded at least one pin.
 	Resolved int `json:"resolved"`
 	// Truncated reports that the scope capped a longer filmography.
 	Truncated bool `json:"truncated"`
@@ -1180,11 +1180,11 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit := focusedFilmCap
+	limit := focusedTitleCap
 	if r.URL.Query().Get("scope") == "all" {
-		limit = allFilmCap
+		limit = allTitleCap
 	}
-	credits := personFilmCredits(person.Credits)
+	credits := personGlobeCredits(person.Credits)
 	truncated := len(credits) > limit
 	if truncated {
 		credits = credits[:limit]
@@ -1193,36 +1193,47 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	pins, resolved := s.resolveCreditPins(ctx, credits)
 	s.writeJSON(w, pinsResponse{
 		Pins:      pins,
-		Films:     len(credits),
+		Titles:    len(credits),
 		Resolved:  resolved,
 		Truncated: truncated,
 	})
 }
 
-// personFilmCredits keeps a person's film credits, most famous first, deduped
-// by title so the same film is never resolved twice.
-func personFilmCredits(credits []model.Credit) []model.Credit {
-	seen := make(map[int]bool, len(credits))
-	films := make([]model.Credit, 0, len(credits))
+// personGlobeCredits keeps a person's film and series credits, most famous
+// first, deduped so the same title is never resolved twice. A series the
+// person worked on for a single episode is dropped: a guest spot would pin a
+// whole show's locations on someone who filmed one day of it.
+func personGlobeCredits(credits []model.Credit) []model.Credit {
+	type titleKey struct {
+		// kind is the credit medium, since film and series ids overlap.
+		kind string
+		// id is the TMDB id within that medium.
+		id int
+	}
+	seen := make(map[titleKey]bool, len(credits))
+	titles := make([]model.Credit, 0, len(credits))
 	for _, c := range credits {
-		if c.Kind != "movie" || c.TMDBID == 0 || seen[c.TMDBID] {
+		key := titleKey{kind: c.Kind, id: c.TMDBID}
+		switch {
+		case c.TMDBID == 0 || seen[key]:
+			continue
+		case c.Kind == model.MediaTV && c.Episodes == 1:
+			continue
+		case c.Kind != "movie" && c.Kind != model.MediaTV:
 			continue
 		}
-		seen[c.TMDBID] = true
-		films = append(films, c)
+		seen[key] = true
+		titles = append(titles, c)
 	}
-	sort.SliceStable(films, func(i, j int) bool { return films[i].Votes > films[j].Votes })
-	return films
+	sort.SliceStable(titles, func(i, j int) bool { return titles[i].Votes > titles[j].Votes })
+	return titles
 }
 
 // resolveCreditPins looks up filming locations for each credit concurrently
-// and flattens them into globe pins tagged with their film. It returns the
-// pins and the count of films that produced at least one.
+// and flattens them into globe pins tagged with their title. It returns the
+// pins and the count of titles that produced at least one.
 func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) ([]globePin, int) {
-	type filmPins struct {
-		pins []globePin
-	}
-	results := make([]filmPins, len(credits))
+	results := make([][]globePin, len(credits))
 
 	sem := make(chan struct{}, globeWorkers)
 	var wg sync.WaitGroup
@@ -1236,7 +1247,7 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 		go func(idx int, c model.Credit) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			results[idx] = filmPins{pins: s.filmPins(ctx, c)}
+			results[idx] = s.titlePins(ctx, c)
 		}(i, credit)
 	}
 	wg.Wait()
@@ -1244,19 +1255,23 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 	pins := make([]globePin, 0)
 	resolved := 0
 	for _, r := range results {
-		if len(r.pins) > 0 {
+		if len(r) > 0 {
 			resolved++
-			pins = append(pins, r.pins...)
+			pins = append(pins, r...)
 		}
 	}
 	return pins, resolved
 }
 
-// filmPins resolves one credit to its located filming pins, tagged with the
-// film's title, year, page link, and the person's role. It returns nil when
-// the film has no IMDB id or no resolved coordinates.
-func (s *Server) filmPins(ctx context.Context, c model.Credit) []globePin {
-	movie, err := s.tmdb.Movie(ctx, c.TMDBID)
+// titlePins resolves one film or series credit to its located filming pins,
+// tagged with the title, year, page link, and the person's role. It returns
+// nil when the title has no IMDB id or no resolved coordinates.
+func (s *Server) titlePins(ctx context.Context, c model.Credit) []globePin {
+	fetch := s.tmdb.Movie
+	if c.Kind == model.MediaTV {
+		fetch = s.tmdb.Show
+	}
+	movie, err := fetch(ctx, c.TMDBID)
 	if err != nil || movie.IMDBID == "" {
 		return nil
 	}
@@ -1268,7 +1283,7 @@ func (s *Server) filmPins(ctx context.Context, c model.Credit) []globePin {
 	if role == "" {
 		role = c.Job
 	}
-	movieURL := "/movie?id=" + strconv.Itoa(c.TMDBID)
+	movieURL := c.Path()
 	pins := make([]globePin, 0, len(located.Filming))
 	for _, loc := range located.Filming {
 		if !loc.Resolved {

@@ -177,6 +177,9 @@ type Credit struct {
 	Job string `json:"job,omitempty"`
 	// Votes counts TMDB votes on the title, a durable fame signal.
 	Votes int `json:"votes,omitempty"`
+	// Episodes counts the series episodes the person worked on, zero for
+	// films and when unknown.
+	Episodes int `json:"episodes,omitempty"`
 	// Rating is the TMDB average vote from 0 to 10, zero when unknown.
 	Rating float64 `json:"rating,omitempty"`
 	// Genres lists the title's genre names.

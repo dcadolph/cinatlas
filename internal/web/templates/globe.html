@@ -233,10 +233,10 @@
     </div>
     <button type="button" class="panel-toggle" aria-expanded="true" aria-label="Hide filters"><span>▴</span></button>
   </div>
-  <input class="globe-filter" type="search" placeholder="Filter by film or place…" aria-label="Filter pins">
+  <input class="globe-filter" type="search" placeholder="Filter by title or place…" aria-label="Filter pins">
   <div class="scope-toggle">
     <a href="/globe?person={{.PersonID}}&scope=focused" class="{{if ne .Scope "all"}}active{{end}}">Focused</a>
-    <a href="/globe?person={{.PersonID}}&scope=all" class="{{if eq .Scope "all"}}active{{end}}">All films</a>
+    <a href="/globe?person={{.PersonID}}&scope=all" class="{{if eq .Scope "all"}}active{{end}}">All titles</a>
   </div>
   <label class="coarse-toggle" hidden><input type="checkbox" class="globe-hide-coarse">Hide country-wide pins</label>
   <div class="globe-count"><span class="spin">Resolving filming locations…</span></div>

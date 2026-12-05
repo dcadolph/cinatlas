@@ -771,6 +771,7 @@ func (c combinedCredited) creditModels(genres map[int]string) []model.Credit {
 			}
 			merged.Acting = merged.Acting || credit.Acting
 			merged.Crew = merged.Crew || credit.Crew
+			merged.Episodes = max(merged.Episodes, credit.Episodes)
 			if len(merged.Genres) == 0 {
 				merged.Genres = credit.Genres
 			}
@@ -816,6 +817,7 @@ type personCreditDTO struct {
 	VoteAverage  float64 `json:"vote_average"`
 	GenreIDs     []int   `json:"genre_ids"`
 	Popularity   float64 `json:"popularity"`
+	EpisodeCount int     `json:"episode_count"`
 }
 
 // toModel converts the credit DTO to the shared credit type, preferring the
@@ -844,6 +846,7 @@ func (p personCreditDTO) toModel(genres map[int]string) model.Credit {
 		Character: p.Character,
 		Job:       p.Job,
 		Votes:     p.VoteCount,
+		Episodes:  p.EpisodeCount,
 		Rating:    p.VoteAverage,
 		Genres:    names,
 		PosterURL: imageURL("w342", p.PosterPath),

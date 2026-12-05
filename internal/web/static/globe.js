@@ -347,7 +347,7 @@
 
   // addPins drops a marker for every pin and returns filter entries pairing
   // each marker with its lowercased search text. When clickable is true a
-  // marker click opens its film page.
+  // marker click opens its title page.
   function addPins(pins, clickable) {
     var entries = [];
     var bounds = new maplibregl.LngLatBounds();
@@ -491,7 +491,7 @@
       return;
     }
     var msg = shown + " of " + data.pins.length + " pins · " +
-      data.resolved + "/" + data.films + " films mapped";
+      data.resolved + "/" + data.titles + " titles mapped";
     if (data.truncated) {
       msg += " · focused view";
     }
