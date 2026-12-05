@@ -130,6 +130,26 @@
   .globe-panel .who .name { font-family: "Bebas Neue", sans-serif; font-size: 22px; line-height: 1.1; }
   .globe-panel .who .name a { color: var(--fg); text-decoration: none; }
   .globe-panel .who .sub { color: var(--dim); font-size: 12px; }
+  .panel-toggle {
+    display: none;
+    margin-left: auto;
+    width: 34px; height: 34px;
+    border: 1px solid var(--gold-line);
+    border-radius: 50%;
+    background: none;
+    color: var(--gold);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .panel-toggle span { display: inline-block; transition: transform 0.2s; }
+  @media (max-width: 720px) {
+    .panel-toggle { display: inline-flex; align-items: center; justify-content: center; }
+    .globe-panel.collapsed { padding: 10px 12px; }
+    .globe-panel.collapsed .who { margin-bottom: 0; }
+    .globe-panel.collapsed > :not(.who) { display: none; }
+    .globe-panel.collapsed .panel-toggle span { transform: rotate(180deg); }
+  }
   .globe-filter {
     width: 100%;
     padding: 8px 10px;
@@ -211,6 +231,7 @@
       <div class="name"><a href="{{.PersonURL}}">{{.Name}}</a></div>
       <div class="sub">filming atlas</div>
     </div>
+    <button type="button" class="panel-toggle" aria-expanded="true" aria-label="Hide filters"><span>▴</span></button>
   </div>
   <input class="globe-filter" type="search" placeholder="Filter by film or place…" aria-label="Filter pins">
   <div class="scope-toggle">

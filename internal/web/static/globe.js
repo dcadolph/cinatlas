@@ -306,6 +306,7 @@
     var filterEl = mount.querySelector(".globe-filter");
     var coarseEl = mount.querySelector(".globe-hide-coarse");
     var entries = [];
+    setupPanelToggle();
 
     var url = "/globe/pins?person=" + encodeURIComponent(person) + "&scope=" + encodeURIComponent(scope);
     fetch(url)
@@ -434,6 +435,25 @@
     });
     box.appendChild(links);
     return box;
+  }
+
+  // setupPanelToggle wires the button that folds the person panel down to its
+  // header. On a phone the panel opens folded, before the pins frame, so the
+  // globe fits the screen below the header instead of below the whole panel.
+  function setupPanelToggle() {
+    var btn = mount.querySelector(".panel-toggle");
+    if (!btn) {
+      return;
+    }
+    var set = function (collapsed) {
+      mount.classList.toggle("collapsed", collapsed);
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.setAttribute("aria-label", collapsed ? "Show filters" : "Hide filters");
+    };
+    set(window.matchMedia("(max-width: 720px)").matches);
+    btn.addEventListener("click", function () {
+      set(!mount.classList.contains("collapsed"));
+    });
   }
 
   // storedHideCoarse reports whether the reader last chose to hide country-wide
