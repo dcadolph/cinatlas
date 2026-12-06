@@ -128,7 +128,7 @@ func doublesQuery(ids []string, reverse bool) string {
   OPTIONAL { ?shot wdt:P625 ?shotCoord . }
   OPTIONAL { ?set wdt:P625 ?setCoord . }
   SERVICE wikibase:label {
-    bd:serviceParam wikibase:language "en" .
+    bd:serviceParam wikibase:language "` + labelLanguages + `" .
     ?film rdfs:label ?filmLabel .
     ?shot rdfs:label ?shotLabel .
     ?set rdfs:label ?setLabel .
@@ -154,7 +154,8 @@ func (r sparqlResponse) stands(anchor string, reverse bool) []Stand {
 	for _, row := range r.Results.Bindings {
 		shot, played := row["shotLabel"].Value, row["setLabel"].Value
 		imdbID, title := row["imdb"].Value, row["filmLabel"].Value
-		if shot == "" || played == "" || shot == played || imdbID == "" || title == "" {
+		if shot == "" || played == "" || shot == played || imdbID == "" || title == "" ||
+			bareID(shot) || bareID(played) || bareID(title) {
 			continue
 		}
 		far, near := played, shot

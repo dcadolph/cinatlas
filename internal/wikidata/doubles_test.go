@@ -103,6 +103,10 @@ func TestStandsSkipsIncomplete(t *testing.T) {
 		Name: "no shot", Row: row("Heat", "tt0113277", "", "10", "", "Seattle", "", ""),
 	}, { // Test 4: No setting label leaves the pair half known.
 		Name: "no set", Row: row("Heat", "tt0113277", "", "10", "Vancouver", "", "", ""),
+	}, { // Test 5: A title that is only an item id is not printable.
+		Name: "bare title", Row: row("Q2201", "tt1250777", "", "10", "Vancouver", "Seattle", "", ""),
+	}, { // Test 6: A place that is only an item id leaves the pair half known.
+		Name: "bare set", Row: row("Heat", "tt0113277", "", "10", "Vancouver", "Q999", "", ""),
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d %s", testNum, test.Name), func(t *testing.T) {

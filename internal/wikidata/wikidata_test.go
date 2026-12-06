@@ -2,6 +2,7 @@ package wikidata
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -156,6 +157,35 @@ func TestParsePoint(t *testing.T) {
 			if ok != test.WantOK || (ok && (lat != test.WantLat || lon != test.WantLon)) {
 				t.Errorf("test %d: parsePoint(%q) = %v,%v,%v, want %v,%v,%v",
 					testNum, test.In, lat, lon, ok, test.WantLat, test.WantLon, test.WantOK)
+			}
+		})
+	}
+}
+
+// TestBareID checks which labels are only a Wikidata item id.
+func TestBareID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult bool
+	}{{ // Test 0: An item id is bare.
+		In: "Q2201", WantResult: true,
+	}, { // Test 1: A real title is not.
+		In: "Kick-Ass", WantResult: false,
+	}, { // Test 2: A title starting with Q and digits is not.
+		In: "Q3 Report", WantResult: false,
+	}, { // Test 3: A lone Q is not.
+		In: "Q", WantResult: false,
+	}, { // Test 4: An empty label is not.
+		In: "", WantResult: false,
+	}, { // Test 5: A lowercase q is not.
+		In: "q12", WantResult: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := bareID(test.In); got != test.WantResult {
+				t.Errorf("bareID(%q) = %v, want %v", test.In, got, test.WantResult)
 			}
 		})
 	}

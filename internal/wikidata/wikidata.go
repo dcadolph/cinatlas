@@ -32,6 +32,33 @@ const maxPlaceCandidates = 5
 // userAgent identifies cinatlas to the query service, which the service asks of clients.
 const userAgent = "cinatlas/0.1 (https://github.com/dcadolph/cinatlas)"
 
+// labelLanguages is the label service language list. Wikidata keeps a name
+// that reads the same in every language under mul and drops the English copy,
+// so asking for English alone returns a bare item id for many famous films.
+const labelLanguages = "en,mul"
+
+// readableLabel returns the label, or "" when it is only a bare item id.
+func readableLabel(label string) string {
+	if bareID(label) {
+		return ""
+	}
+	return label
+}
+
+// bareID reports whether a label is only a Wikidata item id such as Q2201,
+// which the label service returns when an item has no label it can use.
+func bareID(label string) bool {
+	if len(label) < 2 || label[0] != 'Q' {
+		return false
+	}
+	for _, r := range label[1:] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // Result holds every place fact one film resolves to.
 type Result struct {
 	// Filming lists filming locations.
@@ -246,7 +273,7 @@ func filmsAtQuery(ids []string) string {
   ?spot wdt:P131* ?place .
   OPTIONAL { ?film wdt:P577 ?date . }
   SERVICE wikibase:label {
-    bd:serviceParam wikibase:language "en" .
+    bd:serviceParam wikibase:language "` + labelLanguages + `" .
     ?film rdfs:label ?filmLabel .
     ?spot rdfs:label ?placeLabel .
   }
@@ -262,7 +289,7 @@ func (r sparqlResponse) films() []Film {
 	for _, row := range r.Results.Bindings {
 		imdbID := row["imdb"].Value
 		title := row["filmLabel"].Value
-		if imdbID == "" || title == "" || seen[imdbID] {
+		if imdbID == "" || title == "" || bareID(title) || seen[imdbID] {
 			continue
 		}
 		seen[imdbID] = true
@@ -276,7 +303,7 @@ func (r sparqlResponse) films() []Film {
 			Title:  title,
 			Year:   year,
 			IMDBID: imdbID,
-			Place:  row["placeLabel"].Value,
+			Place:  readableLabel(row["placeLabel"].Value),
 		})
 	}
 	return films
@@ -293,7 +320,7 @@ func placeQuery(imdbID string) string {
   UNION { ?film wdt:P840 ?place . BIND("setting" AS ?kind) }
   UNION { ?film wdt:P495 ?place . BIND("country" AS ?kind) }
   OPTIONAL { ?place wdt:P625 ?coord . }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en" . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "` + labelLanguages + `" . }
 }`
 }
 
@@ -319,7 +346,7 @@ func (r sparqlResponse) result() *Result {
 		}
 		name := row["placeLabel"].Value
 		kind := row["kind"].Value
-		if name == "" || seen[kind+"/"+name] {
+		if name == "" || bareID(name) || seen[kind+"/"+name] {
 			continue
 		}
 		seen[kind+"/"+name] = true
