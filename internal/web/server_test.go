@@ -71,6 +71,15 @@ func (fakeAtlas) At(_ context.Context, place string, query locate.AtQuery) (*loc
 // newSite returns a test site backed by a fake TMDB and a fixed location finder.
 func newSite(t *testing.T) *httptest.Server {
 	t.Helper()
+	site := httptest.NewServer(newTestServer(t).Routes())
+	t.Cleanup(site.Close)
+	return site
+}
+
+// newTestServer returns a server backed by a fake TMDB and a fixed location
+// finder.
+func newTestServer(t *testing.T) *Server {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/search/movie", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("query") == "zzz" {
@@ -170,9 +179,7 @@ func newSite(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatalf("web.New: %v", err)
 	}
-	site := httptest.NewServer(server.Routes())
-	t.Cleanup(site.Close)
-	return site
+	return server
 }
 
 // fetch returns the status and body for a site path.

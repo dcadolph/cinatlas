@@ -1,0 +1,92 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"time"
+)
+
+// warmPause spaces warm pages apart so a warm pass never bursts the sources
+// it reads, which turn a burst away. Nobody waits on it, so slow is fine.
+const warmPause = 2 * time.Second
+
+// warmPages lists the pages a first-time visitor reaches in one click: the
+// home page, its example links, and the body doubles examples. None of them
+// asks the content warning service, whose monthly quota is small.
+func warmPages() []string {
+	return []string{
+		"/",
+		"/movie?q=Fargo",
+		"/movie?q=Heat",
+		"/person?q=Denis+Villeneuve",
+		"/place?q=Wadi+Rum",
+		"/doubles?q=Vancouver",
+		"/doubles?q=Prague",
+		"/doubles?q=Toronto",
+	}
+}
+
+// warmPeople lists the names the search boxes suggest, matching hints.js, so
+// their person pages and filming globes are ready before anyone asks.
+func warmPeople() []string {
+	return []string{
+		"Steve Carell", "Bryan Cranston", "Leonardo DiCaprio", "Christian Bale",
+		"Natalie Portman", "Margot Robbie", "Cillian Murphy", "Emma Stone",
+	}
+}
+
+// Warm builds the warm pages and the suggested people's pages and globes once
+// now and again every interval until ctx ends, so the response cache already
+// holds what a first visit needs after a deploy empties it. Pages are built one
+// at a time through the site's own routes, never over the network.
+func (s *Server) Warm(ctx context.Context, interval time.Duration) {
+	routes := s.Routes()
+	for {
+		start := time.Now()
+		built := s.warmOnce(ctx, routes, warmPause)
+		s.log.Info("cache warmed", "pages", built, "took", time.Since(start).Round(time.Second))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
+}
+
+// warmOnce builds every warm page once, waiting pause between pages, and
+// returns how many answered OK.
+func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.Duration) int {
+	paths := warmPages()
+	for _, name := range warmPeople() {
+		people, err := s.tmdb.SearchPerson(ctx, name)
+		if err != nil || len(people) == 0 {
+			s.log.Warn("warm person search failed", "name", name, "err", err)
+			continue
+		}
+		id := strconv.Itoa(people[0].TMDBID)
+		paths = append(paths, "/person?id="+id, "/globe/pins?person="+id)
+	}
+	built := 0
+	for i, path := range paths {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+			}
+		}
+		if ctx.Err() != nil {
+			return built
+		}
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			s.log.Warn("warm page failed", "path", path, "status", rec.Code)
+			continue
+		}
+		built++
+	}
+	return built
+}
