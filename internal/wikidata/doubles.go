@@ -54,7 +54,8 @@ type Stand struct {
 //
 // Both directions read the same two Wikidata properties, filming location and
 // narrative location, and report only the disagreements. A film shot where it
-// is set contributes nothing.
+// is set contributes nothing, and neither does a pair where one place holds the
+// other: Toronto does not play Canada, and Brooklyn does not play New York.
 func (c *HTTPClient) Doubles(ctx context.Context, place string, reverse bool) ([]Stand, error) {
 	place = strings.TrimSpace(place)
 	if place == "" {
@@ -67,11 +68,118 @@ func (c *HTTPClient) Doubles(ctx context.Context, place string, reverse bool) ([
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	type ancestry struct {
+		// ids are the places that hold a candidate.
+		ids map[string]bool
+		// err is the lookup error, nil on success.
+		err error
+	}
+	ancCh := make(chan ancestry, 1)
+	go func() {
+		held, err := c.holders(ctx, ids)
+		ancCh <- ancestry{ids: held, err: err}
+	}()
 	rows, err := c.query(ctx, doublesQuery(ids, reverse))
+	anc := <-ancCh
 	if err != nil {
 		return nil, err
 	}
-	return rows.stands(place, reverse), nil
+	if anc.err != nil {
+		return nil, anc.err
+	}
+	drop, err := c.nested(ctx, rows.farIDs(reverse), ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		drop[id] = true
+	}
+	for id := range anc.ids {
+		drop[id] = true
+	}
+	return rows.stands(place, reverse, drop), nil
+}
+
+// holders returns the ids of every place that administratively holds any of
+// the given places, such as the state and country around a city.
+func (c *HTTPClient) holders(ctx context.Context, ids []string) (map[string]bool, error) {
+	rows, err := c.query(ctx, `SELECT DISTINCT ?anc WHERE {
+  VALUES ?t { `+entityValues(ids)+` }
+  ?t (wdt:P131|wdt:P17)+ ?anc .
+}`)
+	if err != nil {
+		return nil, fmt.Errorf("holder lookup failed: %w", err)
+	}
+	held := make(map[string]bool, len(rows.Results.Bindings))
+	for _, row := range rows.Results.Bindings {
+		if id := entityID(row["anc"].Value); id != "" {
+			held[id] = true
+		}
+	}
+	return held, nil
+}
+
+// nested returns the ids among places that sit inside any target place, such
+// as a borough inside its city. Asking for each place's whole parent chain and
+// matching here is far faster than letting the query service test containment.
+func (c *HTTPClient) nested(ctx context.Context, places, targets []string) (map[string]bool, error) {
+	inside := make(map[string]bool)
+	if len(places) == 0 {
+		return inside, nil
+	}
+	rows, err := c.query(ctx, `SELECT ?x ?anc WHERE {
+  VALUES ?x { `+entityValues(places)+` }
+  ?x wdt:P131+ ?anc .
+}`)
+	if err != nil {
+		return nil, fmt.Errorf("containment lookup failed: %w", err)
+	}
+	target := make(map[string]bool, len(targets))
+	for _, id := range targets {
+		target[id] = true
+	}
+	for _, row := range rows.Results.Bindings {
+		if target[entityID(row["anc"].Value)] {
+			inside[entityID(row["x"].Value)] = true
+		}
+	}
+	return inside, nil
+}
+
+// entityValues renders item ids as a SPARQL VALUES body, such as "wd:Q1 wd:Q2".
+func entityValues(ids []string) string {
+	values := make([]string, 0, len(ids))
+	for _, id := range ids {
+		values = append(values, "wd:"+id)
+	}
+	return strings.Join(values, " ")
+}
+
+// entityID returns the item id at the end of a Wikidata entity URI, such as
+// Q172 from http://www.wikidata.org/entity/Q172.
+func entityID(uri string) string {
+	return uri[strings.LastIndex(uri, "/")+1:]
+}
+
+// farIDs returns the distinct item ids on the far side of the rows: the
+// setting by default, or the filming place when reverse is set.
+func (r sparqlResponse) farIDs(reverse bool) []string {
+	key := "set"
+	if reverse {
+		key = "shot"
+	}
+	seen := make(map[string]bool)
+	ids := make([]string, 0)
+	for _, row := range r.Results.Bindings {
+		id := entityID(row[key].Value)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // query runs one SPARQL request and returns the decoded result set.
@@ -111,16 +219,12 @@ func (c *HTTPClient) query(ctx context.Context, sparql string) (sparqlResponse, 
 // and test each one, which times out on a place as busy as New York. Starting
 // from the handful of matching places instead answers in a few seconds.
 func doublesQuery(ids []string, reverse bool) string {
-	values := make([]string, 0, len(ids))
-	for _, id := range ids {
-		values = append(values, "wd:"+id)
-	}
 	bind := `?shot wdt:P131* ?target .`
 	if reverse {
 		bind = `?set wdt:P131* ?target .`
 	}
-	return `SELECT ?filmLabel ?imdb ?date ?links ?shotLabel ?setLabel ?shotCoord ?setCoord WHERE {
-  VALUES ?target { ` + strings.Join(values, " ") + ` }
+	return `SELECT ?shot ?set ?filmLabel ?imdb ?date ?links ?shotLabel ?setLabel ?shotCoord ?setCoord WHERE {
+  VALUES ?target { ` + entityValues(ids) + ` }
   ` + bind + `
   ?film wdt:P915 ?shot ; wdt:P840 ?set ; wdt:P345 ?imdb ; wikibase:sitelinks ?links .
   FILTER(?shot != ?set)
@@ -147,7 +251,10 @@ LIMIT ` + strconv.Itoa(maxDoublesRows)
 // Library, Wenceslas Square, and the rest. Keying on both sides would file each
 // venue as its own pairing and report one film seven times. The venue labels are
 // kept as Spots, since they are the interesting part once the count is right.
-func (r sparqlResponse) stands(anchor string, reverse bool) []Stand {
+//
+// Rows whose far-side item id is in drop are skipped: the searched place
+// itself, the places that hold it, and the places inside it.
+func (r sparqlResponse) stands(anchor string, reverse bool, drop map[string]bool) []Stand {
 	group := map[string]*Stand{}
 	seen := map[string]bool{}
 	spots := map[string]map[string]bool{}
@@ -158,9 +265,12 @@ func (r sparqlResponse) stands(anchor string, reverse bool) []Stand {
 			bareID(shot) || bareID(played) || bareID(title) {
 			continue
 		}
-		far, near := played, shot
+		far, near, farKey := played, shot, "set"
 		if reverse {
-			far, near = shot, played
+			far, near, farKey = shot, played, "shot"
+		}
+		if drop[entityID(row[farKey].Value)] {
+			continue
 		}
 		if spots[far] == nil {
 			spots[far] = map[string]bool{}

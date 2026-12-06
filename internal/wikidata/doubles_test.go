@@ -1,8 +1,11 @@
 package wikidata
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -26,7 +29,7 @@ func TestStandsGroups(t *testing.T) {
 		row("Titanic", "tt0120338", "1997-12-19", "180", "Vancouver", "New York City", "", ""),
 		row("Fifty Shades of Grey", "tt2322441", "2015-02-11", "70", "Vancouver", "Seattle", "", ""),
 	}
-	got := r.stands("Vancouver", false)
+	got := r.stands("Vancouver", false, nil)
 	if len(got) != 2 {
 		t.Fatalf("stands() returned %d pairs, want 2: %+v", len(got), got)
 	}
@@ -51,7 +54,7 @@ func TestStandsCollapsesVenues(t *testing.T) {
 		r.Results.Bindings = append(r.Results.Bindings,
 			row("Casino Royale", "tt0381061", "2006-11-14", "120", spot, "Italy", "", ""))
 	}
-	got := r.stands("Prague", false)
+	got := r.stands("Prague", false, nil)
 	if len(got) != 1 {
 		t.Fatalf("stands() returned %d pairings, want 1: %+v", len(got), got)
 	}
@@ -77,7 +80,7 @@ func TestStandsCountsEachFilmOnce(t *testing.T) {
 		r.Results.Bindings = append(r.Results.Bindings,
 			row("The Piano", "tt0107822", "1993-05-19", "60", "New Zealand", "Scotland", "", ""))
 	}
-	got := r.stands("Vancouver", false)
+	got := r.stands("Vancouver", false, nil)
 	if len(got) != 1 {
 		t.Fatalf("stands() returned %d pairs, want 1", len(got))
 	}
@@ -113,7 +116,7 @@ func TestStandsSkipsIncomplete(t *testing.T) {
 			t.Parallel()
 			var r sparqlResponse
 			r.Results.Bindings = []map[string]sparqlValue{test.Row}
-			if got := r.stands("Vancouver", false); len(got) != 0 {
+			if got := r.stands("Vancouver", false, nil); len(got) != 0 {
 				t.Errorf("stands() kept %+v, want it dropped", got)
 			}
 		})
@@ -130,7 +133,7 @@ func TestStandsDistance(t *testing.T) {
 			"Point(-123.1207 49.2827)", "Point(-74.0060 40.7128)"),
 		row("Heat", "tt0113277", "", "10", "Vancouver", "Seattle", "Point(-123.1207 49.2827)", ""),
 	}
-	got := r.stands("Vancouver", false)
+	got := r.stands("Vancouver", false, nil)
 	var withCoords, without float64
 	for _, s := range got {
 		if s.Played == "New York City" {
@@ -212,5 +215,90 @@ func TestHaversine(t *testing.T) {
 				t.Errorf("haversine = %.1f, want %.1f within %.3f", got, test.WantKM, test.Tol)
 			}
 		})
+	}
+}
+
+// containmentServers starts fake entity and query services for Toronto. The
+// query service answers the holder, nesting, and stand-in queries by shape,
+// and fails the holder query when failHolders is set.
+func containmentServers(t *testing.T, failHolders bool) *HTTPClient {
+	t.Helper()
+	entity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"search":[{"id":"Q172"}]}`))
+	}))
+	t.Cleanup(entity.Close)
+	const wd = "http://www.wikidata.org/entity/"
+	stand := func(film, imdb, shot, shotLabel, set, setLabel string) string {
+		return `{"filmLabel":{"value":"` + film + `"},"imdb":{"value":"` + imdb + `"},` +
+			`"links":{"value":"10"},"shot":{"value":"` + wd + shot + `"},` +
+			`"shotLabel":{"value":"` + shotLabel + `"},"set":{"value":"` + wd + set + `"},` +
+			`"setLabel":{"value":"` + setLabel + `"}}`
+	}
+	sparql := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		switch {
+		case strings.Contains(q, "(wdt:P131|wdt:P17)+"):
+			if failHolders {
+				http.Error(w, "down", http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(`{"results":{"bindings":[` +
+				`{"anc":{"value":"` + wd + `Q1904"}},{"anc":{"value":"` + wd + `Q16"}}]}}`))
+		case strings.Contains(q, "?x wdt:P131+"):
+			_, _ = w.Write([]byte(`{"results":{"bindings":[` +
+				`{"x":{"value":"` + wd + `Q1"},"anc":{"value":"` + wd + `Q172"}},` +
+				`{"x":{"value":"` + wd + `Q60"},"anc":{"value":"` + wd + `Q1384"}}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"results":{"bindings":[` +
+				stand("Kick-Ass", "tt1250777", "Q172", "Toronto", "Q60", "New York City") + `,` +
+				stand("X-Men", "tt0120903", "Q172", "Toronto", "Q16", "Canada") + `,` +
+				stand("Cocktail", "tt0094889", "Q172", "Toronto", "Q1", "Casa Loma") + `,` +
+				stand("Chicago", "tt0299658", "Q2", "Elgin Theatre", "Q172", "Toronto") + `]}}`))
+		}
+	}))
+	t.Cleanup(sparql.Close)
+	return New(WithEndpoint(sparql.URL), WithEntityEndpoint(entity.URL), WithHTTPClient(sparql.Client()))
+}
+
+// TestDoublesDropsNested checks that a pair is dropped when its far side holds
+// the searched place, sits inside it, or is the place itself.
+func TestDoublesDropsNested(t *testing.T) {
+	t.Parallel()
+	got, err := containmentServers(t, false).Doubles(context.Background(), "Toronto", false)
+	if err != nil {
+		t.Fatalf("Doubles: %v", err)
+	}
+	if len(got) != 1 || got[0].Played != "New York City" || len(got[0].Films) != 1 ||
+		got[0].Films[0].Title != "Kick-Ass" {
+		t.Errorf("Doubles() = %+v, want only Toronto playing New York City in Kick-Ass", got)
+	}
+}
+
+// TestDoublesHolderError checks that a failed holder lookup fails the call
+// rather than reporting pairs it could not check.
+func TestDoublesHolderError(t *testing.T) {
+	t.Parallel()
+	if _, err := containmentServers(t, true).Doubles(context.Background(), "Toronto", false); err == nil {
+		t.Error("Doubles() error = nil, want the holder lookup failure")
+	}
+}
+
+// TestStandsDrop checks that rows whose far side is listed in drop are skipped,
+// reading the setting by default and the filming place in reverse.
+func TestStandsDrop(t *testing.T) {
+	t.Parallel()
+	const wd = "http://www.wikidata.org/entity/"
+	keep := row("Heat", "tt0113277", "", "10", "Vancouver", "Seattle", "", "")
+	keep["shot"], keep["set"] = sparqlValue{Value: wd + "Q24639"}, sparqlValue{Value: wd + "Q5083"}
+	gone := row("Deadpool", "tt1431045", "", "10", "Vancouver", "Canada", "", "")
+	gone["shot"], gone["set"] = sparqlValue{Value: wd + "Q24639"}, sparqlValue{Value: wd + "Q16"}
+	var r sparqlResponse
+	r.Results.Bindings = []map[string]sparqlValue{keep, gone}
+	got := r.stands("Vancouver", false, map[string]bool{"Q16": true})
+	if len(got) != 1 || got[0].Played != "Seattle" {
+		t.Errorf("stands() = %+v, want only Seattle", got)
+	}
+	if rev := r.stands("Vancouver", true, map[string]bool{"Q24639": true}); len(rev) != 0 {
+		t.Errorf("reverse stands() = %+v, want none once the filming side is dropped", rev)
 	}
 }
