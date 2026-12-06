@@ -193,6 +193,21 @@ type Credit struct {
 	PosterURL string `json:"posterUrl,omitempty"`
 }
 
+// RoleFor returns the role to show under a credit for a person known for the
+// given department. An actor's character leads, so Bryan Cranston reads as
+// Walter White on Breaking Bad rather than as one of its directors. Anyone
+// else leads with the crew job, so a director's cameo does not hide the film
+// they directed. Either falls back to the other when it is empty.
+func (c Credit) RoleFor(knownFor string) string {
+	if knownFor == "Acting" && c.Character != "" {
+		return c.Character
+	}
+	if c.Job != "" {
+		return c.Job
+	}
+	return c.Character
+}
+
 // Path returns the site path of the credited title's page, or "" when the
 // credit has no TMDB id or an unknown medium.
 func (c Credit) Path() string {

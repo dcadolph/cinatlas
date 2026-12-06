@@ -439,7 +439,7 @@
             {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
           </div>
           <span class="shelf-title">{{.Title}}</span>
-          {{if .Job}}<span class="shelf-sub">{{.Job}}</span>{{else if .Character}}<span class="shelf-sub">{{.Character}}</span>{{end}}
+          {{with .RoleFor $.Person.KnownFor}}<span class="shelf-sub">{{.}}</span>{{end}}
         {{if .Path}}</a>{{else}}</div>{{end}}
         {{end}}
       </div>

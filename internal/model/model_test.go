@@ -258,3 +258,35 @@ func TestKindLabel(t *testing.T) {
 		})
 	}
 }
+
+// TestCreditRoleFor checks which role leads under a credit for each kind of
+// person.
+func TestCreditRoleFor(t *testing.T) {
+	t.Parallel()
+	both := Credit{Character: "Walter White", Job: "Director, Producer"}
+	tests := []struct {
+		WantResult string
+		KnownFor   string
+		In         Credit
+	}{{ // Test 0: An actor's character leads.
+		In: both, KnownFor: "Acting", WantResult: "Walter White",
+	}, { // Test 1: A director's job leads.
+		In: both, KnownFor: "Directing", WantResult: "Director, Producer",
+	}, { // Test 2: An unknown department leads with the job.
+		In: both, KnownFor: "", WantResult: "Director, Producer",
+	}, { // Test 3: An actor with only a crew job shows the job.
+		In: Credit{Job: "Producer"}, KnownFor: "Acting", WantResult: "Producer",
+	}, { // Test 4: A director with only a character shows the character.
+		In: Credit{Character: "Himself"}, KnownFor: "Directing", WantResult: "Himself",
+	}, { // Test 5: No role yields an empty string.
+		In: Credit{}, KnownFor: "Acting", WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := test.In.RoleFor(test.KnownFor); got != test.WantResult {
+				t.Errorf("RoleFor(%q) = %q, want %q", test.KnownFor, got, test.WantResult)
+			}
+		})
+	}
+}
