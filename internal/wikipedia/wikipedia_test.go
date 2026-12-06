@@ -2,10 +2,15 @@ package wikipedia
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dcadolph/cinatlas/internal/model"
 )
@@ -84,5 +89,112 @@ func TestEmptyTitle(t *testing.T) {
 	got, err := c.FilmingLocations(context.Background(), " ")
 	if err != nil || got != nil {
 		t.Errorf("FilmingLocations(blank) = %v, %v, want nil, nil", got, err)
+	}
+}
+
+// TestGetRetries checks that a request Wikipedia turns away is retried after
+// the wait it names, and that a run of refusals ends in an error.
+func TestGetRetries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Want      error
+		Refusals  int32
+		Status    int
+		WantCalls int32
+	}{{ // Test 0: One refusal, then success.
+		Refusals: 1, Status: http.StatusTooManyRequests, WantCalls: 2, Want: nil,
+	}, { // Test 1: Unavailable is retried the same way.
+		Refusals: 2, Status: http.StatusServiceUnavailable, WantCalls: 3, Want: nil,
+	}, { // Test 2: Refusals past the retry budget fail.
+		Refusals: 10, Status: http.StatusTooManyRequests, WantCalls: maxRetries + 1, Want: ErrRequest,
+	}, { // Test 3: Other failures are not retried.
+		Refusals: 10, Status: http.StatusBadRequest, WantCalls: 1, Want: ErrRequest,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) <= test.Refusals {
+					w.Header().Set("Retry-After", "0")
+					w.WriteHeader(test.Status)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			t.Cleanup(srv.Close)
+			c := New(WithEndpoint(srv.URL), WithHTTPClient(srv.Client()))
+			var out struct{}
+			err := c.get(context.Background(), nil, &out)
+			if !errors.Is(err, test.Want) {
+				t.Errorf("get() error = %v, want %v", err, test.Want)
+			}
+			if got := calls.Load(); got != test.WantCalls {
+				t.Errorf("get() made %d calls, want %d", got, test.WantCalls)
+			}
+		})
+	}
+}
+
+// TestGetCapsInFlight checks that no more than maxInFlight requests reach
+// Wikipedia at once, however many callers there are.
+func TestGetCapsInFlight(t *testing.T) {
+	t.Parallel()
+	var now, peak atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := now.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		now.Add(-1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := New(WithEndpoint(srv.URL), WithHTTPClient(srv.Client()))
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var out struct{}
+			if err := c.get(context.Background(), nil, &out); err != nil {
+				t.Errorf("get(): %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := peak.Load(); got > maxInFlight {
+		t.Errorf("peak in flight = %d, want at most %d", got, maxInFlight)
+	}
+}
+
+// TestRetryWait checks Retry-After parsing, its cap, and the fallback.
+func TestRetryWait(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult time.Duration
+	}{{ // Test 0: Seconds are honored.
+		In: "2", WantResult: 2 * time.Second,
+	}, { // Test 1: A long wait is capped.
+		In: "120", WantResult: maxRetryWait,
+	}, { // Test 2: A missing header falls back.
+		In: "", WantResult: defaultRetryWait,
+	}, { // Test 3: A date form falls back.
+		In: "Wed, 21 Oct 2026 07:28:00 GMT", WantResult: defaultRetryWait,
+	}, { // Test 4: A negative number falls back.
+		In: "-3", WantResult: defaultRetryWait,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := retryWait(test.In); got != test.WantResult {
+				t.Errorf("retryWait(%q) = %v, want %v", test.In, got, test.WantResult)
+			}
+		})
 	}
 }
