@@ -419,7 +419,7 @@ func (s *Server) fuzzyPeople(ctx context.Context, query string) []model.Person {
 // handlePlace renders one page of the films shot at a searched place. Every
 // match stays reachable through pagination; nothing is hidden.
 func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	query := placeName(r.URL.Query().Get("q"))
 	data := pageData{Query: query}
 	if query == "" {
 		data.Error = "Type a place to find what filmed there."

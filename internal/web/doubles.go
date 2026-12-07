@@ -21,7 +21,7 @@ const maxStandFilms = 6
 // handleDoubles answers the body doubles page: the places a named place has
 // stood in for, or with reverse set, the places that have stood in for it.
 func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	query := placeName(r.URL.Query().Get("q"))
 	reverse := r.URL.Query().Get("reverse") != ""
 	data := pageData{Query: query, Reverse: reverse}
 	if query == "" {

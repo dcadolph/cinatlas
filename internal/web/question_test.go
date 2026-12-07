@@ -86,7 +86,7 @@ func TestSearchAnswersQuestions(t *testing.T) {
 		In           string
 		WantLocation string
 	}{{ // Test 0: Stand-ins go to the flipped doubles page.
-		In: "Which cities have played New York?", WantLocation: "/doubles?q=New+York&reverse=1",
+		In: "Which cities have played New York?", WantLocation: "/doubles?q=New+York+City&reverse=1",
 	}, { // Test 1: A place question goes to the place page.
 		In: "what was filmed in Los Angeles", WantLocation: "/place?q=Los+Angeles",
 	}, { // Test 2: A career question goes to the person's globe.
@@ -105,6 +105,34 @@ func TestSearchAnswersQuestions(t *testing.T) {
 			}
 			if got := rec.Header().Get("Location"); got != test.WantLocation {
 				t.Errorf("redirect = %q, want %q", got, test.WantLocation)
+			}
+		})
+	}
+}
+
+// TestPlaceName checks that short names expand to their city and every other
+// name passes through as typed.
+func TestPlaceName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult string
+	}{{ // Test 0: New York alone means the city, not the state.
+		In: "New York", WantResult: "New York City",
+	}, { // Test 1: An abbreviation in any case expands.
+		In: " nyc ", WantResult: "New York City",
+	}, { // Test 2: LA expands.
+		In: "LA", WantResult: "Los Angeles",
+	}, { // Test 3: Any other name is kept, trimmed.
+		In: " Wadi Rum ", WantResult: "Wadi Rum",
+	}, { // Test 4: The full city name is kept.
+		In: "New York City", WantResult: "New York City",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := placeName(test.In); got != test.WantResult {
+				t.Errorf("placeName(%q) = %q, want %q", test.In, got, test.WantResult)
 			}
 		})
 	}

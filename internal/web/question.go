@@ -136,6 +136,9 @@ func originalCase(raw, lower string) string {
 // to the search page when nothing matches.
 func (s *Server) questionPath(ctx context.Context, q question) string {
 	v := url.QueryEscape(q.Subject)
+	if q.Kind != askTitle && q.Kind != askCareer {
+		v = url.QueryEscape(placeName(q.Subject))
+	}
 	switch q.Kind {
 	case askPlace:
 		return "/place?q=" + v
@@ -172,4 +175,29 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request, raw stri
 	}
 	http.Redirect(w, r, s.questionPath(r.Context(), q), http.StatusFound)
 	return true
+}
+
+// placeAliases maps short names people type to the city they mean. "New York"
+// alone also names the state, whose place tree is too large for one query.
+var placeAliases = map[string]string{
+	"new york":      "New York City",
+	"new york, ny":  "New York City",
+	"nyc":           "New York City",
+	"ny":            "New York City",
+	"la":            "Los Angeles",
+	"l.a.":          "Los Angeles",
+	"sf":            "San Francisco",
+	"dc":            "Washington, D.C.",
+	"d.c.":          "Washington, D.C.",
+	"washington dc": "Washington, D.C.",
+}
+
+// placeName returns the place a typed name means, expanding a short name such
+// as NYC to its city and leaving every other name as typed.
+func placeName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if full, ok := placeAliases[strings.ToLower(name)]; ok {
+		return full
+	}
+	return name
 }
