@@ -305,6 +305,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
 	}
+	if s.answerQuestion(w, r, query) {
+		return
+	}
 
 	var wg sync.WaitGroup
 	var first string
