@@ -26,6 +26,8 @@
   // Camera timings for the opening move, in milliseconds.
   var turnMs = 1600;
   var diveMs = 2600;
+  // Milliseconds a pin's card stays open after the pointer leaves the pin.
+  var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
   var labelZoom = 3.5;
 
@@ -353,7 +355,9 @@
     var bounds = new maplibregl.LngLatBounds();
     var west = westEdge(pins);
     pins.forEach(function (pin) {
-      var popup = new maplibregl.Popup({ offset: 16, closeButton: false }).setDOMContent(buildPopup(pin));
+      var popup = new maplibregl.Popup({ offset: 16, closeButton: false })
+        .setLngLat([pin.lon, pin.lat])
+        .setDOMContent(buildPopup(pin));
       var el = document.createElement("div");
       el.className = "gpin" + (pin.source === "country" ? " gpin-coarse" : "");
       var dot = document.createElement("div");
@@ -363,8 +367,7 @@
         .setLngLat([pin.lon, pin.lat])
         .setPopup(popup)
         .addTo(map);
-      el.addEventListener("mouseenter", function () { el.classList.add("hot"); popup.addTo(map); });
-      el.addEventListener("mouseleave", function () { el.classList.remove("hot"); popup.remove(); });
+      hoverCard(el, popup);
       if (clickable && pin.movieUrl) {
         el.addEventListener("click", function () { window.location = pin.movieUrl; });
       }
@@ -374,6 +377,34 @@
     });
     frame(pins, bounds);
     return entries;
+  }
+
+  // hoverCard opens a pin's card while the pointer is on the pin, and keeps it
+  // open while the pointer crosses onto the card, so its links can be clicked.
+  function hoverCard(el, popup) {
+    var timer = 0;
+    var keep = function () {
+      clearTimeout(timer);
+    };
+    var close = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        el.classList.remove("hot");
+        popup.remove();
+      }, cardGraceMs);
+    };
+    el.addEventListener("mouseenter", function () {
+      keep();
+      el.classList.add("hot");
+      popup.addTo(map);
+      var card = popup.getElement();
+      if (card && !card.hasAttribute("data-hover")) {
+        card.setAttribute("data-hover", "");
+        card.addEventListener("mouseenter", keep);
+        card.addEventListener("mouseleave", close);
+      }
+    });
+    el.addEventListener("mouseleave", close);
   }
 
   // westEdge returns the western edge of the narrowest band of longitude that
