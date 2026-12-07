@@ -25,11 +25,12 @@
     <h1 class="find-head">Body doubles</h1>
     <p class="find-sub">
       Films record where they shot and where they claim to be. When those disagree, a
-      place is wearing a disguise. Name one and see the disguises.
+      place is wearing a disguise. A film counts only when its story stays in one region,
+      so the disguise is certain. Name a place and see its disguises.
     </p>
     <form class="find-form" action="/doubles" method="get">
       <input class="find-input" name="q" value="{{.Query}}" autofocus
-        placeholder="Vancouver, Prague, Toronto, Pinewood Studios">
+        placeholder="Vancouver, Malta, Toronto, Almería">
       <label class="doubles-flip">
         <input type="checkbox" name="reverse" value="1" {{if .Reverse}}checked{{end}}>
         Flip it: who has stood in for this place
@@ -40,7 +41,7 @@
     <p class="find-sub doubles-seed">
       Try
       <a href="/doubles?q=Vancouver">Vancouver</a>,
-      <a href="/doubles?q=Prague">Prague</a>,
+      <a href="/doubles?q=Malta">Malta</a>,
       <a href="/doubles?q=Toronto">Toronto</a>, or
       <a href="/doubles?q=New+York+City&amp;reverse=1">who plays New York</a>.
     </p>

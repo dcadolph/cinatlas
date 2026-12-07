@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,12 @@ import (
 // locations and several settings, and the query pairs every one against every
 // other, so the row count runs well ahead of the film count.
 const maxDoublesRows = 800
+
+// maxReverseRows caps a reverse stand-in query. A place as busy as New York is
+// the setting of thousands of big films with many settings each, which the
+// evidence check then sets aside, so the films that remain sit far down the
+// list. A higher cap reaches them for a few more seconds of query time.
+const maxReverseRows = 3000
 
 // DoublesFinder reports the places a named place has stood in for on screen,
 // or with reverse set, the places that have stood in for it.
@@ -56,6 +63,12 @@ type Stand struct {
 // narrative location, and report only the disagreements. A film shot where it
 // is set contributes nothing, and neither does a pair where one place holds the
 // other: Toronto does not play Canada, and Brooklyn does not play New York.
+//
+// Wikidata never says which setting a shoot stood in for, so a film set in New
+// York and Sicily and shot in Sicily would otherwise claim Sicily played New
+// York. Each pairing must also pass the film's own evidence: the shooting place
+// must not be playing one of the film's settings itself, and the film's
+// settings must all lie in one region, so the shoot can only have played that.
 func (c *HTTPClient) Doubles(ctx context.Context, place string, reverse bool) ([]Stand, error) {
 	place = strings.TrimSpace(place)
 	if place == "" {
@@ -87,17 +100,18 @@ func (c *HTTPClient) Doubles(ctx context.Context, place string, reverse bool) ([
 	if anc.err != nil {
 		return nil, anc.err
 	}
-	drop, err := c.nested(ctx, rows.farIDs(reverse), ids)
+	ev, err := c.evidence(ctx, rows)
 	if err != nil {
 		return nil, err
 	}
+	drop := ev.inside(rows.farIDs(reverse), ids)
 	for _, id := range ids {
 		drop[id] = true
 	}
 	for id := range anc.ids {
 		drop[id] = true
 	}
-	return rows.stands(place, reverse, drop), nil
+	return rows.genuine(ev).stands(place, reverse, drop), nil
 }
 
 // holders returns the ids of every place that administratively holds any of
@@ -119,31 +133,210 @@ func (c *HTTPClient) holders(ctx context.Context, ids []string) (map[string]bool
 	return held, nil
 }
 
-// nested returns the ids among places that sit inside any target place, such
-// as a borough inside its city. Asking for each place's whole parent chain and
-// matching here is far faster than letting the query service test containment.
-func (c *HTTPClient) nested(ctx context.Context, places, targets []string) (map[string]bool, error) {
-	inside := make(map[string]bool)
-	if len(places) == 0 {
-		return inside, nil
+// evidenceBatch caps the item ids in one evidence query, which keeps the GET
+// request well inside URL length limits.
+const evidenceBatch = 150
+
+// sameCityKM is how near a setting must be to the shooting place for the shoot
+// to count as that setting playing itself.
+const sameCityKM = 30
+
+// regionKM is how far apart a film's settings may lie and still count as one
+// region, such as New York City and the New Jersey shore.
+const regionKM = 200
+
+// setting is one narrative location a film records.
+type setting struct {
+	// id is the place's item id.
+	id string
+	// coord is the place's WKT point, empty when Wikidata has none.
+	coord string
+}
+
+// evidence holds what a pairing is checked against: every setting each film
+// records, and the parent places of every place involved.
+type evidence struct {
+	// settings maps a film's item id to all of its settings.
+	settings map[string][]setting
+	// admin maps a place's item id to the places that administratively hold it.
+	admin map[string]map[string]bool
+	// country maps a place's item id to its countries.
+	country map[string]map[string]bool
+}
+
+// evidence gathers the settings of every film in rows and the parents of every
+// place they name.
+func (c *HTTPClient) evidence(ctx context.Context, rows sparqlResponse) (evidence, error) {
+	ev := evidence{
+		settings: make(map[string][]setting),
+		admin:    make(map[string]map[string]bool),
+		country:  make(map[string]map[string]bool),
 	}
-	rows, err := c.query(ctx, `SELECT ?x ?anc WHERE {
-  VALUES ?x { `+entityValues(places)+` }
-  ?x wdt:P131+ ?anc .
+	films := rows.ids("film")
+	for start := 0; start < len(films); start += evidenceBatch {
+		batch := films[start:min(start+evidenceBatch, len(films))]
+		got, err := c.query(ctx, `SELECT ?film ?set ?coord WHERE {
+  VALUES ?film { `+entityValues(batch)+` }
+  ?film wdt:P840 ?set .
+  OPTIONAL { ?set wdt:P625 ?coord . }
 }`)
-	if err != nil {
-		return nil, fmt.Errorf("containment lookup failed: %w", err)
-	}
-	target := make(map[string]bool, len(targets))
-	for _, id := range targets {
-		target[id] = true
-	}
-	for _, row := range rows.Results.Bindings {
-		if target[entityID(row["anc"].Value)] {
-			inside[entityID(row["x"].Value)] = true
+		if err != nil {
+			return ev, fmt.Errorf("setting lookup failed: %w", err)
+		}
+		seen := make(map[string]bool)
+		for _, row := range got.Results.Bindings {
+			film, id := entityID(row["film"].Value), entityID(row["set"].Value)
+			if film == "" || id == "" || seen[film+"|"+id] {
+				continue
+			}
+			seen[film+"|"+id] = true
+			ev.settings[film] = append(ev.settings[film], setting{id: id, coord: row["coord"].Value})
 		}
 	}
-	return inside, nil
+	places := rows.ids("shot", "set")
+	for _, list := range ev.settings {
+		for _, st := range list {
+			places = append(places, st.id)
+		}
+	}
+	places = distinct(places)
+	for start := 0; start < len(places); start += evidenceBatch {
+		batch := places[start:min(start+evidenceBatch, len(places))]
+		got, err := c.query(ctx, `SELECT ?x ?anc ?kind WHERE {
+  VALUES ?x { `+entityValues(batch)+` }
+  { ?x wdt:P131+ ?anc . BIND("admin" AS ?kind) }
+  UNION
+  { ?x wdt:P17 ?anc . BIND("country" AS ?kind) }
+}`)
+		if err != nil {
+			return ev, fmt.Errorf("containment lookup failed: %w", err)
+		}
+		for _, row := range got.Results.Bindings {
+			x, anc := entityID(row["x"].Value), entityID(row["anc"].Value)
+			if x == "" || anc == "" || x == anc {
+				continue
+			}
+			into := ev.admin
+			if row["kind"].Value == "country" {
+				into = ev.country
+			}
+			if into[x] == nil {
+				into[x] = make(map[string]bool)
+			}
+			into[x][anc] = true
+		}
+	}
+	return ev, nil
+}
+
+// inside returns the ids among places that sit inside any target place, such
+// as a borough inside its city.
+func (e evidence) inside(places, targets []string) map[string]bool {
+	out := make(map[string]bool)
+	for _, id := range places {
+		for _, target := range targets {
+			if e.admin[id][target] {
+				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
+// holds reports whether place a holds place b, administratively or as its
+// country.
+func (e evidence) holds(a, b string) bool {
+	return e.admin[b][a] || e.country[b][a]
+}
+
+// playsItself reports whether one of the film's own settings explains a shoot
+// at shot: the shooting place is a setting, sits inside one, holds one, or lies
+// within sameCityKM of one.
+func (e evidence) playsItself(film, shot, shotCoord string) bool {
+	for _, st := range e.settings[film] {
+		if st.id == shot || e.admin[shot][st.id] || e.admin[st.id][shot] {
+			return true
+		}
+		if km := haversine(shotCoord, st.coord); km > 0 && km < sameCityKM {
+			return true
+		}
+	}
+	return false
+}
+
+// standsFor reports whether a film's shoot elsewhere can only have stood in
+// for set: every specific setting the film records lies within regionKM of set.
+// Broad settings, such as a country holding another of the film's settings,
+// are left out first. Wikidata never says which setting a shoot played, so a
+// film set in New York, Los Angeles, and Tokyo cannot say which one a shoot in
+// Toronto stood in for, and it is left out rather than guessed.
+func (e evidence) standsFor(film, set string) bool {
+	all := e.settings[film]
+	var claimed setting
+	specific := make([]setting, 0, len(all))
+	for _, st := range all {
+		if st.id == set {
+			claimed = st
+		}
+		broad := false
+		for _, other := range all {
+			if other.id != st.id && e.holds(st.id, other.id) {
+				broad = true
+				break
+			}
+		}
+		if !broad {
+			specific = append(specific, st)
+		}
+	}
+	if claimed.id == "" {
+		return false
+	}
+	for _, st := range specific {
+		if st.id == set {
+			continue
+		}
+		if km := haversine(claimed.coord, st.coord); km == 0 || km > regionKM {
+			return false
+		}
+	}
+	return true
+}
+
+// genuine keeps the rows that pass the film's own evidence: the shoot is not
+// one of the film's settings playing itself, and the setting is the only one
+// the shoot can have stood in for.
+func (r sparqlResponse) genuine(ev evidence) sparqlResponse {
+	var out sparqlResponse
+	for _, row := range r.Results.Bindings {
+		film := entityID(row["film"].Value)
+		shot, set := entityID(row["shot"].Value), entityID(row["set"].Value)
+		shotCoord := row["shotCoord"].Value
+		if ev.playsItself(film, shot, shotCoord) || !ev.standsFor(film, set) {
+			continue
+		}
+		out.Results.Bindings = append(out.Results.Bindings, row)
+	}
+	return out
+}
+
+// ids returns the distinct item ids found under any of the given keys.
+func (r sparqlResponse) ids(keys ...string) []string {
+	out := make([]string, 0)
+	for _, row := range r.Results.Bindings {
+		for _, key := range keys {
+			if id := entityID(row[key].Value); id != "" {
+				out = append(out, id)
+			}
+		}
+	}
+	return distinct(out)
+}
+
+// distinct returns the ids sorted with duplicates removed.
+func distinct(ids []string) []string {
+	sort.Strings(ids)
+	return slices.Compact(ids)
 }
 
 // entityValues renders item ids as a SPARQL VALUES body, such as "wd:Q1 wd:Q2".
@@ -164,22 +357,10 @@ func entityID(uri string) string {
 // farIDs returns the distinct item ids on the far side of the rows: the
 // setting by default, or the filming place when reverse is set.
 func (r sparqlResponse) farIDs(reverse bool) []string {
-	key := "set"
 	if reverse {
-		key = "shot"
+		return r.ids("shot")
 	}
-	seen := make(map[string]bool)
-	ids := make([]string, 0)
-	for _, row := range r.Results.Bindings {
-		id := entityID(row[key].Value)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
+	return r.ids("set")
 }
 
 // query runs one SPARQL request and returns the decoded result set.
@@ -219,11 +400,11 @@ func (c *HTTPClient) query(ctx context.Context, sparql string) (sparqlResponse, 
 // and test each one, which times out on a place as busy as New York. Starting
 // from the handful of matching places instead answers in a few seconds.
 func doublesQuery(ids []string, reverse bool) string {
-	bind := `?shot wdt:P131* ?target .`
+	bind, limit := `?shot wdt:P131* ?target .`, maxDoublesRows
 	if reverse {
-		bind = `?set wdt:P131* ?target .`
+		bind, limit = `?set wdt:P131* ?target .`, maxReverseRows
 	}
-	return `SELECT ?shot ?set ?filmLabel ?imdb ?date ?links ?shotLabel ?setLabel ?shotCoord ?setCoord WHERE {
+	return `SELECT ?film ?shot ?set ?filmLabel ?imdb ?date ?links ?shotLabel ?setLabel ?shotCoord ?setCoord WHERE {
   VALUES ?target { ` + entityValues(ids) + ` }
   ` + bind + `
   ?film wdt:P915 ?shot ; wdt:P840 ?set ; wdt:P345 ?imdb ; wikibase:sitelinks ?links .
@@ -239,7 +420,7 @@ func doublesQuery(ids []string, reverse bool) string {
   }
 }
 ORDER BY DESC(?links)
-LIMIT ` + strconv.Itoa(maxDoublesRows)
+LIMIT ` + strconv.Itoa(limit)
 }
 
 // stands folds stand-in rows into one entry per far-side place, ordered by how

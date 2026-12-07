@@ -156,13 +156,17 @@ func TestStandsDistance(t *testing.T) {
 func TestDoublesQueryDirection(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		Name    string
-		Reverse bool
-		WantAt  string
+		Name      string
+		Reverse   bool
+		WantAt    string
+		WantLimit string
 	}{{ // Test 0: Forward binds the place to where the camera was.
 		Name: "forward", Reverse: false, WantAt: "?shot wdt:P131* ?target .",
-	}, { // Test 1: Reverse binds the place to where the story is set.
+		WantLimit: fmt.Sprintf("LIMIT %d", maxDoublesRows),
+	}, { // Test 1: Reverse binds the place to where the story is set, and reads
+		// further down the list.
 		Name: "reverse", Reverse: true, WantAt: "?set wdt:P131* ?target .",
+		WantLimit: fmt.Sprintf("LIMIT %d", maxReverseRows),
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d %s", testNum, test.Name), func(t *testing.T) {
@@ -182,6 +186,9 @@ func TestDoublesQueryDirection(t *testing.T) {
 			}
 			if !strings.Contains(q, "wd:Q24639") {
 				t.Error("query does not carry the candidate place id")
+			}
+			if !strings.Contains(q, test.WantLimit) {
+				t.Errorf("query does not end with %q", test.WantLimit)
 			}
 		})
 	}
@@ -229,7 +236,8 @@ func containmentServers(t *testing.T, failHolders bool) *HTTPClient {
 	t.Cleanup(entity.Close)
 	const wd = "http://www.wikidata.org/entity/"
 	stand := func(film, imdb, shot, shotLabel, set, setLabel string) string {
-		return `{"filmLabel":{"value":"` + film + `"},"imdb":{"value":"` + imdb + `"},` +
+		return `{"film":{"value":"` + wd + imdb + `"},` +
+			`"filmLabel":{"value":"` + film + `"},"imdb":{"value":"` + imdb + `"},` +
 			`"links":{"value":"10"},"shot":{"value":"` + wd + shot + `"},` +
 			`"shotLabel":{"value":"` + shotLabel + `"},"set":{"value":"` + wd + set + `"},` +
 			`"setLabel":{"value":"` + setLabel + `"}}`
@@ -246,8 +254,15 @@ func containmentServers(t *testing.T, failHolders bool) *HTTPClient {
 				`{"anc":{"value":"` + wd + `Q1904"}},{"anc":{"value":"` + wd + `Q16"}}]}}`))
 		case strings.Contains(q, "?x wdt:P131+"):
 			_, _ = w.Write([]byte(`{"results":{"bindings":[` +
-				`{"x":{"value":"` + wd + `Q1"},"anc":{"value":"` + wd + `Q172"}},` +
-				`{"x":{"value":"` + wd + `Q60"},"anc":{"value":"` + wd + `Q1384"}}]}}`))
+				`{"x":{"value":"` + wd + `Q1"},"anc":{"value":"` + wd + `Q172"},"kind":{"value":"admin"}},` +
+				`{"x":{"value":"` + wd + `Q60"},"anc":{"value":"` + wd + `Q1384"},"kind":{"value":"admin"}}]}}`))
+		case strings.Contains(q, "VALUES ?film"):
+			setIn := func(imdb, set string) string {
+				return `{"film":{"value":"` + wd + imdb + `"},"set":{"value":"` + wd + set + `"}}`
+			}
+			_, _ = w.Write([]byte(`{"results":{"bindings":[` +
+				setIn("tt1250777", "Q60") + `,` + setIn("tt0120903", "Q16") + `,` +
+				setIn("tt0094889", "Q1") + `,` + setIn("tt0299658", "Q172") + `]}}`))
 		default:
 			_, _ = w.Write([]byte(`{"results":{"bindings":[` +
 				stand("Kick-Ass", "tt1250777", "Q172", "Toronto", "Q60", "New York City") + `,` +
@@ -300,5 +315,70 @@ func TestStandsDrop(t *testing.T) {
 	}
 	if rev := r.stands("Vancouver", true, map[string]bool{"Q24639": true}); len(rev) != 0 {
 		t.Errorf("reverse stands() = %+v, want none once the filming side is dropped", rev)
+	}
+}
+
+// TestGenuine checks the film's own evidence: a pairing stands only when the
+// shoot is not one of the film's settings playing itself and the film's
+// settings all lie in one region.
+func TestGenuine(t *testing.T) {
+	t.Parallel()
+	const (
+		wd       = "http://www.wikidata.org/entity/"
+		nyc      = "Point(-74.0060 40.7128)"
+		jersey   = "Point(-74.0776 40.7282)"
+		la       = "Point(-118.2437 34.0522)"
+		toronto  = "Point(-79.3832 43.6532)"
+		sicily   = "Point(14.0154 37.5999)"
+		brooklyn = "Point(-73.9442 40.6782)"
+	)
+	ev := evidence{
+		settings: map[string][]setting{
+			"F1": {{id: "Q60", coord: nyc}},
+			"F2": {{id: "Q60", coord: nyc}, {id: "Q65", coord: la}},
+			"F3": {{id: "Q60", coord: nyc}, {id: "Q172", coord: toronto}},
+			"F4": {{id: "Q60", coord: nyc}, {id: "Q1408", coord: jersey}},
+			"F5": {{id: "Q60", coord: nyc}, {id: "Q30"}},
+			"F6": {{id: "Q60", coord: nyc}, {id: "Q999"}},
+			"F7": {{id: "Q60", coord: nyc}},
+		},
+		admin:   map[string]map[string]bool{"Q18419": {"Q60": true}},
+		country: map[string]map[string]bool{"Q60": {"Q30": true}},
+	}
+	tests := []struct {
+		Name       string
+		Film       string
+		Shot       string
+		ShotCoord  string
+		WantResult bool
+	}{{ // Test 0: A film set only in New York and shot in Toronto is a stand-in.
+		Name: "single setting", Film: "F1", Shot: "Q172", ShotCoord: toronto, WantResult: true,
+	}, { // Test 1: Settings on two coasts cannot say which one Sicily played.
+		Name: "two regions", Film: "F2", Shot: "Q1460", ShotCoord: sicily, WantResult: false,
+	}, { // Test 2: A shoot at one of the film's own settings plays itself.
+		Name: "plays itself", Film: "F3", Shot: "Q172", ShotCoord: toronto, WantResult: false,
+	}, { // Test 3: New York and Jersey City are one region.
+		Name: "one region", Film: "F4", Shot: "Q172", ShotCoord: toronto, WantResult: true,
+	}, { // Test 4: A country holding the city setting is broad and set aside.
+		Name: "broad country", Film: "F5", Shot: "Q172", ShotCoord: toronto, WantResult: true,
+	}, { // Test 5: A second setting without coordinates leaves the shoot ambiguous.
+		Name: "unlocated second", Film: "F6", Shot: "Q172", ShotCoord: toronto, WantResult: false,
+	}, { // Test 6: A shoot inside the setting plays itself.
+		Name: "inside setting", Film: "F7", Shot: "Q18419", ShotCoord: brooklyn, WantResult: false,
+	}, { // Test 7: A film with no recorded settings cannot vouch for any pairing.
+		Name: "no settings", Film: "F0", Shot: "Q172", ShotCoord: toronto, WantResult: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d %s", testNum, test.Name), func(t *testing.T) {
+			t.Parallel()
+			var r sparqlResponse
+			r.Results.Bindings = []map[string]sparqlValue{{
+				"film": {Value: wd + test.Film}, "shot": {Value: wd + test.Shot},
+				"set": {Value: wd + "Q60"}, "shotCoord": {Value: test.ShotCoord},
+			}}
+			if got := len(r.genuine(ev).Results.Bindings) == 1; got != test.WantResult {
+				t.Errorf("genuine kept the pairing = %v, want %v", got, test.WantResult)
+			}
+		})
 	}
 }

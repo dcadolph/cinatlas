@@ -23,7 +23,7 @@ func TestDoublesPage(t *testing.T) {
 		WantNone   []string
 	}{{ // Test 0: The bare page offers the form and seeds some places to try.
 		Name: "empty form", Path: "/doubles", WantStatus: http.StatusOK,
-		Want: []string{"Body doubles", "Show the disguises", "/doubles?q=Prague"},
+		Want: []string{"Body doubles", "Show the disguises", "/doubles?q=Malta"},
 		// The results heading, not the prose, since the page description names
 		// Vancouver as an example whether or not anything was searched.
 		WantNone: []string{`class="doubles-head"`, "recorded pairing"},

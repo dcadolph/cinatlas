@@ -21,7 +21,7 @@ func warmPages() []string {
 		"/",
 		"/movie?q=Fargo",
 		"/doubles?q=Vancouver",
-		"/doubles?q=Prague",
+		"/doubles?q=Malta",
 		"/doubles?q=Toronto",
 		"/doubles?q=New+York+City&reverse=1",
 	}
