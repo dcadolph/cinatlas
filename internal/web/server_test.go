@@ -64,7 +64,7 @@ func (fakeAtlas) At(_ context.Context, place string, query locate.AtQuery) (*loc
 	result.Movies = []model.Movie{{
 		TMDBID: 1, Title: "Heat", Year: 1995,
 		PosterURL: "https://image.tmdb.org/t/p/w342/heat.jpg",
-	}}
+	}, {TMDBID: 77, Title: "Night Shift", Year: 2010, Media: model.MediaTV}}
 	return result, nil
 }
 
@@ -127,6 +127,17 @@ func newTestServer(t *testing.T) *Server {
 	})
 	mux.HandleFunc("/tv/77/recommendations", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"results":[{"id":78,"name":"Day Shift","first_air_date":"2016-01-01"}]}`))
+	})
+	mux.HandleFunc("/find/", func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/find/") {
+		case "tt0113277":
+			_, _ = w.Write([]byte(`{"movie_results":[{"id":1,"title":"Heat","release_date":"1995-12-15"}]}`))
+		case "tt7777777":
+			_, _ = w.Write([]byte(`{"movie_results":[],"tv_results":[{"id":77,"name":"Night Shift",` +
+				`"first_air_date":"2010-01-01"}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"movie_results":[],"tv_results":[]}`))
+		}
 	})
 	mux.HandleFunc("/search/tv", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"results":[{"id":77,"name":"Night Shift","first_air_date":"2010-01-01"},` +
@@ -263,7 +274,7 @@ func TestPages(t *testing.T) {
 		Path: "/place?q=los+angeles", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"Filmed here", "los angeles", "Heat", "/movie?id=1",
-			"30 films", "Page 1 of 2", "page=2", "Next",
+			"Night Shift", "/tv?id=77", "30 films", "Page 1 of 2", "page=2", "Next",
 			"Most famous", "Title A to Z", "1990s", "1960s",
 		},
 	}, { // Test 8b: Deep pages serve their own slice with a previous link.
@@ -399,6 +410,41 @@ func TestPersonURL(t *testing.T) {
 			t.Parallel()
 			if diff := cmp.Diff(test.WantResult, personURL(5, test.Params)); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestMovieByIMDB checks that an IMDB id opens its film, sends a series to the
+// series page rather than fetching it as a movie, and reports an unknown id.
+func TestMovieByIMDB(t *testing.T) {
+	t.Parallel()
+	routes := newTestServer(t).Routes()
+	tests := []struct {
+		IMDB         string
+		WantStatus   int
+		WantLocation string
+		WantContains string
+	}{{ // Test 0: A film id renders the film.
+		IMDB: "tt0113277", WantStatus: http.StatusOK, WantContains: "A heist crew and a detective collide.",
+	}, { // Test 1: A series id redirects to the series page.
+		IMDB: "tt7777777", WantStatus: http.StatusFound, WantLocation: "/tv?id=77",
+	}, { // Test 2: An unknown id says so.
+		IMDB: "tt0000001", WantStatus: http.StatusNotFound, WantContains: "not in the database under that id",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/movie?imdb="+test.IMDB, nil))
+			if rec.Code != test.WantStatus {
+				t.Fatalf("GET /movie?imdb=%s = %d, want %d", test.IMDB, rec.Code, test.WantStatus)
+			}
+			if got := rec.Header().Get("Location"); got != test.WantLocation {
+				t.Errorf("redirect = %q, want %q", got, test.WantLocation)
+			}
+			if !strings.Contains(rec.Body.String(), test.WantContains) {
+				t.Errorf("body lacks %q", test.WantContains)
 			}
 		})
 	}

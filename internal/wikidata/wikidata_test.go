@@ -190,3 +190,36 @@ func TestBareID(t *testing.T) {
 		})
 	}
 }
+
+// TestFilmsFoldsEpisodes checks that episodes collapse into one entry for their
+// series and that a re-released film keeps its first year.
+func TestFilmsFoldsEpisodes(t *testing.T) {
+	t.Parallel()
+	episode := func(title, imdb string) map[string]sparqlValue {
+		return map[string]sparqlValue{
+			"filmLabel": {Value: title}, "imdb": {Value: imdb}, "placeLabel": {Value: "Dubrovnik"},
+			"seriesLabel": {Value: "Game of Thrones"}, "seriesImdb": {Value: "tt0944947"},
+			"seriesStart": {Value: "2011-04-17T00:00:00Z"},
+		}
+	}
+	film := func(date string) map[string]sparqlValue {
+		return map[string]sparqlValue{
+			"filmLabel": {Value: "Interstellar"}, "imdb": {Value: "tt0816692"},
+			"date": {Value: date}, "placeLabel": {Value: "Iceland"},
+		}
+	}
+	var r sparqlResponse
+	r.Results.Bindings = []map[string]sparqlValue{
+		episode("The North Remembers", "tt1971833"),
+		film("2025-01-10T00:00:00Z"),
+		episode("Garden of Bones", "tt2069318"),
+		film("2014-11-07T00:00:00Z"),
+	}
+	want := []Film{
+		{Title: "Game of Thrones", Year: 2011, IMDBID: "tt0944947", Place: "Dubrovnik"},
+		{Title: "Interstellar", Year: 2014, IMDBID: "tt0816692", Place: "Iceland"},
+	}
+	if got := r.films(); !reflect.DeepEqual(got, want) {
+		t.Errorf("films()\n got %+v\nwant %+v", got, want)
+	}
+}

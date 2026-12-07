@@ -541,7 +541,25 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	if media == model.MediaTV {
 		fetch, similar, resolve = s.tmdb.Show, s.tmdb.ShowRecommendations, s.resolveShowID
 	}
-	id, ok := resolve(ctx, r, &data)
+	var id int
+	var ok bool
+	if imdbID := strings.TrimSpace(r.URL.Query().Get("imdb")); media == "" && imdbID != "" {
+		// An IMDB id is what Wikidata records, so links from the doubles page
+		// carry one. It can name a series as well as a film, and a series id
+		// fetched as a movie would load an unrelated film, so a series is sent
+		// to its own page. The redirect is temporary because TMDB can remap ids.
+		var found *model.Movie
+		found, ok = s.findIMDB(ctx, imdbID, &data)
+		if ok && found.IsTV() {
+			http.Redirect(w, r, found.Path(), http.StatusFound)
+			return
+		}
+		if ok {
+			id = found.TMDBID
+		}
+	} else {
+		id, ok = resolve(ctx, r, &data)
+	}
 	if !ok {
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
@@ -631,21 +649,21 @@ func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageD
 	return results[0].TMDBID, true
 }
 
+// findIMDB resolves an IMDB title id to the film or series TMDB files under
+// it, setting the page error when there is none.
+func (s *Server) findIMDB(ctx context.Context, imdbID string, data *pageData) (*model.Movie, bool) {
+	found, err := s.tmdb.FindByIMDB(ctx, imdbID)
+	if err != nil || found == nil {
+		s.log.Error("imdb lookup failed", "imdb", imdbID, "err", err)
+		data.Error = "That film is not in the database under that id."
+		return nil, false
+	}
+	return found, true
+}
+
 // resolveMovieID picks the movie id from the id parameter or the top search
 // match, filling alternates and the error message as it goes.
 func (s *Server) resolveMovieID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
-	// An IMDB id is what Wikidata records, so links from the doubles page carry
-	// one rather than a TMDB id. Resolving it here keeps those links working
-	// without threading a second identifier through the place queries.
-	if imdbID := strings.TrimSpace(r.URL.Query().Get("imdb")); imdbID != "" {
-		movie, err := s.tmdb.FindByIMDB(ctx, imdbID)
-		if err != nil || movie == nil {
-			s.log.Error("imdb lookup failed", "imdb", imdbID, "err", err)
-			data.Error = "That film is not in the database under that id."
-			return 0, false
-		}
-		return movie.TMDBID, true
-	}
 	if idStr := r.URL.Query().Get("id"); idStr != "" {
 		id, err := strconv.Atoi(idStr)
 		if err != nil {

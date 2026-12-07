@@ -419,20 +419,26 @@ func (m multiDTO) person() model.Person {
 	}
 }
 
-// FindByIMDB returns the movie carrying the given IMDB title id, or
+// FindByIMDB returns the movie or series carrying the given IMDB title id, or
 // ErrNotFound when TMDB does not know it.
 func (c *HTTPClient) FindByIMDB(ctx context.Context, imdbID string) (*model.Movie, error) {
 	var out struct {
 		MovieResults []movieDTO `json:"movie_results"`
+		TVResults    []multiDTO `json:"tv_results"`
 	}
 	q := url.Values{"external_source": {"imdb_id"}}
 	if err := c.get(ctx, "/find/"+url.PathEscape(imdbID), q, &out); err != nil {
 		return nil, err
 	}
-	if len(out.MovieResults) == 0 {
+	var movie model.Movie
+	switch {
+	case len(out.MovieResults) > 0:
+		movie = out.MovieResults[0].toModel()
+	case len(out.TVResults) > 0:
+		movie = out.TVResults[0].show()
+	default:
 		return nil, ErrNotFound
 	}
-	movie := out.MovieResults[0].toModel()
 	movie.IMDBID = imdbID
 	movie.IMDBURL = imdb.TitleURL(imdbID)
 	return &movie, nil

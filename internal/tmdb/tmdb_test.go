@@ -363,6 +363,8 @@ func TestFindByIMDB(t *testing.T) {
 		"/find/tt0113277": `{"movie_results":[{"id":1,"title":"Heat",` +
 			`"release_date":"1995-12-15","poster_path":"/heat.jpg"}]}`,
 		"/find/tt9999999": `{"movie_results":[]}`,
+		"/find/tt0903747": `{"movie_results":[],"tv_results":[{"id":1396,"name":"Breaking Bad",` +
+			`"first_air_date":"2008-01-20","poster_path":"/bb.jpg"}]}`,
 	})
 	c := newClient(t, srv)
 	got, err := c.FindByIMDB(context.Background(), "tt0113277")
@@ -380,6 +382,13 @@ func TestFindByIMDB(t *testing.T) {
 	}
 	if _, err := c.FindByIMDB(context.Background(), "tt9999999"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("FindByIMDB(unknown) err = %v, want ErrNotFound", err)
+	}
+	show, err := c.FindByIMDB(context.Background(), "tt0903747")
+	if err != nil {
+		t.Fatalf("FindByIMDB(series): %v", err)
+	}
+	if !show.IsTV() || show.Title != "Breaking Bad" || show.TMDBID != 1396 || show.IMDBID != "tt0903747" {
+		t.Errorf("FindByIMDB(series) = %+v, want the Breaking Bad series", show)
 	}
 }
 

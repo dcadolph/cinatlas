@@ -262,43 +262,65 @@ func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string,
 // filmsAtQuery builds the SPARQL text finding films shot at any candidate
 // place, most famous first. Sitelink count stands in for fame so icons beat
 // yesterday's release in film hubs with hundreds of recorded titles.
+//
+// A television episode is reported as its series, ranked by the series' own
+// sitelinks, so a show shot in one city is one entry rather than a dozen
+// episode titles.
 func filmsAtQuery(ids []string) string {
 	values := make([]string, 0, len(ids))
 	for _, id := range ids {
 		values = append(values, "wd:"+id)
 	}
-	return `SELECT ?filmLabel ?imdb ?date ?placeLabel ?links WHERE {
+	return `SELECT ?filmLabel ?imdb ?date ?placeLabel ?links ?seriesLabel ?seriesImdb ?seriesStart WHERE {
   VALUES ?place { ` + strings.Join(values, " ") + ` }
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wikibase:sitelinks ?links .
   ?spot wdt:P131* ?place .
   OPTIONAL { ?film wdt:P577 ?date . }
+  OPTIONAL {
+    ?film wdt:P31 wd:Q21191270 ; wdt:P179 ?series .
+    ?series wdt:P345 ?seriesImdb ; wikibase:sitelinks ?seriesLinks .
+    OPTIONAL { ?series wdt:P580 ?seriesStart . }
+  }
   SERVICE wikibase:label {
     bd:serviceParam wikibase:language "` + labelLanguages + `" .
     ?film rdfs:label ?filmLabel .
     ?spot rdfs:label ?placeLabel .
+    ?series rdfs:label ?seriesLabel .
   }
 }
-ORDER BY DESC(?links) DESC(?date)
+ORDER BY DESC(COALESCE(?seriesLinks, ?links)) DESC(?date)
 LIMIT 500`
 }
 
-// films converts reverse-lookup rows to films, newest first, one per IMDB id.
+// films converts reverse-lookup rows to films in row order, one per IMDB id. A
+// television episode becomes its series. A title released more than once keeps
+// its first year, not a re-release.
 func (r sparqlResponse) films() []Film {
 	films := make([]Film, 0, len(r.Results.Bindings))
-	seen := map[string]bool{}
+	at := map[string]int{}
 	for _, row := range r.Results.Bindings {
 		imdbID := row["imdb"].Value
 		title := row["filmLabel"].Value
-		if imdbID == "" || title == "" || bareID(title) || seen[imdbID] {
+		date := row["date"].Value
+		if series := row["seriesImdb"].Value; series != "" && row["seriesLabel"].Value != "" {
+			imdbID, title, date = series, row["seriesLabel"].Value, row["seriesStart"].Value
+		}
+		if imdbID == "" || title == "" || bareID(title) {
 			continue
 		}
-		seen[imdbID] = true
 		year := 0
-		if date := row["date"].Value; len(date) >= 4 {
+		if len(date) >= 4 {
 			if y, err := strconv.Atoi(date[:4]); err == nil {
 				year = y
 			}
 		}
+		if i, ok := at[imdbID]; ok {
+			if year != 0 && (films[i].Year == 0 || year < films[i].Year) {
+				films[i].Year = year
+			}
+			continue
+		}
+		at[imdbID] = len(films)
 		films = append(films, Film{
 			Title:  title,
 			Year:   year,

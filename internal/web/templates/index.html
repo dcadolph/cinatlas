@@ -184,7 +184,7 @@
     <div class="shelf">
       {{range .AtMovies}}
       {{if .TMDBID}}
-      <a class="shelf-card" href="/movie?id={{.TMDBID}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
       {{else}}
       <a class="shelf-card" href="{{.IMDBURL}}" title="{{.Title}} on IMDB">
       {{end}}
@@ -507,7 +507,7 @@
       <div class="shelf">
         {{range .PlaceMovies}}
         {{if .TMDBID}}
-        <a class="shelf-card" href="/movie?id={{.TMDBID}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
         {{else}}
         <a class="shelf-card" href="{{.IMDBURL}}" title="{{.Title}} on IMDB">
         {{end}}
@@ -568,7 +568,7 @@
     <h2>Now trending</h2>
     <div class="shelf">
       {{range .Trending}}
-      <a class="shelf-card" href="/movie?id={{.TMDBID}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
         <div class="shelf-art">
           {{if .PosterURL}}
           <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
@@ -589,7 +589,7 @@
     <h2>In theaters</h2>
     <div class="shelf">
       {{range .NowPlaying}}
-      <a class="shelf-card" href="/movie?id={{.TMDBID}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
         <div class="shelf-art">
           {{if .PosterURL}}
           <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
