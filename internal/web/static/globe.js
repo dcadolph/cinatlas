@@ -96,7 +96,7 @@
   }
   if (home) {
     map.on("load", function () {
-      placeMarkers(readPins("home-pins"), buildSpotPopup, function (pin) { return pin.place; });
+      addSpotLayers(readPins("home-pins"));
       spin.start(true);
     });
     return;
@@ -201,7 +201,7 @@
   // newSpinner turns the globe slowly about its axis until the reader touches
   // it. With resume set, it starts again after a few quiet seconds.
   function newSpinner() {
-    var running = false, resume = false, last = 0, timer = 0, frameId = 0;
+    var running = false, resume = false, pinned = false, last = 0, timer = 0, frameId = 0;
     function step(now) {
       if (!running) {
         return;
@@ -230,7 +230,7 @@
     }
     function start(again) {
       resume = again;
-      if (reduceMotion || running) {
+      if (reduceMotion || running || pinned) {
         return;
       }
       running = true;
@@ -244,6 +244,17 @@
       // hold pauses the turn while the reader looks at a pin, so it stays
       // under the pointer, and lets it resume a few seconds after.
       hold: touched,
+      // pin keeps the globe still for as long as a card is open, however long
+      // the reader takes over it, and lets it resume a few seconds after.
+      pin: function (on) {
+        pinned = on;
+        if (on) {
+          touched();
+        } else if (resume) {
+          clearTimeout(timer);
+          timer = setTimeout(function () { start(true); }, spinResume * 1000);
+        }
+      },
       stop: function () { resume = false; clearTimeout(timer); halt(); }
     };
   }
@@ -376,6 +387,124 @@
     var entries = placeMarkers(pins, buildPopup, function (pin) { return clickable ? pin.movieUrl : ""; });
     frame(pins, bounds);
     return entries;
+  }
+
+  // addSpotLayers draws the home globe's famous places on the map itself, a
+  // soft glow under a bright core, so they turn in step with the globe instead
+  // of trailing it the way page elements do. Hovering a place opens its card
+  // and clicking opens its page. A touch screen has no hover, so there the
+  // first tap opens the card, a second tap on the same place opens its page,
+  // and a tap on open ground closes the card.
+  function addSpotLayers(pins) {
+    map.addSource("spots", {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: pins.map(function (pin, i) {
+          return {
+            type: "Feature",
+            id: i,
+            properties: {},
+            geometry: { type: "Point", coordinates: [pin.lon, pin.lat] }
+          };
+        })
+      }
+    });
+    var hot = ["boolean", ["feature-state", "hot"], false];
+    map.addLayer({
+      id: "spot-glow",
+      type: "circle",
+      source: "spots",
+      paint: {
+        "circle-radius": ["case", hot, 18, 12],
+        "circle-color": "#e8b13c",
+        "circle-opacity": ["case", hot, 0.8, 0.5],
+        "circle-blur": 1
+      }
+    });
+    map.addLayer({
+      id: "spot-core",
+      type: "circle",
+      source: "spots",
+      paint: {
+        "circle-radius": ["case", hot, 6.5, 4.5],
+        "circle-color": "#ffe2a0",
+        "circle-stroke-width": 1.5,
+        "circle-stroke-color": "rgba(255, 231, 179, 0.4)"
+      }
+    });
+    // An unseen ring around each place takes the pointer and the finger, so a
+    // place is as easy to touch as a button though it is drawn small.
+    map.addLayer({
+      id: "spot-hit",
+      type: "circle",
+      source: "spots",
+      paint: { "circle-radius": 20, "circle-opacity": 0 }
+    });
+    var touch = window.matchMedia && window.matchMedia("(hover: none)").matches;
+    var popup = new maplibregl.Popup({ offset: 14, closeButton: false });
+    var current = -1;
+    var timer = 0;
+    var keep = function () { clearTimeout(timer); };
+    var shut = function () {
+      clearTimeout(timer);
+      if (current >= 0) {
+        map.setFeatureState({ source: "spots", id: current }, { hot: false });
+      }
+      current = -1;
+      popup.remove();
+      spin.pin(false);
+    };
+    var close = function () {
+      clearTimeout(timer);
+      timer = setTimeout(shut, cardGraceMs);
+    };
+    var open = function (i) {
+      keep();
+      if (i === current) {
+        return;
+      }
+      if (current >= 0) {
+        map.setFeatureState({ source: "spots", id: current }, { hot: false });
+      }
+      current = i;
+      map.setFeatureState({ source: "spots", id: i }, { hot: true });
+      spin.pin(true);
+      popup.setLngLat([pins[i].lon, pins[i].lat]).setDOMContent(buildSpotPopup(pins[i])).addTo(map);
+      var card = popup.getElement();
+      if (card && !card.hasAttribute("data-hover")) {
+        card.setAttribute("data-hover", "");
+        card.addEventListener("mouseenter", keep);
+        card.addEventListener("mouseleave", close);
+      }
+    };
+    map.on("mousemove", "spot-hit", function (e) {
+      map.getCanvas().style.cursor = "pointer";
+      if (!touch) {
+        open(e.features[0].id);
+      }
+    });
+    map.on("mouseleave", "spot-hit", function () {
+      map.getCanvas().style.cursor = "";
+      if (!touch) {
+        close();
+      }
+    });
+    map.on("click", function (e) {
+      var hit = map.queryRenderedFeatures(e.point, { layers: ["spot-hit"] });
+      if (!hit.length) {
+        if (touch) {
+          shut();
+        }
+        return;
+      }
+      var i = hit[0].id;
+      if (touch && i !== current) {
+        open(i);
+        return;
+      }
+      window.location = pins[i].place;
+    });
   }
 
   // placeMarkers drops a marker for every pin with a hover card made by build,
