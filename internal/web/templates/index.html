@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cinatlas{{if .Movie}} · {{.Movie.Title}}{{else if .Person}} · {{.Person.Name}}{{end}}</title>
-<meta name="description" content="Quick movie facts: where it was filmed, who is in it, what else they made.">
+<meta name="description" content="Where movies were really filmed. Search a place for every film shot there, see which cities stand in for others, and map a career on a globe.">
 {{if .Movie}}
 <meta property="og:type" content="video.movie">
 <meta property="og:title" content="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}} · cinatlas">
@@ -18,12 +18,16 @@
 {{else}}
 <meta property="og:type" content="website">
 <meta property="og:title" content="cinatlas · every frame has a place">
-<meta property="og:description" content="Quick movie facts: where it was filmed, who is in it, what else they made.">
+<meta property="og:description" content="Where movies were really filmed. Search a place for every film shot there, see which cities stand in for others, and map a career on a globe.">
 {{end}}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{asset "style.css"}}">
+{{if .HomePins}}
+<link rel="stylesheet" href="{{asset "maplibre-gl-5.24.1.css"}}">
+<link rel="stylesheet" href="{{asset "globe.css"}}">
+{{end}}
 <link rel="icon" type="image/png" href="{{asset "logo.png"}}">
 </head>
 <body>
@@ -37,7 +41,7 @@
     <form class="search-form" action="/search" method="get">
       <div class="search-box">
         <input class="search-input" type="search" name="q" value="{{.Query}}" id="search-input"
-               placeholder="A film, a person, or a place. One box finds them all." data-hints
+               placeholder="A place, a film, or a person. One box finds them all." data-hints
                autocomplete="off" {{if not .Movie}}{{if not .Person}}autofocus{{end}}{{end}}>
         <button type="button" class="search-clear" id="search-clear" aria-label="Clear search" title="Clear" hidden>×</button>
       </div>
@@ -534,17 +538,29 @@
   {{end}}
 
   {{if and (not .Movie) (not .Person) (not .PlaceMovies) (not .SearchMovies) (not .SearchPeople) (not .AtMovies) (not .Error)}}
-  <section class="hero-empty">
-    <span class="eyebrow">Feature presentation</span>
-    <h1>Every frame<br>has a place.</h1>
-    <p class="hero-sub">Where was it filmed? Who is that? What else did they make?<br>
-       Ask the quick question. Get the quick answer.</p>
-    <div class="examples">
-      <a class="alt-pill" href="/movie?q=Fargo"><span>where was <strong>Fargo</strong> filmed</span></a>
-      <a class="alt-pill" href="/movie?q=Heat"><span>who is in <strong>Heat</strong></span></a>
-      <a class="alt-pill" href="/person?q=Denis+Villeneuve"><span>what has <strong>Villeneuve</strong> made</span></a>
-      <a class="alt-pill" href="/place?q=Wadi+Rum"><span>what filmed at <strong>Wadi Rum</strong></span></a>
+  <section class="home-hero">
+    <div class="home-head">
+      <span class="eyebrow">Feature presentation</span>
+      <h1>Every frame<br>has a place.</h1>
     </div>
+    <div class="home-body">
+      <p class="hero-sub">Where was it really shot? Spin the globe and tap a pin,
+         or name any place to see every film made there.</p>
+      <ul class="home-hooks">
+        <li><a href="/place?q=Wadi+Rum">What was shot in <strong>Wadi Rum</strong>?</a></li>
+        <li><a href="/doubles?q=Vancouver">What has <strong>Vancouver</strong> pretended to be?</a></li>
+        <li><a href="/doubles?q=New+York+City&amp;reverse=1">Which cities have played <strong>New York</strong>?</a></li>
+        <li><a href="/globe?q=Bryan+Cranston">Everywhere <strong>Bryan Cranston</strong> has filmed</a></li>
+        <li><a href="/movie?q=Fargo">Where was <strong>Fargo</strong> really filmed?</a></li>
+      </ul>
+    </div>
+    {{if .HomePins}}
+    <div class="home-globe">
+      <div id="map" data-globe data-mode="home" role="region" aria-label="Globe of famous filming places"></div>
+      <p class="home-globe-note">Tap a pin to see what was shot there.</p>
+    </div>
+    <script id="home-pins" type="application/json">{{.HomePins}}</script>
+    {{end}}
   </section>
 
   {{if .Trending}}
@@ -651,5 +667,9 @@
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>
 <script src="{{asset "hints.js"}}"></script>
+{{if .HomePins}}
+<script src="{{asset "maplibre-gl-5.24.1.js"}}"></script>
+<script src="{{asset "globe.js"}}"></script>
+{{end}}
 </body>
 </html>

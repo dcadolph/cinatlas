@@ -35,8 +35,14 @@ func TestWarmOnceBuildsEveryPage(t *testing.T) {
 	if len(seen) != wantPaths {
 		t.Fatalf("warmOnce requested %d pages, want %d: %v", len(seen), wantPaths, seen)
 	}
-	if want := wantPaths - 3; built != want {
-		t.Errorf("warmOnce built %d pages, want %d with the three doubles pages failing", built, want)
+	doubles := 0
+	for _, path := range warmPages() {
+		if strings.HasPrefix(path, "/doubles") {
+			doubles++
+		}
+	}
+	if want := wantPaths - doubles; built != want {
+		t.Errorf("warmOnce built %d pages, want %d with the %d doubles pages failing", built, want, doubles)
 	}
 	globes := 0
 	for _, path := range seen {

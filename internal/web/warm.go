@@ -13,19 +13,22 @@ import (
 const warmPause = 2 * time.Second
 
 // warmPages lists the pages a first-time visitor reaches in one click: the
-// home page, its example links, and the body doubles examples. None of them
-// asks the content warning service, whose monthly quota is small.
+// home page, its question links, the place behind every home globe pin, and
+// the body doubles examples. None of them asks the content warning service,
+// whose monthly quota is small.
 func warmPages() []string {
-	return []string{
+	pages := []string{
 		"/",
 		"/movie?q=Fargo",
-		"/movie?q=Heat",
-		"/person?q=Denis+Villeneuve",
-		"/place?q=Wadi+Rum",
 		"/doubles?q=Vancouver",
 		"/doubles?q=Prague",
 		"/doubles?q=Toronto",
+		"/doubles?q=New+York+City&reverse=1",
 	}
+	for _, spot := range homeSpots() {
+		pages = append(pages, spot.Place)
+	}
+	return pages
 }
 
 // warmPeople lists the names the search boxes suggest, matching hints.js, so

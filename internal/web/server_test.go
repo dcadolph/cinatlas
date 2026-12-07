@@ -205,10 +205,13 @@ func TestPages(t *testing.T) {
 		Path         string
 		WantStatus   int
 		WantContains []string
-	}{{ // Test 0: Home page renders the hero, search, and all three walls.
+	}{{ // Test 0: Home page renders the globe hero, its questions, search, and
+		// all three walls.
 		Path: "/", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"cin", "atlas", "Ask the quick question",
+			"cin", "atlas", "Every frame", `data-mode="home"`, `id="home-pins"`,
+			`"name":"Wadi Rum"`, "/static/globe.js", "/static/globe.css",
+			"/doubles?q=New+York+City&amp;reverse=1", "/globe?q=Bryan+Cranston",
 			"Now trending", "Trending Now", "image.tmdb.org/t/p/w342/trend.jpg",
 			"In theaters", "Theater Feature",
 			"Coming soon", "Future Film",

@@ -259,6 +259,9 @@ type pageData struct {
 	// Corrected is the relaxed query a fuzzy fallback matched on, empty
 	// when the original query found results directly.
 	Corrected string
+	// HomePins is the home globe's famous filming places as a JSON array, set
+	// only on the home page.
+	HomePins template.JS
 	// Error is a human-readable failure to show instead of a result.
 	Error string
 }
@@ -455,11 +458,16 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "index.html", data)
 }
 
-// handleHome renders the search page over trending, in-theaters, and
-// coming-soon walls, fetched concurrently and each best effort.
+// handleHome renders the search page with the globe of famous filming places
+// over trending, in-theaters, and coming-soon walls, fetched concurrently and
+// each best effort.
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	data := pageData{}
+	pins, err := homePinsJS()
+	if err != nil {
+		s.log.Error("home pins failed", "err", err)
+	}
+	data := pageData{HomePins: pins}
 
 	var wg sync.WaitGroup
 	fetch := func(dst *[]model.Movie, name string, f func(context.Context) ([]model.Movie, error)) {

@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{asset "maplibre-gl-5.24.1.css"}}">
+<link rel="stylesheet" href="{{asset "globe.css"}}">
 <link rel="icon" type="image/png" href="{{asset "logo.png"}}">
 <style>
   :root {
@@ -58,45 +59,6 @@
     background: radial-gradient(130% 130% at 50% 42%, rgba(5, 6, 10, 0) 46%, rgba(5, 6, 10, 0.55) 78%, rgba(5, 6, 10, 0.92) 100%);
   }
 
-  /* Glowing filming pins. The outer .gpin is positioned by MapLibre, so it
-     carries no transform of its own; the inner .gpin-dot holds every visual
-     and is the only thing that scales, keeping the pin fixed to its coord. */
-  .gpin { width: 13px; height: 13px; cursor: pointer; }
-  .gpin-dot {
-    width: 100%; height: 100%;
-    border-radius: 50%;
-    background: radial-gradient(circle at 32% 30%, #fff2cf, #e8b13c 58%, #7a4b00);
-    box-shadow: 0 0 0 1.5px rgba(255, 231, 179, 0.35), 0 0 10px 3px rgba(232, 177, 60, 0.55);
-    transition: transform 0.16s ease, box-shadow 0.16s ease;
-  }
-  .gpin-coarse { width: 9px; height: 9px; }
-  .gpin-coarse .gpin-dot {
-    opacity: 0.7;
-    background: radial-gradient(circle at 32% 30%, #d8c7a0, #b08a3a 60%, #5c3f10);
-    box-shadow: 0 0 6px 2px rgba(176, 138, 58, 0.4);
-  }
-  .gpin.hot .gpin-dot {
-    transform: scale(1.6);
-    box-shadow: 0 0 0 2px rgba(255, 231, 179, 0.6), 0 0 18px 6px rgba(232, 177, 60, 0.85);
-  }
-  .pin-popup { font: 13px/1.5 -apple-system, sans-serif; max-width: 220px; }
-  .pin-popup b { display: block; margin-bottom: 2px; color: var(--fg); }
-  .pin-popup .film { color: var(--dim); font-style: italic; margin-bottom: 6px; }
-  .pin-popup .film a { color: var(--gold); text-decoration: none; }
-  .pin-popup .film a:hover { text-decoration: underline; }
-  .pin-popup .links a { color: var(--gold); margin-right: 10px; font-size: 12px; }
-  .maplibregl-popup-content {
-    border-radius: 12px;
-    background: rgba(12, 14, 20, 0.94);
-    border: 1px solid var(--gold-line);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-    backdrop-filter: blur(8px);
-    padding: 12px 14px;
-  }
-  .maplibregl-popup-tip { display: none; }
-  .maplibregl-ctrl-group { background: rgba(12, 14, 20, 0.9); }
-  .maplibregl-ctrl-group button + button { border-top-color: var(--gold-line); }
-  .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(78%) sepia(42%) saturate(700%) hue-rotate(358deg); }
   .world-btn { display: flex; align-items: center; justify-content: center; color: var(--gold); }
   .world-btn:hover { color: #fff2cf; }
   .empty-note {

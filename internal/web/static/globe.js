@@ -1,8 +1,9 @@
-// globe.js drives the cinatlas globe in three modes. Movie mode reads its pins
+// globe.js drives the cinatlas globe in four modes. Movie mode reads its pins
 // from an inline JSON block. Person mode fetches every filming pin across a
 // person's scoped filmography from /globe/pins and supports live filtering and
 // a focused/all scope toggle. Landing mode shows a slowly turning globe behind
-// the "whose atlas?" prompt.
+// the "whose atlas?" prompt. Home mode turns a globe of famous filming places
+// on the home page, where a pin opens the films shot there.
 //
 // Every view opens on the whole Earth. Once the pins are known the globe turns
 // to face them and then flies down to frame them, and the world button pulls
@@ -18,6 +19,7 @@
   var mode = mount.getAttribute("data-mode");
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var mapEl = document.getElementById("map");
+  var home = mode === "home";
 
   // Spin speed for the idle globe, in degrees of longitude per second.
   var spinRate = 6;
@@ -39,9 +41,14 @@
     minZoom: 0,
     renderWorldCopies: false,
     pitch: 0,
-    attributionControl: { compact: true }
+    attributionControl: { compact: true },
+    // The home globe sits inside a scrolling page, so a wheel or one finger
+    // scrolls the page and only a modifier or two fingers move the globe.
+    cooperativeGestures: home
   });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+  if (!home) {
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+  }
   // Compact attribution still opens expanded on load, which on a phone covers the
   // bottom of the globe. Fold it to its info button; a tap opens it.
   map.once("load", function () {
@@ -87,8 +94,15 @@
     map.on("load", function () { spin.start(true); });
     return;
   }
+  if (home) {
+    map.on("load", function () {
+      placeMarkers(readPins("home-pins"), buildSpotPopup, function (pin) { return pin.place; });
+      spin.start(true);
+    });
+    return;
+  }
   if (mode === "movie") {
-    map.on("load", function () { addPins(readMoviePins(), false); });
+    map.on("load", function () { addPins(readPins("movie-pins"), false); });
     return;
   }
   if (mode === "person") {
@@ -227,6 +241,9 @@
     });
     return {
       start: start,
+      // hold pauses the turn while the reader looks at a pin, so it stays
+      // under the pointer, and lets it resume a few seconds after.
+      hold: touched,
       stop: function () { resume = false; clearTimeout(timer); halt(); }
     };
   }
@@ -283,9 +300,9 @@
     return ctl;
   }
 
-  // readMoviePins parses the inline pin block written by the movie template.
-  function readMoviePins() {
-    var el = document.getElementById("movie-pins");
+  // readPins parses an inline pin block written by the page template.
+  function readPins(id) {
+    var el = document.getElementById(id);
     if (!el) {
       return [];
     }
@@ -347,17 +364,29 @@
       });
   }
 
-  // addPins drops a marker for every pin and returns filter entries pairing
-  // each marker with its lowercased search text. When clickable is true a
-  // marker click opens its title page.
+  // addPins drops a marker for every pin, frames them, and returns filter
+  // entries pairing each marker with its lowercased search text. When
+  // clickable is true a marker click opens its title page.
   function addPins(pins, clickable) {
-    var entries = [];
     var bounds = new maplibregl.LngLatBounds();
     var west = westEdge(pins);
     pins.forEach(function (pin) {
+      bounds.extend([pin.lon < west ? pin.lon + 360 : pin.lon, pin.lat]);
+    });
+    var entries = placeMarkers(pins, buildPopup, function (pin) { return clickable ? pin.movieUrl : ""; });
+    frame(pins, bounds);
+    return entries;
+  }
+
+  // placeMarkers drops a marker for every pin with a hover card made by build,
+  // and returns filter entries pairing each marker with its lowercased search
+  // text. A marker click opens the page link returns for its pin, if any.
+  function placeMarkers(pins, build, link) {
+    var entries = [];
+    pins.forEach(function (pin) {
       var popup = new maplibregl.Popup({ offset: 16, closeButton: false })
         .setLngLat([pin.lon, pin.lat])
-        .setDOMContent(buildPopup(pin));
+        .setDOMContent(build(pin));
       var el = document.createElement("div");
       el.className = "gpin" + (pin.source === "country" ? " gpin-coarse" : "");
       var dot = document.createElement("div");
@@ -368,14 +397,13 @@
         .setPopup(popup)
         .addTo(map);
       hoverCard(el, popup);
-      if (clickable && pin.movieUrl) {
-        el.addEventListener("click", function () { window.location = pin.movieUrl; });
+      var href = link(pin);
+      if (href) {
+        el.addEventListener("click", function () { window.location = href; });
       }
-      bounds.extend([pin.lon < west ? pin.lon + 360 : pin.lon, pin.lat]);
       var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
       entries.push({ marker: marker, hay: hay, coarse: pin.source === "country" });
     });
-    frame(pins, bounds);
     return entries;
   }
 
@@ -385,6 +413,7 @@
     var timer = 0;
     var keep = function () {
       clearTimeout(timer);
+      spin.hold();
     };
     var close = function () {
       clearTimeout(timer);
@@ -465,6 +494,28 @@
       links.appendChild(a);
     });
     box.appendChild(links);
+    return box;
+  }
+
+  // buildSpotPopup renders the hover card for one famous place on the home
+  // globe: the place, a few films shot there, and the way to every one.
+  function buildSpotPopup(pin) {
+    var box = document.createElement("div");
+    box.className = "pin-popup";
+    var name = document.createElement("b");
+    name.textContent = pin.name;
+    box.appendChild(name);
+    if (pin.films && pin.films.length) {
+      var films = document.createElement("div");
+      films.className = "film";
+      films.textContent = pin.films.join(", ");
+      box.appendChild(films);
+    }
+    var more = document.createElement("a");
+    more.className = "more";
+    more.href = pin.place;
+    more.textContent = "Every film shot here →";
+    box.appendChild(more);
     return box;
   }
 

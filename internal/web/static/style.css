@@ -791,14 +791,23 @@ a.shelf-card:hover .shelf-art {
 .trending { margin-top: 34px; }
 .trending h2 { margin-top: 0; }
 
-/* Empty-state hero. */
+/* Home hero: the headline and its questions beside a globe of famous
+   filming places. */
 
-.hero-empty { text-align: center; padding: 46px 20px 8px; }
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-areas: "head globe" "body globe";
+  column-gap: 36px;
+  align-items: center;
+  padding: 34px 0 8px;
+}
+.home-head { grid-area: head; align-self: end; }
+.home-body { grid-area: body; align-self: start; }
+.home-globe { grid-area: globe; }
 
-.hero-empty .eyebrow { justify-content: center; }
-
-.hero-empty h1 {
-  font-size: clamp(52px, 8.5vw, 92px);
+.home-hero h1 {
+  font-size: clamp(52px, 7.5vw, 88px);
   line-height: 0.92;
   margin: 6px 0 18px;
   text-transform: uppercase;
@@ -813,11 +822,67 @@ a.shelf-card:hover .shelf-art {
   font-style: italic;
   font-size: 18px;
   color: var(--dim);
-  margin: 0 0 30px;
+  margin: 0 0 22px;
 }
 
-.examples { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
-.examples .alt-pill { padding: 9px 18px; }
+.home-hooks { list-style: none; margin: 0; padding: 0; }
+.home-hooks li { border-top: 1px solid var(--line); }
+.home-hooks li:last-child { border-bottom: 1px solid var(--line); }
+.home-hooks a {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 2px;
+  color: var(--dim);
+  text-decoration: none;
+  transition: color 0.15s ease, padding 0.15s ease;
+}
+.home-hooks a::after { content: "→"; color: var(--gold); }
+.home-hooks a strong { color: var(--fg); font-weight: 600; }
+.home-hooks a:hover { color: var(--fg); padding-left: 8px; }
+
+.home-globe {
+  position: relative;
+  height: 520px;
+  border: 1px solid var(--gold-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #05060a;
+  box-shadow: var(--shadow), 0 0 60px var(--gold-glow);
+}
+.home-globe #map { position: absolute; inset: 0; }
+/* A soft vignette sinks the globe's edges into the frame. */
+.home-globe::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(120% 120% at 50% 45%, rgba(5, 6, 10, 0) 55%, rgba(5, 6, 10, 0.7) 100%);
+}
+.home-globe-note {
+  position: absolute;
+  left: 0; right: 0; bottom: 10px;
+  z-index: 3;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: #a3a4ab;
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .home-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "head" "globe" "body";
+    row-gap: 18px;
+    padding-top: 18px;
+  }
+  .home-head { text-align: center; }
+  .home-head .eyebrow { justify-content: center; }
+  .home-head h1 { margin-bottom: 0; }
+  .home-globe { height: 360px; }
+}
 
 .muted { color: var(--faint); font-size: 13px; }
 
