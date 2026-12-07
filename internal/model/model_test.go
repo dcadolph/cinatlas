@@ -122,6 +122,62 @@ func TestSortAvailability(t *testing.T) {
 	}
 }
 
+// TestFoldAdTiers checks that an ad tier folds into its service and that
+// look-alike names stay apart.
+func TestFoldAdTiers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         []Availability
+		WantResult []Availability
+	}{{ // Test 0: An ad tier folds into the service it belongs to.
+		In: []Availability{
+			{Provider: "Netflix", Kinds: []string{AccessStream}},
+			{Provider: "Netflix Standard with Ads", Kinds: []string{AccessStream}},
+			{Provider: "Hulu", Kinds: []string{AccessStream}},
+		},
+		WantResult: []Availability{
+			{Provider: "Netflix", Kinds: []string{AccessStream}},
+			{Provider: "Hulu", Kinds: []string{AccessStream}},
+		},
+	}, { // Test 1: A kind only the ad tier had moves to the service.
+		In: []Availability{
+			{Provider: "Amazon Prime Video", Kinds: []string{AccessStream}},
+			{Provider: "Amazon Prime Video with Ads", Kinds: []string{AccessAds}},
+		},
+		WantResult: []Availability{{Provider: "Amazon Prime Video", Kinds: []string{AccessStream, AccessAds}}},
+	}, { // Test 2: A longer name that is not an ad tier stays.
+		In: []Availability{
+			{Provider: "Apple TV", Kinds: []string{AccessStream}},
+			{Provider: "Apple TV Store", Kinds: []string{AccessRent}},
+		},
+		WantResult: []Availability{
+			{Provider: "Apple TV", Kinds: []string{AccessStream}},
+			{Provider: "Apple TV Store", Kinds: []string{AccessRent}},
+		},
+	}, { // Test 3: An ad tier with no listed base stays.
+		In:         []Availability{{Provider: "Peacock Premium with Ads", Kinds: []string{AccessStream}}},
+		WantResult: []Availability{{Provider: "Peacock Premium with Ads", Kinds: []string{AccessStream}}},
+	}, { // Test 4: A name must match at a word, so "Max" never takes "Maxdome Ads".
+		In: []Availability{
+			{Provider: "Max", Kinds: []string{AccessStream}},
+			{Provider: "Maxdome Ads", Kinds: []string{AccessStream}},
+		},
+		WantResult: []Availability{
+			{Provider: "Max", Kinds: []string{AccessStream}},
+			{Provider: "Maxdome Ads", Kinds: []string{AccessStream}},
+		},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := FoldAdTiers(test.In)
+			if !reflect.DeepEqual(test.WantResult, got) {
+				t.Errorf("FoldAdTiers\n got %+v\nwant %+v", got, test.WantResult)
+			}
+		})
+	}
+}
+
 // TestTitlePaths checks films and series link to their own pages and globes.
 func TestTitlePaths(t *testing.T) {
 	t.Parallel()

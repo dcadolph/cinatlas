@@ -34,6 +34,15 @@
   // Zoom below which the street map's labels stay hidden.
   var labelZoom = 3.5;
 
+  // Arc colors run from the camera's gold at the shoot to the story's blue at
+  // the place it played, so the color itself says which way the arc goes.
+  var arcFrom = [255, 196, 84];
+  var arcTo = [140, 200, 255];
+  // Milliseconds the arcs take to draw themselves, and for one pulse to run
+  // the length of an arc and fade out past its end.
+  var arcDrawMs = 1800;
+  var arcPulseMs = 3200;
+
   var map = new maplibregl.Map({
     container: "map",
     style: "https://tiles.openfreemap.org/styles/dark",
@@ -104,8 +113,8 @@
   }
   if (mode === "movie") {
     map.on("load", function () {
-      var played = addStandIns(readPins("movie-standins"));
-      addPins(readPins("movie-pins"), false, played);
+      var arcs = addStandIns(readPins("movie-standins"));
+      addPins(readPins("movie-pins"), false, arcs.played, arcs.play);
     });
     return;
   }
@@ -381,8 +390,9 @@
 
   // addPins drops a marker for every pin, frames them, and returns filter
   // entries pairing each marker with its lowercased search text. When
-  // clickable is true a marker click opens its title page.
-  function addPins(pins, clickable, extra) {
+  // clickable is true a marker click opens its title page. Extra points join
+  // the framing, and arrive runs once the camera has come down to them.
+  function addPins(pins, clickable, extra, arrive) {
     var all = pins.concat(extra || []);
     var bounds = new maplibregl.LngLatBounds();
     var west = westEdge(all);
@@ -390,7 +400,7 @@
       bounds.extend([pin.lon < west ? pin.lon + 360 : pin.lon, pin.lat]);
     });
     var entries = placeMarkers(pins, buildPopup, function (pin) { return clickable ? pin.movieUrl : ""; });
-    frame(all, bounds);
+    frame(all, bounds, arrive);
     return entries;
   }
 
@@ -403,15 +413,19 @@
   }
 
   // addStandIns draws an arc from every shoot that stood in for another place
-  // to the place it played, and marks the played places in a cool blue that
-  // sets them apart from the gold shoots. It returns the played places, so the
-  // camera can frame them with the pins.
+  // to the place it played, marks the played places in a cool blue ring, and
+  // labels both ends. The arcs stay hidden until play runs, which draws them
+  // out from the shoot and then sends a pulse along each one, shoot to story,
+  // over and over. It returns the played places, so the camera can frame them
+  // with the pins, and play.
   function addStandIns(standIns) {
     if (!standIns.length) {
-      return [];
+      return { played: [], play: null };
     }
     var played = [];
+    var shots = [];
     var byName = {};
+    var shotSeen = {};
     standIns.forEach(function (st) {
       var p = byName[st.played.name];
       if (!p) {
@@ -420,9 +434,14 @@
         played.push(p);
       }
       p.shots.push({ name: st.shot.name, km: st.km });
+      if (!shotSeen[st.shot.name]) {
+        shotSeen[st.shot.name] = true;
+        shots.push({ name: st.shot.name, lat: st.shot.latitude, lon: st.shot.longitude });
+      }
     });
     map.addSource("arcs", {
       type: "geojson",
+      lineMetrics: true,
       data: {
         type: "FeatureCollection",
         features: standIns.map(function (st) {
@@ -438,19 +457,211 @@
         })
       }
     });
+    var hidden = arcGradient(0, null);
+    map.addLayer({
+      id: "arcs-glow",
+      type: "line",
+      source: "arcs",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-width": 9, "line-blur": 6, "line-opacity": 0.45, "line-gradient": hidden }
+    });
     map.addLayer({
       id: "arcs-line",
       type: "line",
       source: "arcs",
-      layout: { "line-cap": "round" },
-      paint: { "line-color": "#9fd0ff", "line-width": 1.6, "line-opacity": 0.8, "line-dasharray": [2, 2] }
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-width": 2.6, "line-gradient": hidden }
     });
+    // Ripples leave each shoot as a pulse sets out and reach each played
+    // place as it lands.
+    addRipples("shot-ripple", shots, "rgb(" + arcFrom.join(",") + ")");
+    addRipples("played-ripple", played, "rgb(" + arcTo.join(",") + ")");
     // A story's place is often where some filming happened too, so it is
     // drawn as a ring around the spot, which stays in sight and in reach
     // around the gold pins inside it.
     addGlowPoints("played", played, { glow: "#78b4ff", ring: "#9fd0ff", hollow: true });
     pointCards("played", played, buildPlayedPopup, function () { return ""; });
-    return played;
+    addArcLabels(shots, played);
+    return { played: played, play: function () { playArcs(); } };
+  }
+
+  // addRipples adds a ring layer at each point that playArcs swells and fades.
+  function addRipples(id, points, color) {
+    map.addSource(id, {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: points.map(function (p) {
+          return { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } };
+        })
+      }
+    });
+    map.addLayer({
+      id: id,
+      type: "circle",
+      source: id,
+      paint: {
+        "circle-radius": 10,
+        "circle-opacity": 0,
+        "circle-stroke-width": 2,
+        "circle-stroke-color": color,
+        "circle-stroke-opacity": 0
+      }
+    });
+  }
+
+  // addArcLabels names both ends of the arcs on the globe: where the camera
+  // was, in gold, and where the story says it is, in blue. The labels keep
+  // clear of each other and of the pins, and drop out when there is no room.
+  function addArcLabels(shots, played) {
+    var feats = [];
+    shots.forEach(function (p) {
+      feats.push({ type: "Feature", properties: { name: p.name, role: "FILMED HERE", kind: "shot" },
+        geometry: { type: "Point", coordinates: [p.lon, p.lat] } });
+    });
+    played.forEach(function (p) {
+      feats.push({ type: "Feature", properties: { name: p.name, role: "IN THE STORY", kind: "played" },
+        geometry: { type: "Point", coordinates: [p.lon, p.lat] } });
+    });
+    map.addSource("arc-labels", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
+    map.addLayer({
+      id: "arc-labels",
+      type: "symbol",
+      source: "arc-labels",
+      layout: {
+        "text-field": ["format",
+          ["get", "name"], { "text-font": ["literal", ["Noto Sans Bold"]], "font-scale": 1 },
+          "\n", {},
+          ["get", "role"], { "text-font": ["literal", ["Noto Sans Regular"]], "font-scale": 0.72 }],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 14,
+        "text-letter-spacing": 0.04,
+        "text-variable-anchor": ["bottom", "top", "left", "right"],
+        "text-radial-offset": 1.5,
+        "text-justify": "auto",
+        "symbol-sort-key": ["match", ["get", "kind"], "played", 0, 1]
+      },
+      paint: {
+        "text-color": ["match", ["get", "kind"], "played", "#b9dcff", "#ffd889"],
+        "text-halo-color": "rgba(5, 7, 14, 0.92)",
+        "text-halo-width": 1.6,
+        "text-opacity": 0,
+        "text-opacity-transition": { duration: 900 }
+      }
+    });
+  }
+
+  // arcColor returns the arc's color at a fraction of the way along it, with
+  // the given opacity.
+  function arcColor(f, alpha) {
+    var c = arcFrom.map(function (v, i) { return Math.round(v + (arcTo[i] - v) * f); });
+    return "rgba(" + c.join(",") + "," + alpha + ")";
+  }
+
+  // arcGradient returns the line gradient for the arcs drawn out to fraction
+  // drawn of their length, with a pulse whose head sits at fraction pulse, or
+  // no pulse when pulse is null. Behind the head the arc brightens over a
+  // short tail, and the head flashes white, so the pulse reads as moving from
+  // the shoot to the story.
+  function arcGradient(drawn, pulse) {
+    var clear = "rgba(255,255,255,0)";
+    if (drawn <= 0) {
+      return ["interpolate", ["linear"], ["line-progress"], 0, clear, 1, clear];
+    }
+    var base = 0.7;
+    var tail = 0.22;
+    var lit = function (f) {
+      if (pulse === null || f < pulse - tail || f > pulse) {
+        return arcColor(f, base);
+      }
+      return arcColor(f, base + (1 - base) * (f - (pulse - tail)) / tail);
+    };
+    var pts = [];
+    var add = function (at, color) {
+      if (at >= 0 && at <= drawn) {
+        pts.push([at, color]);
+      }
+    };
+    add(0, lit(0));
+    if (pulse !== null) {
+      [pulse - tail, pulse - tail / 2, pulse].forEach(function (m) { add(m, lit(m)); });
+      if (pulse < drawn) {
+        add(pulse + 0.004, "rgba(255,255,255,1)");
+        add(pulse + 0.02, lit(pulse + 0.02));
+      }
+    }
+    add(drawn, lit(drawn));
+    if (drawn < 1) {
+      pts.push([Math.min(1, drawn + 0.002), clear], [1, clear]);
+    }
+    pts.sort(function (x, y) { return x[0] - y[0]; });
+    var expr = ["interpolate", ["linear"], ["line-progress"]];
+    var last = -1;
+    pts.forEach(function (pt) {
+      if (pt[0] > last) {
+        expr.push(pt[0], pt[1]);
+        last = pt[0];
+      }
+    });
+    if (expr.length < 7) {
+      expr.push(1, expr[expr.length - 1]);
+    }
+    return expr;
+  }
+
+  // playArcs draws the arcs out from each shoot, then loops a pulse along
+  // them with a ripple where it leaves and where it lands. With reduced
+  // motion the arcs appear whole and still. The loop pauses while the tab is
+  // hidden and picks up where it left off.
+  function playArcs() {
+    var setArcs = function (g) {
+      map.setPaintProperty("arcs-line", "line-gradient", g);
+      map.setPaintProperty("arcs-glow", "line-gradient", g);
+    };
+    map.setPaintProperty("arc-labels", "text-opacity", 1);
+    if (reduceMotion) {
+      setArcs(arcGradient(1, null));
+      return;
+    }
+    var t = 0, last = 0, running = false;
+    var ripple = function (id, r) {
+      var on = r >= 0 && r < 1;
+      map.setPaintProperty(id, "circle-radius", 10 + 26 * (on ? r : 0));
+      map.setPaintProperty(id, "circle-stroke-opacity", on ? 0.85 * (1 - r) : 0);
+    };
+    var step = function (now) {
+      if (document.hidden) {
+        running = false;
+        last = 0;
+        return;
+      }
+      t += last ? Math.min(100, now - last) : 0;
+      last = now;
+      if (t < arcDrawMs) {
+        var e = 1 - Math.pow(1 - t / arcDrawMs, 3);
+        setArcs(arcGradient(e, e));
+        ripple("shot-ripple", t / 900);
+        ripple("played-ripple", -1);
+      } else {
+        // The head runs from a little before the shoot to a little past the
+        // story place, so each pulse enters and leaves the arc whole. The
+        // first landing is the drawing itself reaching the story place.
+        var since = t - arcDrawMs;
+        var head = -0.25 + 1.5 * ((since % arcPulseMs) / arcPulseMs);
+        setArcs(arcGradient(1, head));
+        ripple("shot-ripple", head < 0 ? (head + 0.25) / 0.25 : -1);
+        ripple("played-ripple", head >= 1 ? (head - 1) / 0.25 : (since < 900 ? since / 900 : -1));
+      }
+      requestAnimationFrame(step);
+    };
+    var run = function () {
+      if (!running && !document.hidden) {
+        running = true;
+        requestAnimationFrame(step);
+      }
+    };
+    document.addEventListener("visibilitychange", run);
+    run();
   }
 
   // greatCircle returns the points along the shortest path over the Earth
@@ -846,8 +1057,15 @@
   // frame opens on the whole Earth turned to face the pins, then flies down to
   // frame them, or notes when there are none. A touch during the opening move
   // leaves the camera where the reader put it.
-  function frame(pins, bounds) {
+  function frame(pins, bounds, arrive) {
     spin.stop();
+    var arrived = false;
+    var land = function () {
+      if (arrive && !arrived) {
+        arrived = true;
+        arrive();
+      }
+    };
     if (pins.length === 0) {
       if (mode === "movie") {
         var note = document.createElement("div");
@@ -861,6 +1079,9 @@
     var person = mode === "person";
     var dive = function (animate) {
       var ms = animate && !reduceMotion ? diveMs : 0;
+      if (!arrived) {
+        map.once("moveend", land);
+      }
       if (pins.length > 1) {
         var pad = 90;
         if (person) {
@@ -891,6 +1112,8 @@
       map.off("wheel", cancel);
       if (!cancelled) {
         setTimeout(function () { dive(true); }, 250);
+      } else {
+        land();
       }
     });
   }

@@ -3,6 +3,7 @@ package model
 
 import (
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -367,6 +368,60 @@ func (a Availability) bestRank() int {
 		}
 	}
 	return best
+}
+
+// FoldAdTiers drops each entry that only names a cheaper tier of another
+// listed service, such as "Netflix Standard with Ads" beside "Netflix", and
+// adds any kind it had that the service lacks. The fold needs the base
+// service's name followed by a remainder that says "ads", so "Apple TV Store"
+// stays apart from "Apple TV". Order is kept.
+func FoldAdTiers(av []Availability) []Availability {
+	base := make(map[string]int, len(av))
+	for i, a := range av {
+		base[strings.ToLower(a.Provider)] = i
+	}
+	out := make([]Availability, 0, len(av))
+	folded := make(map[int]int)
+	for i, a := range av {
+		if into, ok := adTierOf(a.Provider, base); ok && into != i {
+			folded[i] = into
+			continue
+		}
+		out = append(out, a)
+	}
+	for from, into := range folded {
+		name := av[into].Provider
+		for j := range out {
+			if out[j].Provider != name {
+				continue
+			}
+			for _, k := range av[from].Kinds {
+				if !slices.Contains(out[j].Kinds, k) {
+					out[j].Kinds = append(out[j].Kinds, k)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// adTierOf returns the index of the service a provider name is an ad tier of,
+// found by the longest listed name it starts with at a word.
+func adTierOf(provider string, base map[string]int) (int, bool) {
+	lower := strings.ToLower(provider)
+	words := strings.Fields(lower)
+	for n := len(words) - 1; n > 0; n-- {
+		head := strings.Join(words[:n], " ")
+		i, ok := base[head]
+		if !ok {
+			continue
+		}
+		if slices.Contains(words[n:], "ads") {
+			return i, true
+		}
+		return 0, false
+	}
+	return 0, false
 }
 
 // SortAvailability orders entries in place by their best access kind, best for

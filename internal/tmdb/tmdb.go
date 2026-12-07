@@ -617,6 +617,7 @@ func (p providersDTO) forRegion(region string) ([]model.Availability, string) {
 	for _, name := range order {
 		av = append(av, *byProvider[name])
 	}
+	av = model.FoldAdTiers(av)
 	model.SortAvailability(av)
 	return av, r.Link
 }

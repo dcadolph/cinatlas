@@ -79,6 +79,17 @@
   </section>
   {{end}}
 
+  {{define "provider"}}
+    <li class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}" title="{{.Provider}}">
+      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{else}}<span class="provider-logo">{{printf "%.1s" .Provider}}</span>{{end}}
+      <span class="provider-text">
+        <span class="provider-name">{{.Provider}}</span>
+        <span class="provider-kind">{{.KindLabel}}</span>
+      </span>
+      <span class="provider-owned" aria-label="You have this">✓</span>
+    </li>
+  {{end}}
+
   {{define "watchPanel"}}
   {{if .Availability}}
   {{$included := false}}{{range .Availability}}{{if .Included}}{{$included = true}}{{end}}{{end}}
@@ -86,29 +97,16 @@
   {{if $included}}
   <h3 class="watch-sub">Included in a subscription</h3>
   <ul class="providers">
-    {{range .Availability}}{{if .Included}}
-    <li class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}">
-      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{end}}
-      <span class="provider-name">{{.Provider}}</span>
-      <span class="provider-kind">{{.KindLabel}}</span>
-      <span class="provider-owned">✓ you have this</span>
-    </li>
-    {{end}}{{end}}
+    {{range .Availability}}{{if .Included}}{{template "provider" .}}{{end}}{{end}}
   </ul>
   {{end}}
   {{if $paid}}
   <h3 class="watch-sub">Rent or buy</h3>
   <ul class="providers">
-    {{range .Availability}}{{if not .Included}}
-    <li class="provider provider-paid" data-provider="{{.Provider}}">
-      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{end}}
-      <span class="provider-name">{{.Provider}}</span>
-      <span class="provider-kind">{{.KindLabel}}</span>
-    </li>
-    {{end}}{{end}}
+    {{range .Availability}}{{if not .Included}}{{template "provider" .}}{{end}}{{end}}
   </ul>
   {{end}}
-  {{if .WatchURL}}<a class="btn-ghost" href="{{.WatchURL}}">All watch options ↗</a>{{end}}
+  {{if .WatchURL}}<p class="watch-more"><a href="{{.WatchURL}}">All watch options ↗</a></p>{{end}}
   {{else if .WatchUnknown}}
   <p class="muted">Streaming info is unavailable right now. Try again in a minute.</p>
   {{else}}
@@ -232,7 +230,10 @@
             </div>
             {{if .Director}}<p class="byline">Directed by <a href="/person?q={{.Director}}">{{.Director}}</a></p>{{end}}
             {{with .Series}}{{if .Creators}}<p class="byline">Created by {{range $i, $c := .Creators}}{{if $i}}, {{end}}<a href="/person?q={{$c}}">{{$c}}</a>{{end}}</p>{{end}}{{end}}
-            {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
+            <div class="hero-actions">
+              {{if .Locations}}<a class="btn-primary globe-btn" href="{{.GlobePath}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>See it on the globe</span></a>{{end}}
+              {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
+            </div>
           </div>
         </div>
       </div>
@@ -255,13 +256,12 @@
           {{else if .WatchRegion}}<span class="watch-region">{{.WatchRegion}}</span>{{end}}
         </h2>
         <div class="watch-mine">
-          <p class="watch-mine-lead">Which of these do you already pay for? Type your streaming
-            services and the ones your subscription covers turn green below.</p>
           <label for="my-services">Your services</label>
           <input type="text" id="my-services" placeholder="Netflix, Hulu, Max, Prime…"
-                 autocomplete="off" spellcheck="false">
-          <span class="watch-hint">Comma-separated. Saved only in this browser, never sent anywhere.</span>
+                 autocomplete="off" spellcheck="false" aria-describedby="my-services-hint">
         </div>
+        <p class="watch-hint" id="my-services-hint">Name the services you pay for, separated by commas,
+          and the ones you have light up green. Saved only in this browser.</p>
         <p class="watch-status" role="status">That country could not be loaded. Try again.</p>
         <div class="watch-panel" data-watch-panel aria-live="polite">
           {{template "watchPanel" .}}
@@ -270,7 +270,7 @@
 
       <h2>On location</h2>
       {{if .Locations}}
-      <div class="where-grid{{if not $.MapURL}} where-solo{{end}}">
+      <div class="where-grid">
         <ul class="locations">
           {{range .Locations}}
           <li>
@@ -282,14 +282,14 @@
           </li>
           {{end}}
         </ul>
-        {{if $.MapURL}}
-        <div class="map-side">
-          <div class="map-frame">
-            <iframe src="{{$.MapURL}}" loading="lazy" title="Filming location map"></iframe>
-          </div>
-          <a class="btn-primary globe-btn" href="{{.GlobePath}}">Open the globe 🌍</a>
-        </div>
-        {{end}}
+        <a class="globe-card" href="{{.GlobePath}}">
+          <span class="globe-orb" aria-hidden="true"></span>
+          <span class="globe-card-text">
+            <strong>Open the globe</strong>
+            <span>{{len .Locations}} place{{if ne (len .Locations) 1}}s{{end}}{{if .StandIns}}, with arcs to the places they played{{end}}</span>
+          </span>
+          <span class="globe-card-go" aria-hidden="true">→</span>
+        </a>
       </div>
       {{else}}
       <p class="muted">No pins on the map for this one yet.
@@ -315,7 +315,6 @@
         <a class="alt-pill" href="{{.Shot.MapsURL}}"><span>{{.Shot.Name}} <em>{{km .KM}} away</em></span></a>
         {{end}}
       </div>
-      <p class="muted"><a href="{{.GlobePath}}">See the arcs on the globe</a></p>
       {{end}}
 
       {{if .Cast}}
@@ -376,7 +375,7 @@
             <div class="chips">
               {{if .KnownFor}}<span class="chip chip-gold">{{.KnownFor}}</span>{{end}}
             </div>
-            <a class="btn-primary globe-btn" href="/globe?person={{.TMDBID}}">Their filming globe 🌍</a>
+            <a class="btn-primary globe-btn" href="/globe?person={{.TMDBID}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Their filming globe</span></a>
             {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
             <a class="btn-ghost devil-btn" href="/sin?person={{.TMDBID}}" title="Their movies, after dark (18+)" aria-label="Their movies, after dark, adults only">😈</a>
           </div>

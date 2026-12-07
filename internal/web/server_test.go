@@ -238,7 +238,7 @@ func TestPages(t *testing.T) {
 		Path: "/movie?q=heat", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"Heat", "1995", "Michael Mann", "Al Pacino", "Vincent Hanna",
-			"Los Angeles", "Venice Beach", "wikipedia", "openstreetmap.org",
+			"Los Angeles", "Venice Beach", "wikipedia",
 			"Open the globe", "/globe?id=1", "Set in",
 			"image.tmdb.org/t/p/w342/heat.jpg",
 			"image.tmdb.org/t/p/w1280/heat-wide.jpg", "A Los Angeles crime saga.",
@@ -254,7 +254,7 @@ func TestPages(t *testing.T) {
 		Path: "/movie?id=1", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"Heat", "Al Pacino", "Stand-ins", "On screen this is <strong>Chicago</strong>",
-			"Toronto <em>701 km away</em>", "See the arcs on the globe", "/globe?id=1",
+			"Toronto <em>701 km away</em>", "with arcs to the places they played", "See it on the globe", "/globe?id=1",
 		},
 	}, { // Test 3: Person page renders a poster-shelf filmography with movie
 		// links and sort and decade controls.
@@ -361,44 +361,6 @@ func TestPages(t *testing.T) {
 
 // TestMapFocus checks the embedded map centers on the densest cluster of
 // filming places, never on a lone state centroid, and falls back to coarse
-// places only when nothing finer exists.
-func TestMapFocus(t *testing.T) {
-	t.Parallel()
-	california := model.ResolvedLocation("California", "wikidata", 37.0, -120.0)
-	longBeach := model.ResolvedLocation("Long Beach", "wikidata", 33.77, -118.19)
-	santaMonica := model.ResolvedLocation("Santa Monica", "wikidata", 34.02, -118.49)
-	malibu := model.ResolvedLocation("Malibu", "wikidata", 34.03, -118.78)
-	usa := model.ResolvedLocation("United States", "country", 39.8, -98.6)
-	tests := []struct {
-		In       []model.Location
-		WantName string
-		WantOK   bool
-	}{{ // Test 0: The Los Angeles cluster beats the state centroid listed first.
-		In: []model.Location{california, longBeach, santaMonica, malibu}, WantName: "Long Beach", WantOK: true,
-	}, { // Test 1: With no cluster, the first fine place wins.
-		In:       []model.Location{california, model.ResolvedLocation("Paris", "wikidata", 48.85, 2.35)},
-		WantName: "California", WantOK: true,
-	}, { // Test 2: A country place never beats a finer one.
-		In: []model.Location{usa, california}, WantName: "California", WantOK: true,
-	}, { // Test 3: Country places serve when nothing finer exists.
-		In: []model.Location{model.UnresolvedLocation("Somewhere", "wikidata"), usa}, WantName: "United States", WantOK: true,
-	}, { // Test 4: Nothing resolved means no map.
-		In: []model.Location{model.UnresolvedLocation("Somewhere", "wikidata")}, WantOK: false,
-	}}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			got, ok := mapFocus(test.In)
-			if ok != test.WantOK {
-				t.Fatalf("ok = %v, want %v", ok, test.WantOK)
-			}
-			if ok && got.Name != test.WantName {
-				t.Errorf("focus = %q, want %q", got.Name, test.WantName)
-			}
-		})
-	}
-}
-
 // TestPersonURL checks person links keep every set filter, drop empty and zero
 // values, and encode in a stable order.
 func TestPersonURL(t *testing.T) {
