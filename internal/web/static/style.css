@@ -909,13 +909,16 @@ a.shelf-card:hover .shelf-art {
 .home-hooks li:last-child { border-bottom: 1px solid var(--line); }
 .home-hooks a {
   display: flex;
-  justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
   padding: 11px 2px;
   color: var(--dim);
   text-decoration: none;
   transition: color 0.15s ease, padding 0.15s ease;
 }
+/* The sentence takes the row's width as one run of text, so the arrow alone
+   sits at the right edge. */
+.home-hooks a span { flex: 1; min-width: 0; }
 .home-hooks a::after { content: "→"; color: var(--gold); }
 .home-hooks a strong { color: var(--fg); font-weight: 600; }
 .home-hooks a:hover { color: var(--fg); padding-left: 8px; }
