@@ -80,14 +80,15 @@
   {{end}}
 
   {{define "provider"}}
-    <li class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}" title="{{.Provider}}">
+    <li><button type="button" class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}"
+        data-kind="{{.KindLabel}}"{{if .Included}} data-included{{end}} aria-haspopup="dialog" aria-expanded="false">
       {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{else}}<span class="provider-logo">{{printf "%.1s" .Provider}}</span>{{end}}
       <span class="provider-text">
         <span class="provider-name">{{.Provider}}</span>
         <span class="provider-kind">{{.KindLabel}}</span>
       </span>
       <span class="provider-owned" aria-label="You have this">✓</span>
-    </li>
+    </button></li>
   {{end}}
 
   {{define "watchPanel"}}
@@ -242,7 +243,7 @@
     <div class="result-body">
       {{if .Overview}}<p class="overview">{{.Overview}}</p>{{end}}
 
-      <section class="watch" data-watch data-movie="{{.TMDBID}}" data-media="{{.Media}}" data-region="{{.WatchRegion}}">
+      <section class="watch" data-watch data-movie="{{.TMDBID}}" data-media="{{.Media}}" data-region="{{.WatchRegion}}" data-title="{{.Title}}">
         <h2 class="watch-head">Where to watch
           {{if $.Regions}}
           <label class="watch-region-pick">
