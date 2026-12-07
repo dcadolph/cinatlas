@@ -58,6 +58,9 @@ type Movie struct {
 	Locations []Location `json:"locations,omitempty"`
 	// SetIn lists where the story takes place, distinct from where it filmed.
 	SetIn []Location `json:"setIn,omitempty"`
+	// StandIns lists the filming places that played a different place in the
+	// story, each paired with the place it played.
+	StandIns []StandIn `json:"standIns,omitempty"`
 	// Availability lists the ways to watch, by service and access kind, for
 	// WatchRegion. Empty when nothing is on record there.
 	Availability []Availability `json:"availability,omitempty"`
@@ -240,6 +243,17 @@ type Location struct {
 	MapsURL string `json:"mapsUrl,omitempty"`
 	// EarthURL links the place on Google Earth.
 	EarthURL string `json:"earthUrl,omitempty"`
+}
+
+// StandIn is one filming place that played a different place in the story,
+// such as a Toronto street standing in for Boston.
+type StandIn struct {
+	// Shot is where the camera was.
+	Shot Location `json:"shot"`
+	// Played is the place in the story the shoot stood in for.
+	Played Location `json:"played"`
+	// KM is the great-circle distance between the two.
+	KM float64 `json:"km"`
 }
 
 // Access kinds rank how a service offers a title, cheapest for the viewer

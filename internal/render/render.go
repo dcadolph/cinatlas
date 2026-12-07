@@ -117,6 +117,12 @@ func Where(w io.Writer, m model.Movie) error {
 			p.printf("  %s\n", loc.Name)
 		}
 	}
+	if len(m.StandIns) > 0 {
+		p.println("Stood in:")
+		for _, s := range m.StandIns {
+			p.printf("  %s played %s, %s away\n", s.Shot.Name, s.Played.Name, model.FormatKM(s.KM))
+		}
+	}
 	writeIMDB(p, m.IMDBURL)
 	return p.err
 }

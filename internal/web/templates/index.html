@@ -306,6 +306,18 @@
       </div>
       {{end}}
 
+      {{if .StandIns}}
+      <h2>Stand-ins</h2>
+      <p class="standin-lede">On screen this is <strong>{{(index .StandIns 0).Played.Name}}</strong>.
+        The camera was really here:</p>
+      <div class="alternates standins">
+        {{range .StandIns}}
+        <a class="alt-pill" href="{{.Shot.MapsURL}}"><span>{{.Shot.Name}} <em>{{km .KM}} away</em></span></a>
+        {{end}}
+      </div>
+      <p class="muted"><a href="{{.GlobePath}}">See the arcs on the globe</a></p>
+      {{end}}
+
       {{if .Cast}}
       <h2>The cast</h2>
       <div class="shelf">

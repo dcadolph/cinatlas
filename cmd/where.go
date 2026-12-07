@@ -42,6 +42,7 @@ func runWhere(ctx context.Context, args []string) int {
 	} else {
 		movie.Locations = located.Filming
 		movie.SetIn = located.SetIn
+		movie.StandIns = located.StandIns
 	}
 	result := whereResult(movie)
 	if opt.JSON {
@@ -61,6 +62,7 @@ func whereResult(m *model.Movie) model.Movie {
 		Year:             m.Year,
 		Locations:        m.Locations,
 		SetIn:            m.SetIn,
+		StandIns:         m.StandIns,
 		IMDBURL:          m.IMDBURL,
 		IMDBLocationsURL: m.IMDBLocationsURL,
 	}

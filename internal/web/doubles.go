@@ -3,8 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -48,19 +46,6 @@ func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Stands = stands
 	s.render(w, http.StatusOK, "doubles.html", data)
-}
-
-// formatKM renders a distance in whole kilometers with thousands separators.
-func formatKM(km float64) string {
-	s := strconv.FormatFloat(km, 'f', 0, 64)
-	var b strings.Builder
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	return b.String() + " km"
 }
 
 // firstFilms returns at most n films, for a template that shows a sample while

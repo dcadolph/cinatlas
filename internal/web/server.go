@@ -97,7 +97,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"runtime":   formatRuntime,
 		"rating":    formatRating,
 		"shortDate": formatShortDate,
-		"km":        formatKM,
+		"km":        model.FormatKM,
 		"first":     firstFilms,
 		"add":       func(a, b int) int { return a + b },
 		"sub":       func(a, b int) int { return a - b },
@@ -615,6 +615,7 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) {
 	}
 	movie.Locations = located.Filming
 	movie.SetIn = located.SetIn
+	movie.StandIns = located.StandIns
 }
 
 // resolveShowID picks the series id from the id parameter or the top search
@@ -1019,6 +1020,10 @@ type globeData struct {
 	MovieURL string
 	// Pins is the JSON pin array, marshaled server-side from parsed data.
 	Pins template.JS
+	// StandIns is the JSON stand-in array: shoots that played another place.
+	StandIns template.JS
+	// HasStandIns reports that StandIns holds at least one stand-in.
+	HasStandIns bool
 }
 
 // personGlobeData is everything the person globe shell needs. Pins load
@@ -1061,6 +1066,8 @@ type globePin struct {
 	MovieURL string `json:"movieUrl,omitempty"`
 	// Role is the person's character or job on the title, person mode only.
 	Role string `json:"role,omitempty"`
+	// Played is the place in the story this shoot stood in for, movie mode only.
+	Played string `json:"played,omitempty"`
 }
 
 // pinsResponse is the JSON payload the person pins endpoint returns.
@@ -1109,6 +1116,10 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 	}
 	s.attachPlaces(ctx, movie)
 
+	played := make(map[string]string, len(movie.StandIns))
+	for _, st := range movie.StandIns {
+		played[st.Shot.Name] = st.Played.Name
+	}
 	pins := make([]globePin, 0, len(movie.Locations))
 	for _, loc := range movie.Locations {
 		if !loc.Resolved {
@@ -1118,11 +1129,22 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 			Name: loc.Name, Source: loc.Source,
 			Lat: loc.Latitude, Lon: loc.Longitude,
 			Maps: loc.MapsURL, Earth: loc.EarthURL,
+			Played: played[loc.Name],
 		})
 	}
 	raw, err := json.Marshal(pins)
 	if err != nil {
 		s.log.Error("pin marshal failed", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	standIns := movie.StandIns
+	if standIns == nil {
+		standIns = []model.StandIn{}
+	}
+	rawStandIns, err := json.Marshal(standIns)
+	if err != nil {
+		s.log.Error("stand-in marshal failed", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -1134,7 +1156,9 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 		MovieURL: movie.Path(),
 		// Safe as trusted JS: json.Marshal output of typed data, with HTML
 		// characters escaped by encoding/json.
-		Pins: template.JS(raw),
+		Pins:        template.JS(raw),
+		StandIns:    template.JS(rawStandIns),
+		HasStandIns: len(standIns) > 0,
 	})
 }
 

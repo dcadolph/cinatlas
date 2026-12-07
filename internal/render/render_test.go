@@ -39,11 +39,19 @@ func TestWhere(t *testing.T) {
 		Title:     "Fargo",
 		Year:      1996,
 		Locations: []model.Location{{Name: "Bismarck", MapsURL: "https://maps/x"}},
-		IMDBURL:   "https://www.imdb.com/title/tt0116282/",
+		SetIn:     []model.Location{{Name: "Fargo"}},
+		StandIns: []model.StandIn{{
+			Shot: model.Location{Name: "Bismarck"}, Played: model.Location{Name: "Fargo"}, KM: 1305.4,
+		}},
+		IMDBURL: "https://www.imdb.com/title/tt0116282/",
 	}
 	want := "Fargo (1996)\n" +
 		"Filmed in:\n" +
 		"  Bismarck  https://maps/x\n" +
+		"Set in:\n" +
+		"  Fargo\n" +
+		"Stood in:\n" +
+		"  Bismarck played Fargo, 1,305 km away\n" +
 		"IMDB: https://www.imdb.com/title/tt0116282/\n"
 	var b bytes.Buffer
 	if err := Where(&b, m); err != nil {

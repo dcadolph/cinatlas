@@ -1,0 +1,193 @@
+package wikidata
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+)
+
+// testPlace describes one place for a stand-in query fixture.
+type testPlace struct {
+	// Kind is filming or setting.
+	Kind string
+	// ID is the item id.
+	ID string
+	// Name is the label.
+	Name string
+	// Lat is the latitude, ignored when NoCoord is set.
+	Lat float64
+	// Lon is the longitude, ignored when NoCoord is set.
+	Lon float64
+	// NoCoord leaves the place without coordinates.
+	NoCoord bool
+	// Region is the region class the place belongs to, empty for none.
+	Region string
+	// Admin lists the places that hold this one administratively.
+	Admin []string
+	// Country lists the place's countries.
+	Country []string
+}
+
+// standInRows builds the bindings a stand-in query returns for the places,
+// one row per ancestor the way the query's optional union produces them.
+func standInRows(places ...testPlace) sparqlResponse {
+	const entity = "http://www.wikidata.org/entity/"
+	var r sparqlResponse
+	for _, p := range places {
+		base := map[string]sparqlValue{
+			"kind": {Value: p.Kind}, "place": {Value: entity + p.ID}, "placeLabel": {Value: p.Name},
+		}
+		if !p.NoCoord {
+			base["coord"] = sparqlValue{Value: fmt.Sprintf("Point(%g %g)", p.Lon, p.Lat)}
+		}
+		if p.Region != "" {
+			base["region"] = sparqlValue{Value: entity + p.Region}
+		}
+		emit := func(anc, kind string) {
+			row := make(map[string]sparqlValue, len(base)+2)
+			for k, v := range base {
+				row[k] = v
+			}
+			if anc != "" {
+				row["anc"] = sparqlValue{Value: entity + anc}
+				row["ancKind"] = sparqlValue{Value: kind}
+			}
+			r.Results.Bindings = append(r.Results.Bindings, row)
+		}
+		emit("", "")
+		for _, anc := range p.Admin {
+			emit(anc, "admin")
+		}
+		for _, anc := range p.Country {
+			emit(anc, "country")
+		}
+	}
+	return r
+}
+
+// Fixture places, with real coordinates.
+var (
+	boston   = testPlace{Kind: "setting", ID: "Q100", Name: "Boston", Lat: 42.36, Lon: -71.06, Admin: []string{"Q771"}, Country: []string{"Q30"}}
+	cambMA   = testPlace{Kind: "setting", ID: "Q49111", Name: "Cambridge", Lat: 42.37, Lon: -71.11, Admin: []string{"Q771"}, Country: []string{"Q30"}}
+	massSet  = testPlace{Kind: "setting", ID: "Q771", Name: "Massachusetts", Lat: 42.3, Lon: -71.8, Region: qUSState, Country: []string{"Q30"}}
+	tokyoSet = testPlace{Kind: "setting", ID: "Q1490", Name: "Tokyo", Lat: 35.68, Lon: 139.69, Country: []string{"Q17"}}
+	usaSet   = testPlace{Kind: "setting", ID: "Q30", Name: "United States", Lat: 39.8, Lon: -98.6, Region: qCountry}
+	toronto  = testPlace{Kind: "filming", ID: "Q172", Name: "Toronto", Lat: 43.65, Lon: -79.38, Admin: []string{"Q1904"}, Country: []string{"Q16"}}
+	uoft     = testPlace{Kind: "filming", ID: "Q180865", Name: "University of Toronto", Lat: 43.66, Lon: -79.40, Admin: []string{"Q172", "Q1904"}, Country: []string{"Q16"}}
+	bostonSh = testPlace{Kind: "filming", ID: "Q100", Name: "Boston", Lat: 42.36, Lon: -71.06, Admin: []string{"Q771"}, Country: []string{"Q30"}}
+	quincy   = testPlace{Kind: "filming", ID: "Q49195", Name: "Quincy", Lat: 42.25, Lon: -71.00, Admin: []string{"Q771"}, Country: []string{"Q30"}}
+	ontario  = testPlace{Kind: "filming", ID: "Q1904", Name: "Ontario", Lat: 50, Lon: -85, Region: qFirstLevel, Country: []string{"Q16"}}
+	canada   = testPlace{Kind: "filming", ID: "Q16", Name: "Canada", Lat: 56, Lon: -96, Region: qSovereignState}
+	losAng   = testPlace{Kind: "filming", ID: "Q65", Name: "Los Angeles", Lat: 34.05, Lon: -118.24, Admin: []string{"Q99"}, Country: []string{"Q30"}}
+)
+
+// standInPair is the comparable core of a stand-in.
+type standInPair struct {
+	// Shot is the shooting place name.
+	Shot string
+	// Played is the played place name.
+	Played string
+}
+
+// TestStandIns checks which shoots count as standing in for the story's place.
+func TestStandIns(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Places     []testPlace
+		WantPairs  []standInPair
+		WantMinKM  float64
+		WantMaxKM  float64
+		WantLatest string
+	}{{ // Test 0: A shoot far from the one setting played it.
+		Places:    []testPlace{boston, toronto},
+		WantPairs: []standInPair{{Shot: "Toronto", Played: "Boston"}},
+		WantMinKM: 650, WantMaxKM: 720,
+	}, { // Test 1: A shoot at the setting itself plays itself.
+		Places: []testPlace{boston, bostonSh},
+	}, { // Test 2: A shoot within the same city's reach plays itself.
+		Places: []testPlace{boston, quincy},
+	}, { // Test 3: Settings in two regions cannot say which one the shoot played.
+		Places: []testPlace{boston, tokyoSet, toronto},
+	}, { // Test 4: A shoot recorded only as a state or a country stands in for nothing.
+		Places: []testPlace{boston, ontario, canada},
+	}, { // Test 5: The more precise of two nested shoots is kept.
+		Places:    []testPlace{boston, toronto, uoft},
+		WantPairs: []standInPair{{Shot: "University of Toronto", Played: "Boston"}},
+		WantMinKM: 650, WantMaxKM: 720,
+	}, { // Test 6: A whole country is never the place played.
+		Places: []testPlace{usaSet, toronto},
+	}, { // Test 7: A state around the city is broad, so the city is the place played.
+		Places:    []testPlace{massSet, boston, toronto},
+		WantPairs: []standInPair{{Shot: "Toronto", Played: "Boston"}},
+		WantMinKM: 650, WantMaxKM: 720,
+	}, { // Test 8: A shoot inside a country the story names is explained by it.
+		Places:    []testPlace{usaSet, boston, losAng, toronto},
+		WantPairs: []standInPair{{Shot: "Toronto", Played: "Boston"}},
+		WantMinKM: 650, WantMaxKM: 720,
+	}, { // Test 9: Two settings in one region meet at one place.
+		Places:    []testPlace{boston, cambMA, toronto},
+		WantPairs: []standInPair{{Shot: "Toronto", Played: "Boston"}},
+		WantMinKM: 650, WantMaxKM: 720,
+	}, { // Test 10: A setting without coordinates leaves the region unknown.
+		Places: []testPlace{boston, {Kind: "setting", ID: "Q9", Name: "Gotham", NoCoord: true}, toronto},
+	}, { // Test 11: No settings at all means nothing was played.
+		Places: []testPlace{toronto},
+	}, { // Test 12: Farthest stand-ins come first.
+		Places: []testPlace{boston, toronto, losAng},
+		WantPairs: []standInPair{
+			{Shot: "Los Angeles", Played: "Boston"}, {Shot: "Toronto", Played: "Boston"},
+		},
+		WantMinKM: 650, WantMaxKM: 4200,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := standInRows(test.Places...).standIns()
+			pairs := make([]standInPair, 0, len(got))
+			for _, s := range got {
+				pairs = append(pairs, standInPair{Shot: s.Shot.Name, Played: s.Played.Name})
+				if s.KM < test.WantMinKM || s.KM > test.WantMaxKM {
+					t.Errorf("%s to %s is %.0f km, want %.0f to %.0f", s.Shot.Name, s.Played.Name,
+						s.KM, test.WantMinKM, test.WantMaxKM)
+				}
+				if !s.Shot.Resolved || !s.Played.Resolved || s.Shot.MapsURL == "" {
+					t.Errorf("stand-in %+v lacks resolved places", s)
+				}
+			}
+			if diff := cmp.Diff(test.WantPairs, pairs, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("stand-ins mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestResolveKeepsPlacesWhenStandInsFail checks that a failed stand-in lookup
+// leaves the title's places intact.
+func TestResolveKeepsPlacesWhenStandInsFail(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Query().Get("query"), "?region") {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":{"bindings":[` +
+			`{"kind":{"value":"filming"},"placeLabel":{"value":"Toronto"},` +
+			`"coord":{"value":"Point(-79.38 43.65)"}}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	got, err := New(WithEndpoint(srv.URL)).Resolve(t.Context(), "tt0119217")
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(got.Filming) != 1 || got.Filming[0].Name != "Toronto" {
+		t.Errorf("Filming = %+v, want Toronto", got.Filming)
+	}
+	if len(got.StandIns) != 0 {
+		t.Errorf("StandIns = %+v, want none after a failed lookup", got.StandIns)
+	}
+}

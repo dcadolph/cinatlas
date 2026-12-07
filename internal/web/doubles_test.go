@@ -82,25 +82,3 @@ func TestDoublesCountsAllFilms(t *testing.T) {
 		t.Errorf("firstFilms shortened a list under the cap to %d", len(short))
 	}
 }
-
-// TestFormatKM checks the distance helper the card headline uses.
-func TestFormatKM(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		In   float64
-		Want string
-	}{ // Test 0 through 3: separators appear only above a thousand.
-		{In: 66, Want: "66 km"},
-		{In: 3904, Want: "3,904 km"},
-		{In: 18257, Want: "18,257 km"},
-		{In: 0, Want: "0 km"},
-	}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			if got := formatKM(test.In); got != test.Want {
-				t.Errorf("formatKM(%v) = %q, want %q", test.In, got, test.Want)
-			}
-		})
-	}
-}

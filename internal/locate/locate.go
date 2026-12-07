@@ -30,6 +30,8 @@ type Located struct {
 	Filming []model.Location
 	// SetIn lists where the story takes place.
 	SetIn []model.Location
+	// StandIns lists the filming places that played a different place in the story.
+	StandIns []model.StandIn
 }
 
 // Locator answers merged place facts for an IMDB title id.
@@ -264,7 +266,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if len(merged) > maxLocations {
 		merged = merged[:maxLocations]
 	}
-	return &Located{Filming: merged, SetIn: facts.SetIn}, nil
+	return &Located{Filming: merged, SetIn: facts.SetIn, StandIns: facts.StandIns}, nil
 }
 
 // mergeLocations folds mined places into the base list. A mined place with

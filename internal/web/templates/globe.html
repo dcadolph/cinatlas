@@ -49,6 +49,32 @@
   .globe-title a { color: var(--gold); text-decoration: none; }
   .globe-title a:hover { text-decoration: underline; }
   #map { position: fixed; inset: 0; background: #05060a; }
+  /* The map key sits low on the left, clear of the controls and the credits. */
+  .globe-legend {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(12, 14, 20, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font: 12px/1.4 -apple-system, sans-serif;
+    color: var(--dim);
+  }
+  .key-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 8px;
+    border-radius: 50%;
+    vertical-align: -1px;
+  }
+  .key-shot { background: #e8b13c; box-shadow: 0 0 6px 2px rgba(232, 177, 60, 0.55); }
+  .key-played { width: 7px; height: 7px; border: 2px solid #9fd0ff; box-shadow: 0 0 6px 2px rgba(120, 180, 255, 0.5); }
   /* Cinematic vignette floats above the map, below the controls. */
   body::after {
     content: "";
@@ -210,8 +236,15 @@
   <a class="brand" href="/">cin<b>•</b>atlas</a>
   <span class="globe-title">{{.Title}}{{if .Year}} ({{.Year}}){{end}} · <a href="{{.MovieURL}}">back to the {{if .IsTV}}series{{else}}film{{end}}</a></span>
 </header>
+{{if .HasStandIns}}
+<div class="globe-legend" aria-label="Map key">
+  <span><i class="key-dot key-shot"></i>Where the camera was</span>
+  <span><i class="key-dot key-played"></i>Where the story says it is</span>
+</div>
+{{end}}
 <div id="map" data-globe data-mode="movie"></div>
 <script id="movie-pins" type="application/json">{{.Pins}}</script>
+<script id="movie-standins" type="application/json">{{.StandIns}}</script>
 
 {{else}}
 <header class="globe-bar">

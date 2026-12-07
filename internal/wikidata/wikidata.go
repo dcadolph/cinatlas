@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -69,6 +70,9 @@ type Result struct {
 	Countries []model.Location
 	// ArticleTitle is the English Wikipedia article title, empty when none.
 	ArticleTitle string
+	// StandIns lists the filming places that played a different place in the
+	// story, empty when the lookup failed or found none.
+	StandIns []model.StandIn
 }
 
 // Resolver answers place facts for an IMDB title id.
@@ -158,6 +162,17 @@ func (c *HTTPClient) Resolve(ctx context.Context, imdbID string) (*Result, error
 	if imdbID == "" {
 		return &Result{}, nil
 	}
+	type standIns struct {
+		// list is the stand-ins found.
+		list []model.StandIn
+		// err is the lookup error, nil on success.
+		err error
+	}
+	standCh := make(chan standIns, 1)
+	go func() {
+		list, err := c.StandIns(ctx, imdbID)
+		standCh <- standIns{list: list, err: err}
+	}()
 	q := url.Values{
 		"query":  {placeQuery(imdbID)},
 		"format": {"json"},
@@ -180,7 +195,15 @@ func (c *HTTPClient) Resolve(ctx context.Context, imdbID string) (*Result, error
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, fmt.Errorf("%w: decode: %w", ErrRequest, err)
 	}
-	return out.result(), nil
+	result := out.result()
+	// Stand-ins enrich the page and never block it, so a failed lookup leaves
+	// them out rather than failing the title.
+	if got := <-standCh; got.err != nil {
+		logutil.FromContext(ctx).Warn("stand-in lookup failed", "imdbId", imdbID, "err", got.err)
+	} else {
+		result.StandIns = got.list
+	}
+	return result, nil
 }
 
 // FilmsAt returns films whose recorded filming locations match the named

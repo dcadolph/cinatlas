@@ -23,14 +23,20 @@ import (
 // fakeAtlas answers fixed place facts in both directions.
 type fakeAtlas struct{}
 
-// Locate returns fixed filming and setting facts.
+// Locate returns fixed filming and setting facts, with Toronto standing in
+// for Chicago.
 func (fakeAtlas) Locate(_ context.Context, _ string) (*locate.Located, error) {
+	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
 	return &locate.Located{
 		Filming: []model.Location{
 			model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24),
 			model.ResolvedLocation("Venice Beach", "wikipedia", 33.985, -118.47),
+			toronto,
 		},
 		SetIn: []model.Location{model.UnresolvedLocation("Los Angeles", "wikidata")},
+		StandIns: []model.StandIn{{
+			Shot: toronto, Played: model.ResolvedLocation("Chicago", "wikidata", 41.88, -87.63), KM: 701,
+		}},
 	}, nil
 }
 
@@ -246,7 +252,10 @@ func TestPages(t *testing.T) {
 		},
 	}, { // Test 2: Movie page by id skips search.
 		Path: "/movie?id=1", WantStatus: http.StatusOK,
-		WantContains: []string{"Heat", "Al Pacino"},
+		WantContains: []string{
+			"Heat", "Al Pacino", "Stand-ins", "On screen this is <strong>Chicago</strong>",
+			"Toronto <em>701 km away</em>", "See the arcs on the globe", "/globe?id=1",
+		},
 	}, { // Test 3: Person page renders a poster-shelf filmography with movie
 		// links and sort and decade controls.
 		Path: "/person?q=mann", WantStatus: http.StatusOK,
@@ -269,6 +278,8 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"maplibre-gl", "Los Angeles", "Venice Beach",
 			"back to the film", "/movie?id=1",
+			`"played":"Chicago"`, `id="movie-standins"`, `"km":701`,
+			"Where the camera was", "Where the story says it is",
 		},
 	}, { // Test 8: Place page renders the shelf, pagination, and controls.
 		Path: "/place?q=los+angeles", WantStatus: http.StatusOK,

@@ -1,5 +1,6 @@
 // globe.js drives the cinatlas globe in four modes. Movie mode reads its pins
-// from an inline JSON block. Person mode fetches every filming pin across a
+// from an inline JSON block, and draws an arc from every shoot that stood in
+// for another place to the place it played. Person mode fetches every filming pin across a
 // person's scoped filmography from /globe/pins and supports live filtering and
 // a focused/all scope toggle. Landing mode shows a slowly turning globe behind
 // the "whose atlas?" prompt. Home mode turns a globe of famous filming places
@@ -102,7 +103,10 @@
     return;
   }
   if (mode === "movie") {
-    map.on("load", function () { addPins(readPins("movie-pins"), false); });
+    map.on("load", function () {
+      var played = addStandIns(readPins("movie-standins"));
+      addPins(readPins("movie-pins"), false, played);
+    });
     return;
   }
   if (mode === "person") {
@@ -378,69 +382,169 @@
   // addPins drops a marker for every pin, frames them, and returns filter
   // entries pairing each marker with its lowercased search text. When
   // clickable is true a marker click opens its title page.
-  function addPins(pins, clickable) {
+  function addPins(pins, clickable, extra) {
+    var all = pins.concat(extra || []);
     var bounds = new maplibregl.LngLatBounds();
-    var west = westEdge(pins);
-    pins.forEach(function (pin) {
+    var west = westEdge(all);
+    all.forEach(function (pin) {
       bounds.extend([pin.lon < west ? pin.lon + 360 : pin.lon, pin.lat]);
     });
     var entries = placeMarkers(pins, buildPopup, function (pin) { return clickable ? pin.movieUrl : ""; });
-    frame(pins, bounds);
+    frame(all, bounds);
     return entries;
   }
 
-  // addSpotLayers draws the home globe's famous places on the map itself, a
-  // soft glow under a bright core, so they turn in step with the globe instead
-  // of trailing it the way page elements do. Hovering a place opens its card
-  // and clicking opens its page. A touch screen has no hover, so there the
-  // first tap opens the card, a second tap on the same place opens its page,
-  // and a tap on open ground closes the card.
+  // addSpotLayers draws the home globe's famous places on the map itself, so
+  // they turn in step with the globe instead of trailing it the way page
+  // elements do. Hovering a place opens its card and clicking opens its page.
   function addSpotLayers(pins) {
-    map.addSource("spots", {
+    addGlowPoints("spot", pins, { glow: "#e8b13c", core: "#ffe2a0", ring: "rgba(255, 231, 179, 0.4)" });
+    pointCards("spot", pins, buildSpotPopup, function (pin) { return pin.place; });
+  }
+
+  // addStandIns draws an arc from every shoot that stood in for another place
+  // to the place it played, and marks the played places in a cool blue that
+  // sets them apart from the gold shoots. It returns the played places, so the
+  // camera can frame them with the pins.
+  function addStandIns(standIns) {
+    if (!standIns.length) {
+      return [];
+    }
+    var played = [];
+    var byName = {};
+    standIns.forEach(function (st) {
+      var p = byName[st.played.name];
+      if (!p) {
+        p = { name: st.played.name, lat: st.played.latitude, lon: st.played.longitude, shots: [] };
+        byName[p.name] = p;
+        played.push(p);
+      }
+      p.shots.push({ name: st.shot.name, km: st.km });
+    });
+    map.addSource("arcs", {
       type: "geojson",
       data: {
         type: "FeatureCollection",
-        features: pins.map(function (pin, i) {
+        features: standIns.map(function (st) {
           return {
             type: "Feature",
-            id: i,
             properties: {},
-            geometry: { type: "Point", coordinates: [pin.lon, pin.lat] }
+            geometry: {
+              type: "LineString",
+              coordinates: greatCircle([st.shot.longitude, st.shot.latitude],
+                [st.played.longitude, st.played.latitude])
+            }
           };
         })
       }
     });
-    var hot = ["boolean", ["feature-state", "hot"], false];
     map.addLayer({
-      id: "spot-glow",
+      id: "arcs-line",
+      type: "line",
+      source: "arcs",
+      layout: { "line-cap": "round" },
+      paint: { "line-color": "#9fd0ff", "line-width": 1.6, "line-opacity": 0.8, "line-dasharray": [2, 2] }
+    });
+    // A story's place is often where some filming happened too, so it is
+    // drawn as a ring around the spot, which stays in sight and in reach
+    // around the gold pins inside it.
+    addGlowPoints("played", played, { glow: "#78b4ff", ring: "#9fd0ff", hollow: true });
+    pointCards("played", played, buildPlayedPopup, function () { return ""; });
+    return played;
+  }
+
+  // greatCircle returns the points along the shortest path over the Earth
+  // between two [lon, lat] points, so an arc follows the globe's curve.
+  // Longitudes are unwrapped so a path over the date line does not jump.
+  function greatCircle(a, b) {
+    var r = Math.PI / 180;
+    var lat1 = a[1] * r, lon1 = a[0] * r, lat2 = b[1] * r, lon2 = b[0] * r;
+    var h = Math.pow(Math.sin((lat2 - lat1) / 2), 2) +
+      Math.cos(lat1) * Math.cos(lat2) * Math.pow(Math.sin((lon2 - lon1) / 2), 2);
+    var d = 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+    if (d === 0) {
+      return [a, b];
+    }
+    var steps = 64;
+    var pts = [];
+    for (var i = 0; i <= steps; i++) {
+      var f = i / steps;
+      var wa = Math.sin((1 - f) * d) / Math.sin(d);
+      var wb = Math.sin(f * d) / Math.sin(d);
+      var x = wa * Math.cos(lat1) * Math.cos(lon1) + wb * Math.cos(lat2) * Math.cos(lon2);
+      var y = wa * Math.cos(lat1) * Math.sin(lon1) + wb * Math.cos(lat2) * Math.sin(lon2);
+      var z = wa * Math.sin(lat1) + wb * Math.sin(lat2);
+      var lon = Math.atan2(y, x) / r;
+      if (pts.length) {
+        var prev = pts[pts.length - 1][0];
+        while (lon - prev > 180) { lon -= 360; }
+        while (lon - prev < -180) { lon += 360; }
+      }
+      pts.push([lon, Math.atan2(z, Math.sqrt(x * x + y * y)) / r]);
+    }
+    return pts;
+  }
+
+  // addGlowPoints draws points as map layers named after prefix: a soft glow
+  // under a bright core, or under an open ring when colors.hollow is set, and
+  // an unseen ring around each that takes the pointer and the finger, so a
+  // point is as easy to touch as a button though it is drawn small. A point
+  // lights up while its feature state is hot.
+  function addGlowPoints(prefix, points, colors) {
+    map.addSource(prefix, {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: points.map(function (p, i) {
+          return { type: "Feature", id: i, properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } };
+        })
+      }
+    });
+    var hot = ["boolean", ["feature-state", "hot"], false];
+    var hollow = !!colors.hollow;
+    map.addLayer({
+      id: prefix + "-glow",
       type: "circle",
-      source: "spots",
+      source: prefix,
       paint: {
-        "circle-radius": ["case", hot, 18, 12],
-        "circle-color": "#e8b13c",
-        "circle-opacity": ["case", hot, 0.8, 0.5],
+        "circle-radius": hollow ? ["case", hot, 30, 24] : ["case", hot, 18, 12],
+        "circle-color": colors.glow,
+        "circle-opacity": hollow ? ["case", hot, 0.45, 0.25] : ["case", hot, 0.8, 0.5],
         "circle-blur": 1
       }
     });
     map.addLayer({
-      id: "spot-core",
+      id: prefix + "-core",
       type: "circle",
-      source: "spots",
-      paint: {
+      source: prefix,
+      paint: hollow ? {
+        "circle-radius": ["case", hot, 15, 13],
+        "circle-opacity": 0,
+        "circle-stroke-width": ["case", hot, 3, 2],
+        "circle-stroke-color": colors.ring
+      } : {
         "circle-radius": ["case", hot, 6.5, 4.5],
-        "circle-color": "#ffe2a0",
+        "circle-color": colors.core,
         "circle-stroke-width": 1.5,
-        "circle-stroke-color": "rgba(255, 231, 179, 0.4)"
+        "circle-stroke-color": colors.ring
       }
     });
-    // An unseen ring around each place takes the pointer and the finger, so a
-    // place is as easy to touch as a button though it is drawn small.
     map.addLayer({
-      id: "spot-hit",
+      id: prefix + "-hit",
       type: "circle",
-      source: "spots",
-      paint: { "circle-radius": 20, "circle-opacity": 0 }
+      source: prefix,
+      paint: { "circle-radius": hollow ? 24 : 20, "circle-opacity": 0 }
     });
+  }
+
+  // pointCards opens a card made by build for the point under the pointer, and
+  // keeps it open while the pointer crosses onto it, so its links can be
+  // clicked. A click opens the page link returns for the point, if any. A
+  // touch screen has no hover, so there the first tap opens the card, a second
+  // tap on the same point follows its link, and a tap on open ground closes
+  // the card. The globe holds still while a card is open.
+  function pointCards(prefix, points, build, link) {
+    var hitLayer = prefix + "-hit";
     var touch = window.matchMedia && window.matchMedia("(hover: none)").matches;
     var popup = new maplibregl.Popup({ offset: 14, closeButton: false });
     var current = -1;
@@ -449,7 +553,7 @@
     var shut = function () {
       clearTimeout(timer);
       if (current >= 0) {
-        map.setFeatureState({ source: "spots", id: current }, { hot: false });
+        map.setFeatureState({ source: prefix, id: current }, { hot: false });
       }
       current = -1;
       popup.remove();
@@ -465,12 +569,12 @@
         return;
       }
       if (current >= 0) {
-        map.setFeatureState({ source: "spots", id: current }, { hot: false });
+        map.setFeatureState({ source: prefix, id: current }, { hot: false });
       }
       current = i;
-      map.setFeatureState({ source: "spots", id: i }, { hot: true });
+      map.setFeatureState({ source: prefix, id: i }, { hot: true });
       spin.pin(true);
-      popup.setLngLat([pins[i].lon, pins[i].lat]).setDOMContent(buildSpotPopup(pins[i])).addTo(map);
+      popup.setLngLat([points[i].lon, points[i].lat]).setDOMContent(build(points[i])).addTo(map);
       var card = popup.getElement();
       if (card && !card.hasAttribute("data-hover")) {
         card.setAttribute("data-hover", "");
@@ -478,22 +582,22 @@
         card.addEventListener("mouseleave", close);
       }
     };
-    map.on("mousemove", "spot-hit", function (e) {
+    map.on("mousemove", hitLayer, function (e) {
       map.getCanvas().style.cursor = "pointer";
       if (!touch) {
         open(e.features[0].id);
       }
     });
-    map.on("mouseleave", "spot-hit", function () {
+    map.on("mouseleave", hitLayer, function () {
       map.getCanvas().style.cursor = "";
       if (!touch) {
         close();
       }
     });
     map.on("click", function (e) {
-      var hit = map.queryRenderedFeatures(e.point, { layers: ["spot-hit"] });
+      var hit = map.queryRenderedFeatures(e.point, { layers: [hitLayer] });
       if (!hit.length) {
-        if (touch) {
+        if (touch && current >= 0) {
           shut();
         }
         return;
@@ -503,7 +607,10 @@
         open(i);
         return;
       }
-      window.location = pins[i].place;
+      var href = link(points[i]);
+      if (href) {
+        window.location = href;
+      }
     });
   }
 
@@ -609,6 +716,12 @@
       }
       box.appendChild(film);
     }
+    if (pin.played) {
+      var played = document.createElement("div");
+      played.className = "played";
+      played.textContent = "Played " + pin.played + " on screen.";
+      box.appendChild(played);
+    }
     var links = document.createElement("div");
     links.className = "links";
     [["Maps ↗", pin.maps], ["Earth ↗", pin.earth]].forEach(function (pair) {
@@ -623,6 +736,27 @@
       links.appendChild(a);
     });
     box.appendChild(links);
+    return box;
+  }
+
+  // buildPlayedPopup renders the hover card for a place a film's story is set
+  // in, naming the shoots that stood in for it and how far away they were.
+  function buildPlayedPopup(p) {
+    var box = document.createElement("div");
+    box.className = "pin-popup";
+    var name = document.createElement("b");
+    name.textContent = p.name;
+    box.appendChild(name);
+    var note = document.createElement("div");
+    note.className = "played";
+    note.textContent = "Where the story says it is.";
+    box.appendChild(note);
+    var list = document.createElement("div");
+    list.className = "film";
+    list.textContent = "Shot instead in " + p.shots.map(function (s) {
+      return s.name + " (" + Math.round(s.km).toLocaleString("en-US") + " km away)";
+    }).join(", ") + ".";
+    box.appendChild(list);
     return box;
   }
 

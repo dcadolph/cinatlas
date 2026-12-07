@@ -593,6 +593,9 @@ h2::after {
 .globe-btn:hover { text-decoration: none; }
 
 .setin { margin-bottom: 4px; }
+.standin-lede { margin: 0 0 10px; color: var(--dim); font-size: 15px; }
+.standin-lede strong { color: var(--fg); }
+.standins { margin-bottom: 4px; }
 
 .map-frame {
   border-radius: 12px;
