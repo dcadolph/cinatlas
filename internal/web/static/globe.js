@@ -106,7 +106,7 @@
   }
   if (home) {
     map.on("load", function () {
-      addSpotLayers(readPins("home-pins"));
+      addSpotLayers(todaysSpots(readPins("home-pins")));
       spin.start(true);
     });
     return;
@@ -322,6 +322,21 @@
         duration: reduceMotion ? 0 : diveMs, essential: true });
     };
     return ctl;
+  }
+
+  // todaysSpots returns the home pins picked for the viewer's local date. The
+  // page carries several days of picks, so the set turns over at the viewer's
+  // own midnight however long the edge has held the page. The server's date
+  // stands in when the viewer's is not carried.
+  function todaysSpots(data) {
+    if (!data || !data.spots || !data.days) {
+      return [];
+    }
+    var now = new Date();
+    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    var day = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
+    var picks = data.days[day] || data.days[data.today] || [];
+    return picks.map(function (i) { return data.spots[i]; }).filter(Boolean);
   }
 
   // readPins parses an inline pin block written by the page template.

@@ -464,7 +464,7 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 // each best effort.
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	pins, err := homePinsJS()
+	pins, err := homePinsJS(time.Now())
 	if err != nil {
 		s.log.Error("home pins failed", "err", err)
 	}

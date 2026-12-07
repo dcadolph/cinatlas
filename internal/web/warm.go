@@ -13,10 +13,10 @@ import (
 const warmPause = 2 * time.Second
 
 // warmPages lists the pages a first-time visitor reaches in one click: the
-// home page, its question links, the place behind every home globe pin, and
-// the body doubles examples. None of them asks the content warning service,
-// whose monthly quota is small.
-func warmPages() []string {
+// home page, its question links, the place behind every pin the home globe
+// carries as of now, and the body doubles examples. None of them asks the
+// content warning service, whose monthly quota is small.
+func warmPages(now time.Time) []string {
 	pages := []string{
 		"/",
 		"/movie?q=Fargo",
@@ -25,7 +25,7 @@ func warmPages() []string {
 		"/doubles?q=Toronto",
 		"/doubles?q=New+York+City&reverse=1",
 	}
-	for _, spot := range homeSpots() {
+	for _, spot := range buildHomePins(now).Spots {
 		pages = append(pages, spot.Place)
 	}
 	return pages
@@ -61,7 +61,7 @@ func (s *Server) Warm(ctx context.Context, interval time.Duration) {
 // warmOnce builds every warm page once, waiting pause between pages, and
 // returns how many answered OK.
 func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.Duration) int {
-	paths := warmPages()
+	paths := warmPages(time.Now())
 	for _, name := range warmPeople() {
 		people, err := s.tmdb.SearchPerson(ctx, name)
 		if err != nil || len(people) == 0 {

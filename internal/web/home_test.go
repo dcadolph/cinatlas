@@ -2,23 +2,33 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
-// TestHomeSpots checks that every home globe spot names a place, sits on a
-// real coordinate, names at least one film, links its own place page, and
-// appears once.
-func TestHomeSpots(t *testing.T) {
+// TestHomePool checks that every pool spot names a place, sits on a real
+// coordinate, names at least one film, links its own place page, belongs to a
+// known region and a country, and appears once, and that every region holds
+// more spots than it shows in a day, so the globe changes from day to day.
+func TestHomePool(t *testing.T) {
 	t.Parallel()
-	spots := homeSpots()
-	if len(spots) < 12 {
-		t.Fatalf("homeSpots returned %d spots, want at least 12 to fill the globe", len(spots))
+	pool := homePool()
+	daily := make(map[string]int, len(homeRegions))
+	for _, region := range homeRegions {
+		daily[region.Name] = region.Daily
 	}
+	held := make(map[string]int)
 	seen := make(map[string]bool)
+	country := regexp.MustCompile(`^[A-Z]{2}$`)
 	south := false
-	for _, spot := range spots {
+	for _, spot := range pool {
 		if strings.TrimSpace(spot.Name) == "" {
 			t.Errorf("spot %+v has no name", spot)
 		}
@@ -39,24 +49,147 @@ func TestHomeSpots(t *testing.T) {
 		if err != nil || u.Path != "/place" || u.Query().Get("q") != spot.Name {
 			t.Errorf("spot %q links %q, want its own place page", spot.Name, spot.Place)
 		}
+		if _, ok := daily[spot.Region]; !ok {
+			t.Errorf("spot %q has unknown region %q", spot.Name, spot.Region)
+		}
+		if !country.MatchString(spot.Country) {
+			t.Errorf("spot %q has country %q, want a two-letter code", spot.Name, spot.Country)
+		}
+		held[spot.Region]++
+	}
+	for _, region := range homeRegions {
+		if held[region.Name] <= region.Daily {
+			t.Errorf("region %q holds %d spots and shows %d a day, want more held than shown",
+				region.Name, held[region.Name], region.Daily)
+		}
 	}
 	if !south {
 		t.Error("no spot lies south of the equator, so half the globe turns past empty")
 	}
 }
 
-// TestHomePinsJS checks that the inline pin block parses back to the spots.
+// TestPickHomeSpots checks one day's pick: every region shows its daily share,
+// no spot repeats, and a region spreads across as many countries as it can.
+func TestPickHomeSpots(t *testing.T) {
+	t.Parallel()
+	pool := homePool()
+	tests := []struct {
+		Day string
+	}{{ // Test 0: An ordinary day.
+		Day: "2026-12-07",
+	}, { // Test 1: A leap day.
+		Day: "2028-02-29",
+	}, { // Test 2: The first day of a year.
+		Day: "2027-01-01",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			picks := pickHomeSpots(pool, test.Day)
+			if diff := cmp.Diff(picks, pickHomeSpots(pool, test.Day)); diff != "" {
+				t.Errorf("same day picked differently (-first +second):\n%s", diff)
+			}
+			shown := make(map[string]int)
+			countries := make(map[string]map[string]bool)
+			seen := make(map[int]bool)
+			for _, i := range picks {
+				if seen[i] {
+					t.Errorf("spot %q picked twice", pool[i].Name)
+				}
+				seen[i] = true
+				spot := pool[i]
+				shown[spot.Region]++
+				if countries[spot.Region] == nil {
+					countries[spot.Region] = make(map[string]bool)
+				}
+				countries[spot.Region][spot.Country] = true
+			}
+			for _, region := range homeRegions {
+				if shown[region.Name] != region.Daily {
+					t.Errorf("region %q shows %d spots, want %d", region.Name, shown[region.Name], region.Daily)
+				}
+				held := make(map[string]bool)
+				for _, spot := range pool {
+					if spot.Region == region.Name {
+						held[spot.Country] = true
+					}
+				}
+				want := min(region.Daily, len(held))
+				if got := len(countries[region.Name]); got != want {
+					t.Errorf("region %q spans %d countries, want %d", region.Name, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestPickHomeSpotsRotates checks that the set changes from one day to the
+// next and that every spot in the pool comes up within a season.
+func TestPickHomeSpotsRotates(t *testing.T) {
+	t.Parallel()
+	pool := homePool()
+	start := time.Date(2026, time.December, 7, 0, 0, 0, 0, time.UTC)
+	shown := make(map[int]bool)
+	var last []int
+	for d := range 120 {
+		picks := pickHomeSpots(pool, homeDay(start.AddDate(0, 0, d)))
+		if last != nil && slices.Equal(picks, last) {
+			t.Errorf("day %d repeats the day before", d)
+		}
+		last = picks
+		for _, i := range picks {
+			shown[i] = true
+		}
+	}
+	for i, spot := range pool {
+		if !shown[i] {
+			t.Errorf("spot %q never shows in 120 days", spot.Name)
+		}
+	}
+}
+
+// TestHomePinsJS checks that the inline pin block parses back, carries the day
+// before the server's date through two days after it, and that each day's
+// picks point at the spots that day picks.
 func TestHomePinsJS(t *testing.T) {
 	t.Parallel()
-	raw, err := homePinsJS()
+	now := time.Date(2026, time.December, 7, 23, 30, 0, 0, time.UTC)
+	raw, err := homePinsJS(now)
 	if err != nil {
 		t.Fatalf("homePinsJS: %v", err)
 	}
-	var got []homeSpot
+	var got homePins
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("home pins do not parse: %v", err)
 	}
-	if len(got) != len(homeSpots()) {
-		t.Errorf("home pins hold %d spots, want %d", len(got), len(homeSpots()))
+	if got.Today != "2026-12-07" {
+		t.Errorf("today is %q, want 2026-12-07", got.Today)
+	}
+	var days []string
+	for day := range got.Days {
+		days = append(days, day)
+	}
+	slices.Sort(days)
+	if diff := cmp.Diff([]string{"2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"}, days); diff != "" {
+		t.Errorf("carried days mismatch (-want +got):\n%s", diff)
+	}
+	pool := homePool()
+	for day, picks := range got.Days {
+		var want, names []string
+		for _, i := range pickHomeSpots(pool, day) {
+			want = append(want, pool[i].Name)
+		}
+		for _, j := range picks {
+			if j < 0 || j >= len(got.Spots) {
+				t.Fatalf("day %s points at spot %d of %d", day, j, len(got.Spots))
+			}
+			names = append(names, got.Spots[j].Name)
+		}
+		if diff := cmp.Diff(want, names); diff != "" {
+			t.Errorf("day %s picks mismatch (-want +got):\n%s", day, diff)
+		}
+	}
+	if strings.Contains(string(raw), `"Region"`) || strings.Contains(string(raw), `"region"`) {
+		t.Error("inline pins carry the region, which only the server needs")
 	}
 }
