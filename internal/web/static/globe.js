@@ -303,6 +303,18 @@
     return style;
   }
 
+  // globeZoom returns the zoom at which the whole globe, facing latitude lat,
+  // fills most of the space left inside box, the padding around the open part
+  // of the map. MapLibre draws the globe larger by 1 / cos(lat) away from the
+  // equator, so the zoom drops by the same factor to keep its size.
+  function globeZoom(box, lat) {
+    var w = (mapEl.clientWidth || window.innerWidth) - box.left - box.right;
+    var h = (mapEl.clientHeight || window.innerHeight) - box.top - box.bottom;
+    var side = Math.max(160, Math.min(w, h));
+    var shrink = Math.cos(Math.max(-75, Math.min(75, lat)) * Math.PI / 180);
+    return Math.max(map.getMinZoom(), Math.log2((0.9 * side * Math.PI * shrink) / 512));
+  }
+
   // startCenter faces a title's pins from the first frame, so its globe dives
   // straight down to them as soon as it loads, with no turn first.
   function startCenter() {
@@ -1335,7 +1347,20 @@
           pad = window.innerWidth > 720 ? { top: 90, bottom: 90, left: 380, right: 90 }
             : { top: Math.round(mount.getBoundingClientRect().bottom) + 24, bottom: 50, left: 40, right: 40 };
         }
-        map.fitBounds(bounds, { padding: pad, maxZoom: 10, pitch: person ? 12 : 0, duration: ms, essential: true });
+        var box = typeof pad === "number" ? { top: pad, bottom: pad, left: pad, right: pad } : pad;
+        var close = map.cameraForBounds(bounds, { padding: pad, maxZoom: 10 });
+        var middle = centroid(pins);
+        var whole = globeZoom(box, middle[1]);
+        if (!close || close.zoom < whole) {
+          // Pins spread over much of the world cannot be framed closer than
+          // the whole Earth, and fitting them anyway shrinks the globe to a
+          // dot. Face their middle with the globe filling the open space.
+          // Padding keeps the camera's true center on the pins: an offset
+          // would move it toward a pole, where the globe draws far larger.
+          map.flyTo({ center: middle, zoom: whole, pitch: 0, padding: box, duration: ms, essential: true });
+        } else {
+          map.fitBounds(bounds, { padding: pad, maxZoom: 10, pitch: person ? 12 : 0, duration: ms, essential: true });
+        }
       } else {
         map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 5.5, duration: ms, essential: true });
       }
