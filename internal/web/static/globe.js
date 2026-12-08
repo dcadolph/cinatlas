@@ -51,7 +51,7 @@
 
   var map = new maplibregl.Map({
     container: "map",
-    center: [-40, 18],
+    center: startCenter(),
     zoom: worldZoom(),
     minZoom: 0,
     renderWorldCopies: false,
@@ -213,6 +213,13 @@
   function worldZoom() {
     var side = Math.min(mapEl.clientWidth || window.innerWidth, mapEl.clientHeight || window.innerHeight);
     return Math.max(0, Math.log2((0.8 * side * Math.PI) / 512));
+  }
+
+  // startCenter faces a title's pins from the first frame, so its globe dives
+  // straight down to them as soon as it loads, with no turn first.
+  function startCenter() {
+    var pins = mode === "movie" ? readPins("movie-pins") : [];
+    return pins.length ? centroid(pins) : [-40, 18];
   }
 
   // centroid returns the point the globe should face for a set of pins: the
@@ -1118,9 +1125,10 @@
     countEl.textContent = msg;
   }
 
-  // frame opens on the whole Earth turned to face the pins, then flies down to
-  // frame them, or notes when there are none. A touch during the opening move
-  // leaves the camera where the reader put it.
+  // frame turns the whole Earth to face the pins, then flies down to frame
+  // them, or notes when there are none. A title's globe starts out facing its
+  // pins and skips the turn. Moving the camera during the opening move leaves
+  // it where the reader put it.
   function frame(pins, bounds, arrive) {
     spin.stop();
     var arrived = false;
@@ -1141,10 +1149,52 @@
     }
     var focus = centroid(pins);
     var person = mode === "person";
+    // A press stops a camera flight even when it moves nothing, which used to
+    // strand the globe partway down. Unless the reader goes on to move the
+    // camera, the dive picks back up.
+    var moved = false;
+    var watch = function (e) {
+      if (e.originalEvent) {
+        moved = true;
+      }
+    };
+    // A drag or pinch that begins mid-flight reports its own start rather
+    // than a new move.
+    var gestures = ["movestart", "dragstart", "zoomstart", "rotatestart", "pitchstart"];
+    gestures.forEach(function (ev) { map.on(ev, watch); });
+    // While a finger or button is still down the reader may yet drag, so the
+    // call waits for the release.
+    var held = false;
+    var press = function () { held = true; };
+    var release = function () { held = false; };
+    var presses = { mousedown: press, touchstart: press, mouseup: release, touchend: release, touchcancel: release };
+    Object.keys(presses).forEach(function (ev) { map.on(ev, presses[ev]); });
+    var resumes = 0;
+    var decide = function (cut) {
+      if (held) {
+        setTimeout(function () { decide(cut); }, 150);
+        return;
+      }
+      if (cut && !moved && !arrived && !map.isMoving() && resumes < 3) {
+        resumes++;
+        dive(true);
+        return;
+      }
+      finish();
+    };
+    var finish = function () {
+      gestures.forEach(function (ev) { map.off(ev, watch); });
+      Object.keys(presses).forEach(function (ev) { map.off(ev, presses[ev]); });
+      land();
+    };
     var dive = function (animate) {
       var ms = animate && !reduceMotion ? diveMs : 0;
       if (!arrived) {
-        map.once("moveend", land);
+        var began = Date.now();
+        map.once("moveend", function () {
+          var cut = Date.now() - began < ms - 50;
+          setTimeout(function () { decide(cut); }, 300);
+        });
       }
       if (pins.length > 1) {
         var pad = 90;
@@ -1163,22 +1213,31 @@
       dive(false);
       return;
     }
+    if (mode === "movie") {
+      // The globe already faces the pins, so it dives at once.
+      dive(true);
+      return;
+    }
+    // Only the reader moving the camera calls off the dive. A tap or click
+    // that moves nothing leaves the camera to finish.
     var cancelled = false;
-    var cancel = function () { cancelled = true; };
-    map.once("mousedown", cancel);
-    map.once("touchstart", cancel);
-    map.once("wheel", cancel);
+    var cancel = function (e) {
+      if (e.originalEvent) {
+        cancelled = true;
+      }
+    };
+    map.on("movestart", cancel);
     map.easeTo({ center: focus, zoom: worldZoom(), duration: turnMs, essential: true,
       easing: function (t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; } });
     map.once("moveend", function () {
-      map.off("mousedown", cancel);
-      map.off("touchstart", cancel);
-      map.off("wheel", cancel);
-      if (!cancelled) {
-        setTimeout(function () { dive(true); }, 250);
-      } else {
-        land();
-      }
+      setTimeout(function () {
+        map.off("movestart", cancel);
+        if (cancelled) {
+          finish();
+        } else {
+          dive(true);
+        }
+      }, 250);
     });
   }
 })();
