@@ -624,19 +624,24 @@
     var played = [];
     var shots = [];
     var byName = {};
-    var shotSeen = {};
+    var shotByName = {};
     standIns.forEach(function (st) {
       var p = byName[st.played.name];
       if (!p) {
-        p = { name: st.played.name, lat: st.played.latitude, lon: st.played.longitude, shots: [] };
+        p = { name: st.played.name, lat: st.played.latitude, lon: st.played.longitude, shots: [], dir: [0, 0] };
         byName[p.name] = p;
         played.push(p);
       }
       p.shots.push({ name: st.shot.name, km: st.km });
-      if (!shotSeen[st.shot.name]) {
-        shotSeen[st.shot.name] = true;
-        shots.push({ name: st.shot.name, lat: st.shot.latitude, lon: st.shot.longitude });
+      var shot = shotByName[st.shot.name];
+      if (!shot) {
+        shot = { name: st.shot.name, lat: st.shot.latitude, lon: st.shot.longitude, dir: [0, 0] };
+        shotByName[st.shot.name] = shot;
+        shots.push(shot);
       }
+      st.path = greatCircle([st.shot.longitude, st.shot.latitude], [st.played.longitude, st.played.latitude]);
+      addHeading(shot, st.path, false);
+      addHeading(p, st.path, true);
     });
     map.addSource("arcs", {
       type: "geojson",
@@ -644,15 +649,7 @@
       data: {
         type: "FeatureCollection",
         features: standIns.map(function (st) {
-          return {
-            type: "Feature",
-            properties: {},
-            geometry: {
-              type: "LineString",
-              coordinates: greatCircle([st.shot.longitude, st.shot.latitude],
-                [st.played.longitude, st.played.latitude])
-            }
-          };
+          return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: st.path } };
         })
       }
     });
@@ -682,6 +679,60 @@
     pointCards("played", played, buildPlayedPopup, function () { return ""; });
     addArcLabels(shots, played);
     return { played: played, play: function () { playArcs(); } };
+  }
+
+  // addHeading adds to end.dir the screen direction an arc leaves end in, as
+  // a unit vector with north up, read a few steps along the path so a short
+  // arc still gives a steady heading. atEnd says end is the path's last point.
+  function addHeading(end, path, atEnd) {
+    var n = path.length - 1;
+    var step = Math.min(3, n);
+    var from = atEnd ? path[n] : path[0];
+    var to = atEnd ? path[n - step] : path[step];
+    var dx = (to[0] - from[0]) * Math.cos(from[1] * Math.PI / 180);
+    var dy = to[1] - from[1];
+    var len = Math.sqrt(dx * dx + dy * dy);
+    if (len > 0) {
+      end.dir[0] += dx / len;
+      end.dir[1] += dy / len;
+    }
+  }
+
+  // labelAnchors returns the anchor and offset list for a label whose arcs
+  // leave its point heading dir. A label sits above or below its point where
+  // it can, since the camera often frames a pin near the screen's side edge.
+  // A side is clear when the arcs run far enough from it that they pass the
+  // label rather than through it: a wide label above or below needs a nearly
+  // level arc, a label to the left or right only needs the arc to lean away.
+  // Clear sides come first in the plain order, then the rest, the side the
+  // arcs run straight through last. With no heading it keeps the plain order.
+  function labelAnchors(dir) {
+    // Each side is a MapLibre anchor, the em offset that holds the label clear
+    // of the pin, the screen direction, north up, that the label lies in, and
+    // the most the arcs may lean toward that direction for the side to be clear.
+    var sides = [
+      { anchor: "bottom", offset: [0, -1.5], toward: [0, 1], clear: 0.25 },
+      { anchor: "top", offset: [0, 1.5], toward: [0, -1], clear: 0.25 },
+      { anchor: "left", offset: [1.5, 0], toward: [1, 0], clear: 0.6 },
+      { anchor: "right", offset: [-1.5, 0], toward: [-1, 0], clear: 0.6 }
+    ];
+    var len = Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+    var ranked = sides.map(function (side, i) {
+      var dot = len > 0 ? (side.toward[0] * dir[0] + side.toward[1] * dir[1]) / len : 0;
+      return { side: side, dot: dot, clear: dot <= side.clear, i: i };
+    });
+    ranked.sort(function (a, b) {
+      if (a.clear !== b.clear) {
+        return a.clear ? -1 : 1;
+      }
+      if (!a.clear && Math.abs(a.dot - b.dot) > 1e-6) {
+        return a.dot - b.dot;
+      }
+      return a.i - b.i;
+    });
+    var out = [];
+    ranked.forEach(function (r) { out.push(r.side.anchor, r.side.offset); });
+    return out;
   }
 
   // addRipples adds a ring layer at each point that playArcs swells and fades.
@@ -715,11 +766,13 @@
   function addArcLabels(shots, played) {
     var feats = [];
     shots.forEach(function (p) {
-      feats.push({ type: "Feature", properties: { name: p.name, role: "FILMED HERE", kind: "shot" },
+      feats.push({ type: "Feature",
+        properties: { name: p.name, role: "FILMED HERE", kind: "shot", anchors: labelAnchors(p.dir) },
         geometry: { type: "Point", coordinates: [p.lon, p.lat] } });
     });
     played.forEach(function (p) {
-      feats.push({ type: "Feature", properties: { name: p.name, role: "IN THE STORY", kind: "played" },
+      feats.push({ type: "Feature",
+        properties: { name: p.name, role: "IN THE STORY", kind: "played", anchors: labelAnchors(p.dir) },
         geometry: { type: "Point", coordinates: [p.lon, p.lat] } });
     });
     map.addSource("arc-labels", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
@@ -736,8 +789,7 @@
         "text-font": ["Noto Sans Regular"],
         "text-size": 14,
         "text-letter-spacing": 0.04,
-        "text-variable-anchor": ["bottom", "top", "left", "right"],
-        "text-radial-offset": 1.5,
+        "text-variable-anchor-offset": ["get", "anchors"],
         "text-justify": "auto",
         "symbol-sort-key": ["match", ["get", "kind"], "played", 0, 1]
       },
@@ -747,6 +799,26 @@
         "text-halo-width": 1.6,
         "text-opacity": 0,
         "text-opacity-transition": { duration: 900 }
+      }
+    });
+    // Every arc end names its own place, so the street map's town names and
+    // the other ends' labels keep off the pins and rings there. An unseen
+    // square at each end takes part in label placement, and as the top layer
+    // it is placed first, so labels that would land on it move or drop out.
+    // It fits inside the labels' 1.5 em offset, so it never pushes a label
+    // off its own point.
+    if (!map.hasImage("arc-end-guard")) {
+      map.addImage("arc-end-guard", { width: 28, height: 28, data: new Uint8Array(28 * 28 * 4) });
+    }
+    map.addLayer({
+      id: "arc-end-guard",
+      type: "symbol",
+      source: "arc-labels",
+      minzoom: labelZoom,
+      layout: {
+        "icon-image": "arc-end-guard",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": false
       }
     });
   }
