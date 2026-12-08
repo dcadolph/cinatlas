@@ -27,6 +27,20 @@
   transform: scale(1.3);
   box-shadow: 0 0 0 1.5px #05060a, 0 0 0 3.5px #f3c95c, 0 0 18px 6px rgba(232, 177, 60, 0.8);
 }
+/* A pile is a larger pin carrying how many pins it holds. */
+.gpin.gpin-stack { width: 22px; height: 22px; }
+.far .gpin.gpin-stack { width: 16px; height: 16px; }
+.gpin.gpin-stack.gpin-coarse { width: 16px; height: 16px; }
+.gpin-count {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font: 700 11px/1 -apple-system, sans-serif;
+  color: #2a1a00;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.far .gpin-count, .gpin-coarse .gpin-count { font-size: 9px; }
+.gpin-coarse .gpin-count { color: #f0efec; }
 /* A finger needs a little more room than the dot. */
 @media (hover: none) {
   .gpin::after { content: ""; position: absolute; inset: -6px; }
@@ -41,6 +55,16 @@
 .pin-popup .links a { color: #e8b13c; margin-right: 10px; font-size: 12px; }
 .pin-popup .more { color: #e8b13c; font-size: 12px; }
 .pin-popup .played { color: #9fd0ff; font-size: 12px; margin-bottom: 4px; }
+.pile-list {
+  list-style: none; margin: 4px 0 6px; padding: 0;
+  max-height: 220px; overflow-y: auto;
+}
+.pile-list li { margin: 2px 0; color: #f0efec; }
+.pile-list a { color: #e8b13c; text-decoration: none; font-style: italic; }
+.pile-list a:hover { text-decoration: underline; }
+.pile-list .pile-place { color: #a3a4ab; }
+.pile-more { color: #a3a4ab; font-size: 12px; margin-bottom: 4px; }
+.pile-hint { color: #a3a4ab; font-size: 12px; }
 .pin-popup .anniversary { color: #f0efec; font-size: 12px; margin-bottom: 6px; }
 .maplibregl-popup-content {
   border-radius: 12px;

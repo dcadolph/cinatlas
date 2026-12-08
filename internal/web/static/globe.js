@@ -1145,9 +1145,269 @@
         el.addEventListener("click", function () { window.location = href; });
       }
       var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
-      entries.push({ marker: marker, hay: hay, coarse: coarsePin(pin) });
+      entries.push({ marker: marker, pin: pin, hay: hay, coarse: coarsePin(pin), match: true, link: href });
     });
+    stacks = stacks || newStacks();
+    stacks.add(entries);
     return entries;
+  }
+
+  // stacks folds the page's overlapping pins into counted piles. It is made
+  // with the first pins, since a globe with none needs no stacks.
+  var stacks;
+
+  // markSize returns how wide, in screen pixels, a mark holding count pins is
+  // drawn, a lone pin or a pile, at the current zoom. It matches globe.css.
+  function markSize(count) {
+    if (count > 1) {
+      return far ? 16 : 22;
+    }
+    return far ? 8 : 14;
+  }
+
+  // stackSplitDeg is the spread in degrees, about ten meters, below which pins
+  // sit on one spot that no zoom can pull apart, so their pile opens a list
+  // instead of zooming in.
+  var stackSplitDeg = 1e-4;
+
+  // newStacks folds pins that overlap on screen into one pin with a count, so
+  // a busy city reads as a number instead of a heap. Hovering a pile lists its
+  // pins, and clicking it zooms in until they come apart, or opens the list
+  // when they share one spot. It folds again as the globe moves and when the
+  // filter changes. Pins on the far side of the globe fold only with each
+  // other, since they never touch the near ones on screen. A pile of nothing
+  // but country-wide pins keeps their faded look.
+  function newStacks() {
+    var entries = [];
+    var piles = {};
+    var foldedAt = null;
+    var foldedMs = 0;
+    var queued = false;
+    var fold = function () {
+      foldedAt = map.getZoom();
+      foldedMs = performance.now();
+      var c = map.getCenter();
+      var nodes = entries.filter(function (entry) { return entry.match; }).map(function (entry) {
+        var pt = map.project([entry.pin.lon, entry.pin.lat]);
+        return { x: pt.x, y: pt.y, near: facing(c, entry.pin), group: [entry] };
+      });
+      // Merge any two marks that touch on screen, a pile counting by its own
+      // larger size, until none do. Each merge sits at its pins' middle.
+      for (var merged = true; merged;) {
+        merged = false;
+        for (var i = 0; i < nodes.length; i++) {
+          for (var j = i + 1; j < nodes.length; j++) {
+            var a = nodes[i], b = nodes[j];
+            if (a.near !== b.near) {
+              continue;
+            }
+            var reach = (markSize(a.group.length) + markSize(b.group.length)) / 2 + 2;
+            var dx = b.x - a.x, dy = b.y - a.y;
+            if (dx * dx + dy * dy > reach * reach) {
+              continue;
+            }
+            var n = a.group.length + b.group.length;
+            a.x = (a.x * a.group.length + b.x * b.group.length) / n;
+            a.y = (a.y * a.group.length + b.y * b.group.length) / n;
+            a.group = a.group.concat(b.group);
+            nodes.splice(j, 1);
+            j--;
+            merged = true;
+          }
+        }
+      }
+      // A pile whose pins have not changed keeps its marker, so a turning
+      // globe does not rebuild it, and an open card stays open.
+      var next = {};
+      var hidden = {};
+      nodes.forEach(function (node) {
+        if (node.group.length < 2) {
+          return;
+        }
+        var ids = node.group.map(function (entry) { return entry.id; }).sort(function (x, y) { return x - y; });
+        var key = ids.join(",");
+        next[key] = piles[key] || newPile(node.group);
+        ids.forEach(function (id) { hidden[id] = true; });
+      });
+      Object.keys(piles).forEach(function (key) {
+        if (!next[key]) {
+          piles[key].getPopup().remove();
+          piles[key].remove();
+        }
+      });
+      piles = next;
+      entries.forEach(function (entry) {
+        var show = entry.match && !hidden[entry.id];
+        if (!show) {
+          entry.marker.getPopup().remove();
+          entry.marker.getElement().classList.remove("hot");
+        }
+        entry.marker.getElement().style.display = show ? "" : "none";
+      });
+    };
+    // Folding again on every frame of a move would redo the work sixty times
+    // a second, so a move folds again at most five times a second, and a zoom
+    // sooner once it has gone far enough to change what overlaps.
+    map.on("move", function () {
+      if (queued) {
+        return;
+      }
+      var zoomed = Math.abs(map.getZoom() - foldedAt) >= 0.3;
+      if (!zoomed && performance.now() - foldedMs < 200) {
+        return;
+      }
+      queued = true;
+      requestAnimationFrame(function () {
+        queued = false;
+        fold();
+      });
+    });
+    map.on("moveend", fold);
+    var nextId = 0;
+    return {
+      add: function (more) {
+        more.forEach(function (entry) { entry.id = nextId++; });
+        entries = entries.concat(more);
+        fold();
+      },
+      fold: fold
+    };
+  }
+
+  // facing reports whether a pin is on the half of the globe facing the
+  // camera, centered on c.
+  function facing(c, pin) {
+    var r = Math.PI / 180;
+    return Math.sin(c.lat * r) * Math.sin(pin.lat * r) +
+      Math.cos(c.lat * r) * Math.cos(pin.lat * r) * Math.cos((pin.lon - c.lng) * r) >= 0;
+  }
+
+  // newPile places one counted pin for a group of overlapping pins, at their
+  // middle, with a card that lists them.
+  function newPile(group) {
+    var lon0 = group[0].pin.lon;
+    var lon = 0;
+    var lat = 0;
+    var bounds = new maplibregl.LngLatBounds();
+    group.forEach(function (entry) {
+      // Unwrapped around the first pin, so a pile on the date line stays there.
+      var l = entry.pin.lon;
+      while (l - lon0 > 180) { l -= 360; }
+      while (l - lon0 < -180) { l += 360; }
+      lon += l;
+      lat += entry.pin.lat;
+      bounds.extend([l, entry.pin.lat]);
+    });
+    lon /= group.length;
+    lat /= group.length;
+    var spread = Math.max(bounds.getEast() - bounds.getWest(), bounds.getNorth() - bounds.getSouth());
+    var apart = spread > stackSplitDeg;
+    var el = document.createElement("div");
+    var coarse = group.every(function (entry) { return entry.coarse; });
+    el.className = "gpin gpin-stack" + (coarse ? " gpin-coarse" : "");
+    var dot = document.createElement("div");
+    dot.className = "gpin-dot";
+    el.appendChild(dot);
+    var count = document.createElement("span");
+    count.className = "gpin-count";
+    count.textContent = group.length > 99 ? "99+" : String(group.length);
+    el.appendChild(count);
+    el.setAttribute("aria-label", group.length + " pins");
+    // The card opens on hover, so it leaves focus where it was rather than
+    // ringing its first link.
+    var popup = new maplibregl.Popup({ offset: 18, closeButton: false, maxWidth: "260px", focusAfterOpen: false })
+      .setLngLat([lon, lat])
+      .setDOMContent(buildPilePopup(group, apart));
+    var marker = new maplibregl.Marker({ element: el, anchor: "center" })
+      .setLngLat([lon, lat])
+      .setPopup(popup)
+      .addTo(map);
+    hoverCard(el, popup);
+    el.addEventListener("click", function (e) {
+      // The marker's own click opens the card. Zooming in replaces that.
+      if (!apart) {
+        return;
+      }
+      e.stopPropagation();
+      popup.remove();
+      spin.stop();
+      map.fitBounds(bounds, { padding: 80, maxZoom: 17, duration: 900 });
+    }, true);
+    return marker;
+  }
+
+  // pileListMax is the most lines a pile's card lists before it sums up the rest.
+  var pileListMax = 10;
+
+  // buildPilePopup renders the card for a pile. On a person's globe it lists
+  // each title once, with its place or how many places it has in the pile,
+  // most places first. On a title's globe it lists the places. When a click
+  // can pull the pins apart, a last line says so.
+  function buildPilePopup(group, apart) {
+    var box = document.createElement("div");
+    box.className = "pin-popup pile-popup";
+    var head = document.createElement("b");
+    var place = group[0].pin.name;
+    var onePlace = group.every(function (entry) { return entry.pin.name === place; });
+    if (onePlace) {
+      head.textContent = place;
+    } else {
+      head.textContent = group.length + (apart ? " places close together" : " places pinned at one point");
+    }
+    box.appendChild(head);
+    var lines = [];
+    var byKey = {};
+    group.forEach(function (entry) {
+      var pin = entry.pin;
+      var title = pin.film ? pin.film + (pin.year ? " (" + pin.year + ")" : "") : "";
+      var key = title ? "t|" + title + "|" + entry.link : "p|" + pin.name;
+      var line = byKey[key];
+      if (!line) {
+        line = { title: title, link: entry.link, places: [] };
+        byKey[key] = line;
+        lines.push(line);
+      }
+      if (line.places.indexOf(pin.name) === -1) {
+        line.places.push(pin.name);
+      }
+    });
+    lines.sort(function (x, y) { return y.places.length - x.places.length; });
+    var list = document.createElement("ul");
+    list.className = "pile-list";
+    lines.slice(0, pileListMax).forEach(function (line) {
+      var li = document.createElement("li");
+      if (line.title && line.link) {
+        var a = document.createElement("a");
+        a.href = line.link;
+        a.textContent = line.title;
+        li.appendChild(a);
+      } else if (line.title) {
+        li.appendChild(document.createTextNode(line.title));
+      }
+      if (!line.title || !onePlace) {
+        var where = document.createElement("span");
+        where.className = "pile-place";
+        var spot = line.places.length > 1 ? line.places.length + " places" : line.places[0];
+        where.textContent = (line.title ? " · " : "") + spot;
+        li.appendChild(where);
+      }
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+    if (lines.length > pileListMax) {
+      var rest = document.createElement("div");
+      rest.className = "pile-more";
+      var more = lines.length - pileListMax;
+      rest.textContent = "And " + more + " more " + (lines[0].title ? "title" : "place") + (more === 1 ? "." : "s.");
+      box.appendChild(rest);
+    }
+    if (apart) {
+      var hint = document.createElement("div");
+      hint.className = "pile-hint";
+      hint.textContent = "Click to zoom in and pull them apart.";
+      box.appendChild(hint);
+    }
+    return box;
   }
 
   // hoverCard opens a pin's card while the pointer is on the pin, and keeps it
@@ -1330,12 +1590,14 @@
     var q = (raw || "").trim().toLowerCase();
     var shown = 0;
     entries.forEach(function (entry) {
-      var match = (q === "" || entry.hay.indexOf(q) !== -1) && !(hideCoarse && entry.coarse);
-      entry.marker.getElement().style.display = match ? "" : "none";
-      if (match) {
+      entry.match = (q === "" || entry.hay.indexOf(q) !== -1) && !(hideCoarse && entry.coarse);
+      if (entry.match) {
         shown++;
       }
     });
+    if (stacks) {
+      stacks.fold();
+    }
     report(countEl, data, shown);
   }
 
