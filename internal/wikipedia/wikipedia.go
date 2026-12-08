@@ -116,7 +116,7 @@ func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) 
 	if len(titles) > maxPlaceTitles {
 		titles = titles[:maxPlaceTitles]
 	}
-	return c.coordinates(ctx, titles)
+	return c.coordinates(ctx, titles, false)
 }
 
 // filmingSection returns the index of the first section whose heading looks
@@ -173,43 +173,115 @@ func (c *HTTPClient) sectionLinks(ctx context.Context, articleTitle, section str
 }
 
 // coordinates batch-resolves article titles to locations, keeping only titles
-// that carry coordinates.
-func (c *HTTPClient) coordinates(ctx context.Context, titles []string) ([]model.Location, error) {
+// that carry coordinates, in the order the titles were given. With follow set,
+// a title that redirects resolves through to its target and keeps its
+// target's name. Without it, such a title is dropped, which keeps out the
+// links citations make through redirects, such as "OCLC (identifier)". A place
+// too large to be a spot, by wideCoord, comes back marked wide.
+func (c *HTTPClient) coordinates(ctx context.Context, titles []string, follow bool) ([]model.Location, error) {
 	var out struct {
 		Query struct {
-			Pages []struct {
+			Normalized []redirect `json:"normalized"`
+			Redirects  []redirect `json:"redirects"`
+			Pages      []struct {
 				Title       string `json:"title"`
 				Coordinates []struct {
-					Lat float64 `json:"lat"`
-					Lon float64 `json:"lon"`
+					Lat  float64 `json:"lat"`
+					Lon  float64 `json:"lon"`
+					Type string  `json:"type"`
+					Dim  meters  `json:"dim"`
 				} `json:"coordinates"`
 			} `json:"pages"`
 		} `json:"query"`
 	}
 	q := url.Values{
 		"action": {"query"}, "titles": {strings.Join(titles, "|")},
-		"prop": {"coordinates"}, "colimit": {"max"},
+		"prop": {"coordinates"}, "colimit": {"max"}, "coprop": {"type|dim"},
 		"format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	}
 	if err := c.get(ctx, q, &out); err != nil {
 		return nil, err
 	}
-	// The API returns pages in its own order; restore the article's order so
-	// the list reads the way the section does.
 	byTitle := make(map[string]model.Location, len(out.Query.Pages))
 	for _, p := range out.Query.Pages {
 		if len(p.Coordinates) == 0 {
 			continue
 		}
-		byTitle[p.Title] = model.ResolvedLocation(p.Title, "wikipedia", p.Coordinates[0].Lat, p.Coordinates[0].Lon)
+		co := p.Coordinates[0]
+		loc := model.ResolvedLocation(p.Title, "wikipedia", co.Lat, co.Lon)
+		loc.Wide = wideCoord(co.Type, int(co.Dim))
+		byTitle[p.Title] = loc
+	}
+	// The API returns pages in its own order and under their final titles;
+	// follow each given title through its renames and restore the given order.
+	renamed := make(map[string]string, len(out.Query.Normalized)+len(out.Query.Redirects))
+	for _, r := range out.Query.Normalized {
+		renamed[r.From] = r.To
+	}
+	if follow {
+		for _, r := range out.Query.Redirects {
+			renamed[r.From] = r.To
+		}
 	}
 	locations := make([]model.Location, 0, len(byTitle))
+	seen := make(map[string]bool, len(byTitle))
 	for _, title := range titles {
-		if loc, ok := byTitle[title]; ok {
+		final := title
+		for range 2 {
+			if to, ok := renamed[final]; ok {
+				final = to
+			}
+		}
+		if loc, ok := byTitle[final]; ok && !seen[final] {
+			seen[final] = true
 			locations = append(locations, loc)
 		}
 	}
 	return locations, nil
+}
+
+// redirect is one title the API renamed, by normalizing it or following a
+// redirect page.
+type redirect struct {
+	// From is the title as asked.
+	From string `json:"from"`
+	// To is the title it became.
+	To string `json:"to"`
+}
+
+// meters is a place's size from its coordinates. The API sends it as a
+// string of digits, such as "10000".
+type meters int
+
+// UnmarshalJSON reads a size sent as a string or a number. A size it cannot
+// read counts as unknown, zero, rather than failing the whole batch.
+func (m *meters) UnmarshalJSON(b []byte) error {
+	*m = 0
+	text := strings.Trim(string(b), `"`)
+	if n, err := strconv.Atoi(text); err == nil {
+		*m = meters(n)
+	}
+	return nil
+}
+
+// wideDimMeters is the size, from a place's coordinates, above which a place
+// is too large to show as one spot. Wikipedia gives a state or region with no
+// size of its own exactly this much, so those stay spots, as counties are.
+const wideDimMeters = 100_000
+
+// wideCoord reports whether a place with Wikipedia coordinate type kind and
+// size dim, in meters, is wide rather than a spot. A country always is, as on
+// Wikidata. A city never is, since an editor's size for a city often spans
+// its whole metro area. Anything else is wide past wideDimMeters, which takes
+// in large states, seas, and islands.
+func wideCoord(kind string, dim int) bool {
+	switch kind {
+	case "country":
+		return true
+	case "city":
+		return false
+	}
+	return dim > wideDimMeters
 }
 
 // get performs one API GET and decodes the JSON body into out. At most

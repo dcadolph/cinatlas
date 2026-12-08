@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
@@ -22,6 +25,13 @@ func fixedResolver(result *wikidata.Result) wikidata.Resolver {
 // fixedSections returns canned Wikipedia locations.
 func fixedSections(locs []model.Location, err error) wikipedia.SectionLocator {
 	return wikipedia.SectionLocatorFunc(func(_ context.Context, _ string) ([]model.Location, error) {
+		return locs, err
+	})
+}
+
+// fixedShotIn returns canned shot-in category places.
+func fixedShotIn(locs []model.Location, err error) wikipedia.CategoryLocator {
+	return wikipedia.CategoryLocatorFunc(func(_ context.Context, _ string) ([]model.Location, error) {
 		return locs, err
 	})
 }
@@ -71,6 +81,7 @@ func TestLocateMerges(t *testing.T) {
 			model.ResolvedLocation("Chicago", "wikipedia", 41.88, -87.63),
 			model.ResolvedLocation("Venice, Los Angeles", "wikipedia", 33.985, -118.47),
 		}, nil),
+		fixedShotIn(nil, nil),
 		mapFinder{},
 	)
 	got, err := svc.Locate(context.Background(), "tt0113277")
@@ -100,6 +111,7 @@ func TestLocateCountryFallback(t *testing.T) {
 		fixedPlaces(nil),
 		fixedDoubles(nil),
 		fixedSections(nil, nil),
+		fixedShotIn(nil, nil),
 		mapFinder{},
 	)
 	got, err := svc.Locate(context.Background(), "tt0000001")
@@ -125,6 +137,7 @@ func TestAt(t *testing.T) {
 		}),
 		fixedDoubles(nil),
 		fixedSections(nil, nil),
+		fixedShotIn(nil, nil),
 		mapFinder{
 			"tt0113277": {
 				TMDBID: 1, IMDBID: "tt0113277", Title: "Heat", Year: 1995,
@@ -172,6 +185,7 @@ func TestAtSortsAndFilters(t *testing.T) {
 			}),
 			fixedDoubles(nil),
 			fixedSections(nil, nil),
+			fixedShotIn(nil, nil),
 			mapFinder{},
 		)
 	}
@@ -228,6 +242,7 @@ func TestLocateToleratesMiningFailure(t *testing.T) {
 		fixedPlaces(nil),
 		fixedDoubles(nil),
 		fixedSections(nil, errors.New("api down")),
+		fixedShotIn(nil, errors.New("api down")),
 		mapFinder{},
 	)
 	got, err := svc.Locate(context.Background(), "tt0113277")
@@ -236,5 +251,76 @@ func TestLocateToleratesMiningFailure(t *testing.T) {
 	}
 	if len(got.Filming) != 1 || got.Filming[0].Name != "Los Angeles" {
 		t.Errorf("Locate under mining failure = %+v, want the wikidata pin", got.Filming)
+	}
+}
+
+// wideLoc returns a resolved place marked wide.
+func wideLoc(name string, lat, lon float64) model.Location {
+	loc := model.ResolvedLocation(name, "wikipedia", lat, lon)
+	loc.Wide = true
+	return loc
+}
+
+func TestLocateShotIn(t *testing.T) {
+	t.Parallel()
+	griffith := model.ResolvedLocation("Griffith Observatory", "wikidata", 34.118, -118.300)
+	la := model.ResolvedLocation("Los Angeles", "wikipedia", 34.05, -118.24)
+	london := model.ResolvedLocation("London", "wikipedia", 51.507, -0.128)
+	california := wideLoc("California", 37.0, -120.0)
+	romania := wideLoc("Romania", 46.0, 25.0)
+	usa := model.ResolvedLocation("United States", "country", 39.8, -98.5)
+	usa.Wide = true
+	tests := []struct {
+		WantResult []model.Location
+		Known      []model.Location
+		Shot       []model.Location
+	}{{ // Test 0: A city with no known place nearby joins after the known ones.
+		Known:      []model.Location{griffith},
+		Shot:       []model.Location{london},
+		WantResult: []model.Location{griffith, london},
+	}, { // Test 1: A city within reach of a known place adds nothing.
+		Known:      []model.Location{griffith},
+		Shot:       []model.Location{la},
+		WantResult: []model.Location{griffith},
+	}, { // Test 2: A wide place adds nothing once a spot is known.
+		Known:      []model.Location{griffith},
+		Shot:       []model.Location{california},
+		WantResult: []model.Location{griffith},
+	}, { // Test 3: Cities fill an empty film, and wide places then stay out.
+		Shot:       []model.Location{california, la},
+		WantResult: []model.Location{la},
+	}, { // Test 4: With no spot anywhere, a wide place stands in for the production country.
+		Shot:       []model.Location{romania},
+		WantResult: []model.Location{romania},
+	}, { // Test 5: Nothing from the categories leaves the production country.
+		WantResult: []model.Location{usa},
+	}, { // Test 6: A name already known is not added twice.
+		Known:      []model.Location{model.ResolvedLocation("London", "wikidata", 51.5, -0.12)},
+		Shot:       []model.Location{london},
+		WantResult: []model.Location{model.ResolvedLocation("London", "wikidata", 51.5, -0.12)},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			svc := New(
+				fixedResolver(&wikidata.Result{
+					Filming:      test.Known,
+					Countries:    []model.Location{usa},
+					ArticleTitle: "Some_Film",
+				}),
+				fixedPlaces(nil),
+				fixedDoubles(nil),
+				fixedSections(nil, nil),
+				fixedShotIn(test.Shot, nil),
+				mapFinder{},
+			)
+			got, err := svc.Locate(context.Background(), "tt0000001")
+			if err != nil {
+				t.Fatalf("Locate: %v", err)
+			}
+			if diff := cmp.Diff(test.WantResult, got.Filming, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 // Package locate merges place facts about a film from every source cinatlas
 // knows: Wikidata for structured filming locations and settings, Wikipedia
-// section mining for street-level depth, and production countries as the
+// section mining for street-level depth, the film's Wikipedia "shot in"
+// categories to fill cities the others miss, and production countries as the
 // coarse fallback so a film is never left with nothing.
 package locate
 
@@ -102,6 +103,8 @@ type Service struct {
 	places wikidata.PlaceSearcher
 	// sections mines the Wikipedia filming section.
 	sections wikipedia.SectionLocator
+	// categories reads the places a film's Wikipedia categories say it shot in.
+	categories wikipedia.CategoryLocator
 	// finder enriches reverse hits with posters and TMDB ids.
 	finder IMDBFinder
 	// doubles answers which places have stood in for which on screen.
@@ -111,7 +114,7 @@ type Service struct {
 // New returns a Service. It panics on nil dependencies, which are developer errors.
 func New(resolver wikidata.Resolver, places wikidata.PlaceSearcher,
 	doubles wikidata.DoublesFinder, sections wikipedia.SectionLocator,
-	finder IMDBFinder) *Service {
+	categories wikipedia.CategoryLocator, finder IMDBFinder) *Service {
 	if resolver == nil {
 		panic("locate.New: wikidata resolver required")
 	}
@@ -124,11 +127,14 @@ func New(resolver wikidata.Resolver, places wikidata.PlaceSearcher,
 	if sections == nil {
 		panic("locate.New: wikipedia section locator required")
 	}
+	if categories == nil {
+		panic("locate.New: wikipedia category locator required")
+	}
 	if finder == nil {
 		panic("locate.New: imdb finder required")
 	}
 	return &Service{resolver: resolver, places: places, doubles: doubles,
-		sections: sections, finder: finder}
+		sections: sections, categories: categories, finder: finder}
 }
 
 // Doubles reports the places the named place has stood in for on screen, or
@@ -242,8 +248,9 @@ func enrichHit(ctx context.Context, finder IMDBFinder, log *slog.Logger, hit wik
 	return *movie
 }
 
-// Locate merges every source for one film. Wikipedia mining is best effort:
-// its failure is logged and never blocks the structured answer.
+// Locate merges every source for one film. Wikipedia is best effort: a
+// failure there is logged and never blocks the structured answer. Production
+// countries stand in only when no source names a place.
 func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	facts, err := s.resolver.Resolve(ctx, imdbID)
 	if err != nil {
@@ -251,12 +258,29 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	}
 	merged := facts.Filming
 	if facts.ArticleTitle != "" {
-		mined, err := s.sections.FilmingLocations(ctx, facts.ArticleTitle)
-		if err != nil {
-			logutil.FromContext(ctx).Error("wikipedia mining failed",
-				"article", facts.ArticleTitle, "err", err)
+		log := logutil.FromContext(ctx)
+		var mined, shot []model.Location
+		var minedErr, shotErr error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			mined, minedErr = s.sections.FilmingLocations(ctx, facts.ArticleTitle)
+		}()
+		go func() {
+			defer wg.Done()
+			shot, shotErr = s.categories.ShotIn(ctx, facts.ArticleTitle)
+		}()
+		wg.Wait()
+		if minedErr != nil {
+			log.Error("wikipedia mining failed", "article", facts.ArticleTitle, "err", minedErr)
 		} else {
 			merged = mergeLocations(merged, mined)
+		}
+		if shotErr != nil {
+			log.Error("wikipedia categories failed", "article", facts.ArticleTitle, "err", shotErr)
+		} else {
+			merged = addShotIn(merged, shot)
 		}
 	}
 	if len(merged) == 0 {
@@ -267,6 +291,63 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		merged = merged[:maxLocations]
 	}
 	return &Located{Filming: merged, SetIn: facts.SetIn, StandIns: facts.StandIns}, nil
+}
+
+// shotInNearKM is how close a known place must be for a category's place to
+// add nothing, so a film pinned at Griffith Observatory gets no second pin in
+// the middle of Los Angeles.
+const shotInNearKM = 40
+
+// addShotIn folds the places a film's categories say it shot in into the
+// known places. Categories name whole cities, states, and countries, so they
+// only fill gaps: a city joins when no known place lies within shotInNearKM
+// of it, and a wide place joins only while no known place is a spot. A name
+// already known is never added twice.
+func addShotIn(known, shot []model.Location) []model.Location {
+	names := make(map[string]bool, len(known)+len(shot))
+	for _, loc := range known {
+		names[locationKey(loc.Name)] = true
+	}
+	for _, loc := range shot {
+		if loc.Wide || names[locationKey(loc.Name)] || nearKnown(known, loc) {
+			continue
+		}
+		names[locationKey(loc.Name)] = true
+		known = append(known, loc)
+	}
+	if hasSpot(known) {
+		return known
+	}
+	for _, loc := range shot {
+		if !loc.Wide || names[locationKey(loc.Name)] {
+			continue
+		}
+		names[locationKey(loc.Name)] = true
+		known = append(known, loc)
+	}
+	return known
+}
+
+// nearKnown reports whether a resolved known place lies within shotInNearKM
+// of loc.
+func nearKnown(known []model.Location, loc model.Location) bool {
+	for _, k := range known {
+		if k.Resolved && model.DistanceKM(k.Latitude, k.Longitude, loc.Latitude, loc.Longitude) <= shotInNearKM {
+			return true
+		}
+	}
+	return false
+}
+
+// hasSpot reports whether any place in locs is resolved and smaller than a
+// county.
+func hasSpot(locs []model.Location) bool {
+	for _, loc := range locs {
+		if loc.Resolved && !loc.Wide {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeLocations folds mined places into the base list. A mined place with

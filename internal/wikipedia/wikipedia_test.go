@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -196,5 +198,36 @@ func TestRetryWait(t *testing.T) {
 				t.Errorf("retryWait(%q) = %v, want %v", test.In, got, test.WantResult)
 			}
 		})
+	}
+}
+
+// TestFilmingLocationsSkipsRedirects checks that a section link reaching a
+// page through a redirect, as citation links such as "OCLC (identifier)" do,
+// yields no place, while a large state linked directly comes back marked wide.
+func TestFilmingLocationsSkipsRedirects(t *testing.T) {
+	t.Parallel()
+	c := newAPI(t,
+		`{"parse":{"sections":[{"index":"3","line":"Production"}]}}`,
+		`{"parse":{"links":[`+
+			`{"ns":0,"title":"Rio de Janeiro","exists":true},`+
+			`{"ns":0,"title":"OCLC (identifier)","exists":true},`+
+			`{"ns":0,"title":"New Mexico","exists":true}]}}`,
+		`{"query":{"redirects":[{"from":"OCLC (identifier)","to":"OCLC"}],"pages":[`+
+			`{"title":"OCLC","coordinates":[{"lat":40.1,"lon":-83.1,"type":"landmark","dim":"1000"}]},`+
+			`{"title":"New Mexico","coordinates":[{"lat":34.5,"lon":-106,"type":"adm1st","dim":"1000000"}]},`+
+			`{"title":"Rio de Janeiro","coordinates":[{"lat":-22.9,"lon":-43.2,"dim":"1000"}]}]}}`,
+	)
+	got, err := c.FilmingLocations(context.Background(), "City_of_God_(2002_film)")
+	if err != nil {
+		t.Fatalf("FilmingLocations: %v", err)
+	}
+	newMexico := model.ResolvedLocation("New Mexico", "wikipedia", 34.5, -106)
+	newMexico.Wide = true
+	want := []model.Location{
+		model.ResolvedLocation("Rio de Janeiro", "wikipedia", -22.9, -43.2),
+		newMexico,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
