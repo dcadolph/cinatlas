@@ -33,6 +33,8 @@
   var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
   var labelZoom = 3.5;
+  // Zoom below which the street map loads no tiles at all.
+  var streetZoom = 3;
 
   // Arc colors run from the camera's gold at the shoot to the story's blue at
   // the place it played, so the color itself says which way the arc goes.
@@ -45,7 +47,6 @@
 
   var map = new maplibregl.Map({
     container: "map",
-    style: "https://tiles.openfreemap.org/styles/dark",
     center: [-40, 18],
     zoom: worldZoom(),
     minZoom: 0,
@@ -55,6 +56,16 @@
     // The home globe sits inside a scrolling page, so a wheel or one finger
     // scrolls the page and only a modifier or two fingers move the globe.
     cooperativeGestures: home
+  });
+  // The street map's fills sit under the opaque night layer and its labels stay
+  // hidden until labelZoom, so at the whole-Earth view its tiles would load
+  // for nothing. Holding them back until just below labelZoom keeps the
+  // opening view down to the night imagery alone.
+  map.setStyle("https://tiles.openfreemap.org/styles/dark", {
+    transformStyle: function (prev, next) {
+      next.sources.openmaptiles.minzoom = streetZoom;
+      return next;
+    }
   });
   if (!home) {
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
