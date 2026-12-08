@@ -35,6 +35,8 @@
   var labelZoom = 3.5;
   // Zoom below which the street map loads no tiles at all.
   var streetZoom = 3;
+  // Zoom at which the night imagery has faded out completely.
+  var earthZoom = 6;
 
   // Arc colors run from the camera's gold at the shoot to the story's blue at
   // the place it played, so the color itself says which way the arc goes.
@@ -144,9 +146,10 @@
         "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/" +
           "GoogleMapsCompatible_Level8/{z}/{y}/{x}.png"
       ],
-      // NASA serves 256 px tiles. Asking for them as 128 px pulls one zoom
-      // level sharper, which keeps the lights crisp on dense screens.
-      tileSize: 128,
+      // NASA serves 256 px tiles. On dense screens, asking for them as 128 px
+      // pulls one zoom level sharper, which keeps the lights crisp. Elsewhere
+      // that would fetch four times the tiles for no visible gain.
+      tileSize: window.devicePixelRatio >= 1.5 ? 128 : 256,
       maxzoom: 8,
       attribution: "Imagery NASA Earth Observatory"
     });
@@ -159,11 +162,14 @@
       // Labels wait until the lights give way to streets, so the whole Earth stays clean.
       map.setLayerZoomRange(layer.id, Math.max(layer.minzoom || 0, labelZoom), layer.maxzoom || 24);
     });
-    var fade = ["interpolate", ["linear"], ["zoom"], 3.5, 1, 6, 0];
+    var fade = ["interpolate", ["linear"], ["zoom"], 3.5, 1, earthZoom, 0];
     map.addLayer({
       id: "earth",
       type: "raster",
       source: "earth",
+      // Past the end of its fade the layer is fully clear, so it stops
+      // fetching tiles there instead of loading them unseen.
+      maxzoom: earthZoom,
       paint: { "raster-opacity": fade, "raster-fade-duration": 200 }
     }, firstLabel);
     // NASA's tiles end in a column darker than their ocean at the date line,
