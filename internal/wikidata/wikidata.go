@@ -354,17 +354,24 @@ func (r sparqlResponse) films() []Film {
 	return films
 }
 
+// wideTypes are the Wikidata classes of places too large to pin to a spot:
+// continent, country, sovereign state, country of the United Kingdom, US
+// state, and first-level subdivision.
+const wideTypes = "wd:Q5107 wd:Q6256 wd:Q3624078 wd:Q3336843 wd:Q35657 wd:Q10864048"
+
 // placeQuery builds the SPARQL text for one film: filming locations, narrative
 // settings, and production countries as a union tagged by kind, plus the
-// English Wikipedia sitelink and coordinates where present.
+// English Wikipedia sitelink, coordinates where present, and a "wide" scale
+// for places as large as a state or country.
 func placeQuery(imdbID string) string {
-	return `SELECT ?kind ?placeLabel ?coord ?article WHERE {
+	return `SELECT ?kind ?placeLabel ?coord ?article ?scale WHERE {
   ?film wdt:P345 "` + imdbID + `" .
   OPTIONAL { ?article schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . }
   { ?film wdt:P915 ?place . BIND("filming" AS ?kind) }
   UNION { ?film wdt:P840 ?place . BIND("setting" AS ?kind) }
   UNION { ?film wdt:P495 ?place . BIND("country" AS ?kind) }
   OPTIONAL { ?place wdt:P625 ?coord . }
+  OPTIONAL { VALUES ?wideType { ` + wideTypes + ` } ?place wdt:P31 ?wideType . BIND("wide" AS ?scale) }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "` + labelLanguages + `" . }
 }`
 }
@@ -401,6 +408,7 @@ func (r sparqlResponse) result() *Result {
 		} else {
 			loc = model.UnresolvedLocation(name, "wikidata")
 		}
+		loc.Wide = row["scale"].Value == "wide"
 		switch kind {
 		case "filming":
 			out.Filming = append(out.Filming, loc)

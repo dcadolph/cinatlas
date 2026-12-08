@@ -1064,6 +1064,8 @@ type globePin struct {
 	Name string `json:"name"`
 	// Source names where the fact came from.
 	Source string `json:"source"`
+	// Wide marks a place as large as a state or country, not a spot.
+	Wide bool `json:"wide,omitempty"`
 	// Lat is the decimal latitude.
 	Lat float64 `json:"lat"`
 	// Lon is the decimal longitude.
@@ -1142,7 +1144,7 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		pins = append(pins, globePin{
-			Name: loc.Name, Source: loc.Source,
+			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
 			Lat: loc.Latitude, Lon: loc.Longitude,
 			Maps: loc.MapsURL, Earth: loc.EarthURL,
 			Played: played[loc.Name],
@@ -1400,7 +1402,7 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) []globePin {
 			continue
 		}
 		pins = append(pins, globePin{
-			Name: loc.Name, Source: loc.Source,
+			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
 			Lat: loc.Latitude, Lon: loc.Longitude,
 			Maps: loc.MapsURL, Earth: loc.EarthURL,
 			Film: c.Title, Year: c.Year, MovieURL: movieURL, Role: role,

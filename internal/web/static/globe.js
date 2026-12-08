@@ -575,6 +575,12 @@
       });
   }
 
+  // coarsePin reports whether a pin stands for a whole region, a country or a
+  // state, rather than a spot that can be shown up close.
+  function coarsePin(pin) {
+    return pin.source === "country" || !!pin.wide;
+  }
+
   // pinKey names a pin by its title, place, and spot, so a second answer's
   // pins can be told apart from the ones already on the globe.
   function pinKey(pin) {
@@ -1042,7 +1048,7 @@
         .setLngLat([pin.lon, pin.lat])
         .setDOMContent(build(pin));
       var el = document.createElement("div");
-      el.className = "gpin" + (pin.source === "country" ? " gpin-coarse" : "");
+      el.className = "gpin" + (coarsePin(pin) ? " gpin-coarse" : "");
       var dot = document.createElement("div");
       dot.className = "gpin-dot";
       el.appendChild(dot);
@@ -1056,7 +1062,7 @@
         el.addEventListener("click", function () { window.location = href; });
       }
       var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
-      entries.push({ marker: marker, hay: hay, coarse: pin.source === "country" });
+      entries.push({ marker: marker, hay: hay, coarse: coarsePin(pin) });
     });
     return entries;
   }
@@ -1362,7 +1368,10 @@
           map.fitBounds(bounds, { padding: pad, maxZoom: 10, pitch: person ? 12 : 0, duration: ms, essential: true });
         }
       } else {
-        map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 5.5, duration: ms, essential: true });
+        // A region lands wide enough to show itself, and a spot lands close
+        // enough to show the streets around it.
+        var zoom = coarsePin(pins[0]) ? 5.5 : 9;
+        map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: zoom, duration: ms, essential: true });
       }
     };
     world.home = dive;

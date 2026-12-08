@@ -240,6 +240,9 @@ type Location struct {
 	Longitude float64 `json:"longitude,omitempty"`
 	// Resolved reports whether coordinates were found for this place.
 	Resolved bool `json:"resolved"`
+	// Wide marks a place as large as a state, country, or continent, whose
+	// coordinates name a region rather than a spot.
+	Wide bool `json:"wide,omitempty"`
 	// MapsURL links the place on Google Maps.
 	MapsURL string `json:"mapsUrl,omitempty"`
 	// EarthURL links the place on Google Earth.

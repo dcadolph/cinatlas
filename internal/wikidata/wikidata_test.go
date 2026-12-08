@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -25,6 +26,9 @@ func TestResolve(t *testing.T) {
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
 			`{"kind":{"value":"filming"},"placeLabel":{"value":"Chicago"},` +
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
+			`{"kind":{"value":"filming"},"placeLabel":{"value":"California"},` +
+			`"coord":{"value":"Point(-119.5 37.2)"},"scale":{"value":"wide"},` +
+			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
 			`{"kind":{"value":"setting"},"placeLabel":{"value":"Los Angeles"},` +
 			`"coord":{"value":"Point(-118.2437 34.0522)"},` +
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
@@ -43,6 +47,7 @@ func TestResolve(t *testing.T) {
 		Filming: []model.Location{
 			model.ResolvedLocation("Los Angeles", "wikidata", 34.0522, -118.2437),
 			model.UnresolvedLocation("Chicago", "wikidata"),
+			wideLocation("California", "wikidata", 37.2, -119.5),
 		},
 		SetIn: []model.Location{
 			model.ResolvedLocation("Los Angeles", "wikidata", 34.0522, -118.2437),
@@ -221,5 +226,32 @@ func TestFilmsFoldsEpisodes(t *testing.T) {
 	}
 	if got := r.films(); !reflect.DeepEqual(got, want) {
 		t.Errorf("films()\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// wideLocation returns a resolved location marked as a region-sized place.
+func wideLocation(name, source string, lat, lon float64) model.Location {
+	loc := model.ResolvedLocation(name, source, lat, lon)
+	loc.Wide = true
+	return loc
+}
+
+func TestPlaceQuerySelectsScale(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Want string
+	}{{ // Test 0: The scale variable is selected, or Wikidata leaves it out of every row.
+		Want: "?scale WHERE",
+	}, { // Test 1: The scale is bound from the wide place classes.
+		Want: `BIND("wide" AS ?scale)`,
+	}}
+	query := placeQuery("tt0050083")
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if !strings.Contains(query, test.Want) {
+				t.Errorf("placeQuery lacks %q", test.Want)
+			}
+		})
 	}
 }
