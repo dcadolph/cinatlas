@@ -422,3 +422,37 @@ func TestMovieByIMDB(t *testing.T) {
 		})
 	}
 }
+
+func TestTopName(t *testing.T) {
+	t.Parallel()
+	film := model.Movie{Title: "Voicemails for Isabelle"}
+	show := model.Movie{Title: "Breaking Bad", Media: model.MediaTV}
+	person := model.Person{Name: "Michael Mann"}
+	tests := []struct {
+		In         tmdb.Multi
+		WantResult string
+	}{{ // Test 0: A film ranked first names the full film title.
+		In:         tmdb.Multi{Movies: []model.Movie{film}, People: []model.Person{person}, First: "movie"},
+		WantResult: "Voicemails for Isabelle",
+	}, { // Test 1: A series ranked first names the series.
+		In:         tmdb.Multi{Movies: []model.Movie{film}, Shows: []model.Movie{show}, First: model.MediaTV},
+		WantResult: "Breaking Bad",
+	}, { // Test 2: A person ranked first names the person.
+		In:         tmdb.Multi{Movies: []model.Movie{film}, People: []model.Person{person}, First: "person"},
+		WantResult: "Michael Mann",
+	}, { // Test 3: A first kind with no entries falls back to any match.
+		In:         tmdb.Multi{Shows: []model.Movie{show}, First: "person"},
+		WantResult: "Breaking Bad",
+	}, { // Test 4: No matches names nothing.
+		In:         tmdb.Multi{},
+		WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, topName(test.In)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

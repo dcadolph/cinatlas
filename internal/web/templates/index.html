@@ -162,7 +162,7 @@
 
   {{if or .SearchMovies .SearchShows .SearchPeople .AtMovies}}
   {{if .Corrected}}
-  <p class="did-you-mean">Showing results for <strong>{{.Corrected}}</strong> — nothing matched “{{.Query}}”.</p>
+  <p class="did-you-mean">Nothing matched “{{.Query}}”, so these are results for <strong>{{.Corrected}}</strong>.</p>
   {{end}}
   {{if .PeopleFirst}}
     {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}

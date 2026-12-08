@@ -261,7 +261,7 @@ type pageData struct {
 	// ShowsFirst orders the series shelf above movies when a series
 	// outranked everything else.
 	ShowsFirst bool
-	// Corrected is the relaxed query a fuzzy fallback matched on, empty
+	// Corrected is the name of the top match a fuzzy fallback found, empty
 	// when the original query found results directly.
 	Corrected string
 	// HomePins is the home globe's famous filming places as a JSON array, set
@@ -369,7 +369,7 @@ func (s *Server) fuzzyFallback(ctx context.Context, query string, data *pageData
 		data.applyMulti(multi)
 		data.PeopleFirst = multi.First == "person"
 		data.ShowsFirst = multi.First == model.MediaTV
-		data.Corrected = variant
+		data.Corrected = topName(multi)
 		return
 	}
 
@@ -380,6 +380,25 @@ func (s *Server) fuzzyFallback(ctx context.Context, query string, data *pageData
 	data.SearchPeople = people[:min(len(people), maxShelf)]
 	data.PeopleFirst = true
 	data.Corrected = people[0].Name
+}
+
+// topName returns the name of a blended search's most relevant match, so a
+// correction shows the title the reader meant rather than the trimmed words
+// that found it. It returns "" when the search matched nothing.
+func topName(m tmdb.Multi) string {
+	switch {
+	case m.First == "person" && len(m.People) > 0:
+		return m.People[0].Name
+	case m.First == model.MediaTV && len(m.Shows) > 0:
+		return m.Shows[0].Title
+	case len(m.Movies) > 0:
+		return m.Movies[0].Title
+	case len(m.Shows) > 0:
+		return m.Shows[0].Title
+	case len(m.People) > 0:
+		return m.People[0].Name
+	}
+	return ""
 }
 
 // fuzzyPeople resolves a misspelled name to real people by searching TMDB for
