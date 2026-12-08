@@ -1223,6 +1223,7 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad person id", http.StatusBadRequest)
 		return
 	}
+	start := time.Now()
 	person, err := s.tmdb.Person(ctx, id)
 	if err != nil {
 		s.log.Error("globe person fetch failed", "id", id, "err", err)
@@ -1240,7 +1241,12 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 		credits = credits[:limit]
 	}
 
+	fetched := time.Now()
 	pins, resolved := s.resolveCreditPins(ctx, credits)
+	// Server-Timing splits the person fetch from the pin lookups, so a slow
+	// globe can be traced from the browser without server access.
+	w.Header().Set("Server-Timing", fmt.Sprintf("person;dur=%d, pins;dur=%d",
+		fetched.Sub(start).Milliseconds(), time.Since(fetched).Milliseconds()))
 	s.writeJSON(w, pinsResponse{
 		Pins:      pins,
 		Titles:    len(credits),

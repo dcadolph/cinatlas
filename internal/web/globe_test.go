@@ -2,6 +2,9 @@ package web
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -58,6 +61,33 @@ func TestPersonGlobeCredits(t *testing.T) {
 			}
 			if diff := cmp.Diff(test.WantTitles, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestGlobePinsServerTiming(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Path        string
+		WantStatus  int
+		WantTimings *regexp.Regexp
+	}{{ // Test 0: Actor pins report the person fetch and pin lookup times.
+		Path:        "/globe/pins?person=5",
+		WantStatus:  http.StatusOK,
+		WantTimings: regexp.MustCompile(`^person;dur=\d+, pins;dur=\d+$`),
+	}}
+	routes := newTestServer(t).Routes()
+	for _, test := range tests {
+		t.Run(test.Path, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, test.Path, nil))
+			if rec.Code != test.WantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, test.WantStatus)
+			}
+			if got := rec.Header().Get("Server-Timing"); !test.WantTimings.MatchString(got) {
+				t.Errorf("Server-Timing = %q, want match %s", got, test.WantTimings)
 			}
 		})
 	}
