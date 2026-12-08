@@ -28,7 +28,7 @@
   var spinResume = 4;
   // Camera timings for the opening move, in milliseconds.
   var turnMs = 1600;
-  var diveMs = 2600;
+  var diveMs = 1800;
   // Milliseconds a pin's card stays open after the pointer leaves the pin.
   var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
@@ -127,7 +127,9 @@
     return;
   }
   if (mode === "movie") {
-    map.on("load", function () {
+    // The dive starts once the style is in, not after every whole-Earth tile
+    // has loaded: the tiles it needs are the ones at the bottom of the dive.
+    map.once("style.load", function () {
       var arcs = addStandIns(readPins("movie-standins"));
       addPins(readPins("movie-pins"), false, arcs.played, arcs.play);
     });
