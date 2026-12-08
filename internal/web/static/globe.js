@@ -32,9 +32,11 @@
   // Milliseconds a pin's card stays open after the pointer leaves the pin.
   var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
-  var labelZoom = 3.5;
-  // Zoom below which the street map loads no tiles at all.
-  var streetZoom = 3;
+  var labelZoom = 4;
+  // Zoom below which the street map loads no tiles at all. Its tiles at zoom 3
+  // run to a third of a megabyte each, all for fills hidden under the night
+  // imagery, so they wait for the labels.
+  var streetZoom = labelZoom;
   // Zoom at which the night imagery has faded out completely.
   var earthZoom = 6;
 
@@ -61,7 +63,7 @@
   });
   // The street map's fills sit under the opaque night layer and its labels stay
   // hidden until labelZoom, so at the whole-Earth view its tiles would load
-  // for nothing. Holding them back until just below labelZoom keeps the
+  // for nothing. Holding them back until streetZoom keeps the
   // opening view down to the night imagery alone.
   map.setStyle("https://tiles.openfreemap.org/styles/dark", {
     transformStyle: function (prev, next) {
@@ -162,7 +164,7 @@
       // Labels wait until the lights give way to streets, so the whole Earth stays clean.
       map.setLayerZoomRange(layer.id, Math.max(layer.minzoom || 0, labelZoom), layer.maxzoom || 24);
     });
-    var fade = ["interpolate", ["linear"], ["zoom"], 3.5, 1, earthZoom, 0];
+    var fade = ["interpolate", ["linear"], ["zoom"], streetZoom, 1, earthZoom, 0];
     map.addLayer({
       id: "earth",
       type: "raster",
