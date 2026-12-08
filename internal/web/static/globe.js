@@ -327,7 +327,8 @@
   // todaysSpots returns the home pins picked for the viewer's local date. The
   // page carries several days of picks, so the set turns over at the viewer's
   // own midnight however long the edge has held the page. The server's date
-  // stands in when the viewer's is not carried.
+  // stands in when the viewer's is not carried. Each pin comes back with the
+  // anniversaries its films mark on that date.
   function todaysSpots(data) {
     if (!data || !data.spots || !data.days) {
       return [];
@@ -335,8 +336,31 @@
     var now = new Date();
     var pad = function (n) { return (n < 10 ? "0" : "") + n; };
     var day = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
-    var picks = data.days[day] || data.days[data.today] || [];
-    return picks.map(function (i) { return data.spots[i]; }).filter(Boolean);
+    if (!data.days[day]) {
+      day = data.today;
+    }
+    return (data.days[day] || []).map(function (i) {
+      var spot = data.spots[i];
+      return spot && Object.assign({}, spot, { anniversaries: anniversaries(spot, day) });
+    }).filter(Boolean);
+  }
+
+  // anniversaries returns a line for each of the spot's films that first came
+  // out on day's month and day in an earlier year, e.g. "The Godfather came
+  // out 54 years ago today." Day and the release dates are YYYY-MM-DD.
+  function anniversaries(spot, day) {
+    var lines = [];
+    (spot.films || []).forEach(function (film, i) {
+      var released = (spot.released || [])[i] || "";
+      if (released.length !== 10 || released.slice(5) !== day.slice(5)) {
+        return;
+      }
+      var years = Number(day.slice(0, 4)) - Number(released.slice(0, 4));
+      if (years >= 1) {
+        lines.push(film + " came out " + years + (years === 1 ? " year" : " years") + " ago today.");
+      }
+    });
+    return lines;
   }
 
   // readPins parses an inline pin block written by the page template.
@@ -1000,6 +1024,12 @@
       films.textContent = pin.films.join(", ");
       box.appendChild(films);
     }
+    (pin.anniversaries || []).forEach(function (line) {
+      var on = document.createElement("div");
+      on.className = "anniversary";
+      on.textContent = line;
+      box.appendChild(on);
+    });
     var more = document.createElement("a");
     more.className = "more";
     more.href = pin.place;

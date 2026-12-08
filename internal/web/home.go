@@ -20,6 +20,9 @@ type homeSpot struct {
 	Lon float64 `json:"lon"`
 	// Films are well-known titles that the place page lists as shot there.
 	Films []string `json:"films"`
+	// Released holds each film's first release date as YYYY-MM-DD, in the
+	// order of Films, so the pin card can mark a film's anniversary.
+	Released []string `json:"released"`
 	// Place links the page of every film shot at the place.
 	Place string `json:"place"`
 	// Region groups the spot for the daily pick, so every part of the world
@@ -119,7 +122,7 @@ func homePool() []homeSpot {
 		{Name: "Bruges", Lat: 51.21, Lon: 3.22, Region: "europe", Country: "BE",
 			Films: []string{"In Bruges", "The Nun's Story"}},
 		{Name: "Athens", Lat: 37.98, Lon: 23.73, Region: "europe", Country: "GR",
-			Films: []string{"Crimes of the Future", "Rififi"}},
+			Films: []string{"Crimes of the Future", "The Counterfeit Coin"}},
 		{Name: "Matera", Lat: 40.67, Lon: 16.6, Region: "europe", Country: "IT",
 			Films: []string{"No Time to Die"}},
 		{Name: "Florence", Lat: 43.77, Lon: 11.26, Region: "europe", Country: "IT",
@@ -221,9 +224,7 @@ func homePool() []homeSpot {
 		{Name: "Rabat", Lat: 34.02, Lon: -6.84, Region: "africa", Country: "MA",
 			Films: []string{"Mission: Impossible - Rogue Nation", "Free Men"}},
 		{Name: "Cairo", Lat: 30.04, Lon: 31.24, Region: "africa", Country: "EG",
-			Films: []string{"The Spy Who Loved Me", "Cleopatra"}},
-		{Name: "Luxor", Lat: 25.69, Lon: 32.64, Region: "africa", Country: "EG",
-			Films: []string{"Cleopatra"}},
+			Films: []string{"The Spy Who Loved Me"}},
 		{Name: "Alexandria", Lat: 31.2, Lon: 29.92, Region: "africa", Country: "EG",
 			Films: []string{"Wonder Woman 1984"}},
 		{Name: "Masai Mara", Lat: -1.49, Lon: 35.14, Region: "africa", Country: "KE",
@@ -331,6 +332,9 @@ func homePool() []homeSpot {
 	}
 	for i := range spots {
 		spots[i].Place = "/place?q=" + url.QueryEscape(spots[i].Name)
+		for _, film := range spots[i].Films {
+			spots[i].Released = append(spots[i].Released, homeReleases[film])
+		}
 	}
 	return spots
 }
@@ -341,12 +345,34 @@ func homeDay(t time.Time) string {
 	return t.Format("2006-01-02")
 }
 
+// homeAnniversary reports whether one of the spot's films first came out on
+// the given day's month and day in an earlier year. A film less than a year
+// old has no anniversary yet.
+func homeAnniversary(spot homeSpot, day string) bool {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return false
+	}
+	for _, released := range spot.Released {
+		r, err := time.Parse(time.DateOnly, released)
+		if err != nil {
+			continue
+		}
+		if r.Month() == d.Month() && r.Day() == d.Day() && r.Year() < d.Year() {
+			return true
+		}
+	}
+	return false
+}
+
 // pickHomeSpots chooses the given day's spots from the pool, returned as
 // indexes into pool. Each region contributes its daily share. Within a region
-// the spots are ranked by a hash of the day and the spot's name, which mixes
-// them afresh each day but always the same way for the same day, so every
-// viewer on one date sees one set. A region takes at most one spot per
-// country until every country it holds is in, then fills from the rest.
+// a spot with a film anniversary that day ranks first, and the rest are
+// ranked by a hash of the day and the spot's name, which mixes them afresh
+// each day but always the same way for the same day, so every viewer on one
+// date sees one set. Past its anniversary spots, a region takes at most one
+// spot per country until every country it holds is in, then fills from the
+// rest.
 func pickHomeSpots(pool []homeSpot, day string) []int {
 	byRegion := make(map[string][]int)
 	for i, spot := range pool {
@@ -356,12 +382,20 @@ func pickHomeSpots(pool []homeSpot, day string) []int {
 	for _, region := range homeRegions {
 		ranked := append([]int(nil), byRegion[region.Name]...)
 		rank := make(map[int]uint64, len(ranked))
+		anniversary := make(map[int]bool, len(ranked))
 		for _, i := range ranked {
 			h := fnv.New64a()
 			h.Write([]byte(day + "|" + pool[i].Name))
 			rank[i] = h.Sum64()
+			anniversary[i] = homeAnniversary(pool[i], day)
 		}
-		sort.Slice(ranked, func(a, b int) bool { return rank[ranked[a]] < rank[ranked[b]] })
+		sort.Slice(ranked, func(a, b int) bool {
+			x, y := ranked[a], ranked[b]
+			if anniversary[x] != anniversary[y] {
+				return anniversary[x]
+			}
+			return rank[x] < rank[y]
+		})
 
 		taken := make(map[int]bool)
 		countries := make(map[string]bool)
@@ -370,7 +404,7 @@ func pickHomeSpots(pool []homeSpot, day string) []int {
 			if len(chosen) == region.Daily {
 				break
 			}
-			if !countries[pool[i].Country] {
+			if anniversary[i] || !countries[pool[i].Country] {
 				countries[pool[i].Country] = true
 				taken[i] = true
 				chosen = append(chosen, i)

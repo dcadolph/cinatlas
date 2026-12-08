@@ -31,6 +31,7 @@
 .pin-popup .links a { color: #e8b13c; margin-right: 10px; font-size: 12px; }
 .pin-popup .more { color: #e8b13c; font-size: 12px; }
 .pin-popup .played { color: #9fd0ff; font-size: 12px; margin-bottom: 4px; }
+.pin-popup .anniversary { color: #f0efec; font-size: 12px; margin-bottom: 6px; }
 .maplibregl-popup-content {
   border-radius: 12px;
   background: rgba(12, 14, 20, 0.94);

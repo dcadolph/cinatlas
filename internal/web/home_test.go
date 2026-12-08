@@ -14,9 +14,10 @@ import (
 )
 
 // TestHomePool checks that every pool spot names a place, sits on a real
-// coordinate, names at least one film, links its own place page, belongs to a
-// known region and a country, and appears once, and that every region holds
-// more spots than it shows in a day, so the globe changes from day to day.
+// coordinate, names at least one film with its release date, links its own
+// place page, belongs to a known region and a country, and appears once, that
+// every region holds more spots than it shows in a day, so the globe changes
+// from day to day, and that the release table names no film off the pins.
 func TestHomePool(t *testing.T) {
 	t.Parallel()
 	pool := homePool()
@@ -28,6 +29,7 @@ func TestHomePool(t *testing.T) {
 	seen := make(map[string]bool)
 	country := regexp.MustCompile(`^[A-Z]{2}$`)
 	south := false
+	named := make(map[string]bool)
 	for _, spot := range pool {
 		if strings.TrimSpace(spot.Name) == "" {
 			t.Errorf("spot %+v has no name", spot)
@@ -44,6 +46,18 @@ func TestHomePool(t *testing.T) {
 		}
 		if len(spot.Films) == 0 {
 			t.Errorf("spot %q names no films", spot.Name)
+		}
+		if len(spot.Released) != len(spot.Films) {
+			t.Errorf("spot %q has %d release dates for %d films", spot.Name, len(spot.Released), len(spot.Films))
+		}
+		for j, film := range spot.Films {
+			named[film] = true
+			if j >= len(spot.Released) {
+				break
+			}
+			if _, err := time.Parse(time.DateOnly, spot.Released[j]); err != nil {
+				t.Errorf("spot %q film %q has release date %q, want YYYY-MM-DD", spot.Name, film, spot.Released[j])
+			}
 		}
 		u, err := url.Parse(spot.Place)
 		if err != nil || u.Path != "/place" || u.Query().Get("q") != spot.Name {
@@ -65,6 +79,100 @@ func TestHomePool(t *testing.T) {
 	}
 	if !south {
 		t.Error("no spot lies south of the equator, so half the globe turns past empty")
+	}
+	for film := range homeReleases {
+		if !named[film] {
+			t.Errorf("release table names %q, which no pin shows", film)
+		}
+	}
+}
+
+// TestHomeAnniversary checks that a spot marks the day its film first came
+// out in each later year, and never a film's own first day or another day.
+func TestHomeAnniversary(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Released []string
+		Day      string
+		Want     bool
+	}{{ // Test 0: Fifty-four years to the day.
+		Released: []string{"1972-03-14"},
+		Day:      "2026-03-14",
+		Want:     true,
+	}, { // Test 1: The second film matches.
+		Released: []string{"1990-01-01", "2001-12-07"},
+		Day:      "2026-12-07",
+		Want:     true,
+	}, { // Test 2: The day before.
+		Released: []string{"1972-03-14"},
+		Day:      "2026-03-13",
+		Want:     false,
+	}, { // Test 3: The same day of another month.
+		Released: []string{"1972-04-14"},
+		Day:      "2026-03-14",
+		Want:     false,
+	}, { // Test 4: The day it first came out is no anniversary.
+		Released: []string{"2026-07-15"},
+		Day:      "2026-07-15",
+		Want:     false,
+	}, { // Test 5: One year on is.
+		Released: []string{"2026-07-15"},
+		Day:      "2027-07-15",
+		Want:     true,
+	}, { // Test 6: A film not yet out has none.
+		Released: []string{"2027-01-14"},
+		Day:      "2026-01-14",
+		Want:     false,
+	}, { // Test 7: An unreadable date is skipped.
+		Released: []string{""},
+		Day:      "2026-03-14",
+		Want:     false,
+	}, { // Test 8: An unreadable day matches nothing.
+		Released: []string{"1972-03-14"},
+		Day:      "March 14",
+		Want:     false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			spot := homeSpot{Name: "Somewhere", Released: test.Released}
+			if got := homeAnniversary(spot, test.Day); got != test.Want {
+				t.Errorf("homeAnniversary(%v, %q) = %v, want %v", test.Released, test.Day, got, test.Want)
+			}
+		})
+	}
+}
+
+// TestPickHomeSpotsAnniversary checks every day of a year: a region shows its
+// anniversary spots ahead of the rest, as many as its daily share allows.
+func TestPickHomeSpotsAnniversary(t *testing.T) {
+	t.Parallel()
+	pool := homePool()
+	start := time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC)
+	marked := 0
+	for d := range 366 {
+		day := homeDay(start.AddDate(0, 0, d))
+		held := make(map[string]int)
+		for _, spot := range pool {
+			if homeAnniversary(spot, day) {
+				held[spot.Region]++
+				marked++
+			}
+		}
+		shown := make(map[string]int)
+		for _, i := range pickHomeSpots(pool, day) {
+			if homeAnniversary(pool[i], day) {
+				shown[pool[i].Region]++
+			}
+		}
+		for _, region := range homeRegions {
+			if want := min(held[region.Name], region.Daily); shown[region.Name] != want {
+				t.Errorf("%s: region %q shows %d anniversary spots, want %d", day, region.Name, shown[region.Name], want)
+			}
+		}
+	}
+	if marked == 0 {
+		t.Error("no spot has an anniversary all year, so the check proves nothing")
 	}
 }
 
