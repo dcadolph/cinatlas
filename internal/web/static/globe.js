@@ -101,12 +101,23 @@
   };
   map.on("zoom", sizePins);
   sizePins();
-  // Compact attribution still opens expanded on load, which on a phone covers the
-  // bottom of the globe. Fold it to its info button; a tap opens it.
-  map.once("load", function () {
-    var attrib = document.querySelector(".maplibregl-ctrl-attrib");
-    if (attrib) attrib.classList.remove("maplibregl-compact-show");
-  });
+  // MapLibre opens the credits the moment it first folds them, which can come
+  // after load, once the night imagery's credit arrives. On a phone the open
+  // box covers the map key and the bottom of the globe, so the credits stay
+  // folded to their info button until the viewer taps it.
+  var attrib = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+  if (attrib) {
+    var attribTapped = false;
+    attrib.addEventListener("click", function () { attribTapped = true; }, true);
+    var foldAttrib = function () {
+      if (!attribTapped && attrib.classList.contains("maplibregl-compact-show")) {
+        attrib.classList.remove("maplibregl-compact-show");
+        attrib.setAttribute("open", "");
+      }
+    };
+    new MutationObserver(foldAttrib).observe(attrib, { attributes: true, attributeFilter: ["class"] });
+    foldAttrib();
+  }
   var world = newWorldControl();
   map.addControl(world, "top-right");
   var spin = newSpinner();
