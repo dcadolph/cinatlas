@@ -33,6 +33,10 @@
   var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
   var labelZoom = 4;
+  // nearZoom is where pins grow to full size and story rings widen around
+  // them. It must stay a whole number, because circle layers step on the
+  // zoom of their tile.
+  var nearZoom = 6;
   // Zoom below which the street map loads no tiles at all. Its tiles at zoom 3
   // run to a third of a megabyte each, all for fills hidden under the night
   // imagery, so they wait for the labels.
@@ -67,13 +71,33 @@
   // opening view down to the night imagery alone.
   map.setStyle("https://tiles.openfreemap.org/styles/dark", {
     transformStyle: function (prev, next) {
-      next.sources.openmaptiles.minzoom = streetZoom;
-      return next;
+      if (next.sources && next.sources.openmaptiles) {
+        next.sources.openmaptiles.minzoom = streetZoom;
+      }
+      try {
+        return nightStreets(JSON.parse(JSON.stringify(next)));
+      } catch (err) {
+        // A reshaped style upstream leaves the stock dark map, which still
+        // works, rather than a blank one.
+        return next;
+      }
     }
   });
   if (!home) {
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
   }
+  // Pins draw small until the streets take over from the lights, so pins a
+  // few miles apart do not overlap on the way down.
+  var far = null;
+  var sizePins = function () {
+    var now = map.getZoom() < nearZoom;
+    if (now !== far) {
+      far = now;
+      mapEl.classList.toggle("far", far);
+    }
+  };
+  map.on("zoom", sizePins);
+  sizePins();
   // Compact attribution still opens expanded on load, which on a phone covers the
   // bottom of the globe. Fold it to its info button; a tap opens it.
   map.once("load", function () {
@@ -174,7 +198,13 @@
       // Past the end of its fade the layer is fully clear, so it stops
       // fetching tiles there instead of loading them unseen.
       maxzoom: earthZoom,
-      paint: { "raster-opacity": fade, "raster-fade-duration": 200 }
+      paint: {
+        "raster-opacity": fade,
+        "raster-fade-duration": 200,
+        // The lights dim as the camera closes in, so the gold pins are the
+        // brightest thing in a city instead of one more light in it.
+        "raster-brightness-max": ["interpolate", ["linear"], ["zoom"], 3.2, 1, 4.6, 0.35]
+      }
     }, firstLabel);
     // NASA's tiles end in a column darker than their ocean at the date line,
     // which the globe shows as a seam down the Pacific. A hairline of the
@@ -215,6 +245,59 @@
   function worldZoom() {
     var side = Math.min(mapEl.clientWidth || window.innerWidth, mapEl.clientHeight || window.innerHeight);
     return Math.max(0, Math.log2((0.8 * side * Math.PI) / 512));
+  }
+
+  // nightStreets restyles the stock dark street map in the globe's own night
+  // palette: navy ground, warm main roads, faint minor ones, and no road
+  // numbers, rail lines, or buildings. Colors are opaque, because see-through
+  // lines bead gold wherever two of them cross.
+  function nightStreets(style) {
+    var drop = /casing|^railway|^building$|^road_oneway|^highway_name|^place_other$|^place_suburb$/;
+    var major = ["match", ["get", "class"], ["trunk", "primary"], "#574a2c", "#262c3c"];
+    var lines = {
+      highway_motorway_inner: "#8a6d33",
+      highway_motorway_subtle: "#8a6d33",
+      highway_major_inner: major,
+      highway_major_subtle: major
+    };
+    var labels = "#9aa3bd";
+    style.layers = style.layers.filter(function (layer) { return !drop.test(layer.id); });
+    style.layers.forEach(function (layer) {
+      var paint = layer.paint = layer.paint || {};
+      if (layer.id === "background") {
+        paint["background-color"] = "#0d1424";
+      } else if (layer.id === "water") {
+        paint["fill-color"] = "#060a14";
+      } else if (layer.id === "waterway") {
+        paint["line-color"] = "#060a14";
+      } else if (/^(landuse_residential|landcover_wood|landuse_park)$/.test(layer.id)) {
+        paint["fill-opacity"] = 0.12;
+      } else if (layer.type === "line" && (layer["source-layer"] === "transportation" || /^aeroway-(runway|taxiway)$/.test(layer.id))) {
+        paint["line-color"] = lines[layer.id] || "#171e2f";
+        paint["line-opacity"] = 1;
+        // Roads wait until the lights have faded, so the two never draw over
+        // each other.
+        layer.minzoom = Math.max(layer.minzoom || 0, earthZoom);
+      } else if (layer.id === "place_village") {
+        layer.minzoom = Math.max(layer.minzoom || 0, 9);
+        paint["text-color"] = "#6f7893";
+        paint["text-halo-color"] = "#0d1424";
+      } else if (layer.id === "water_name") {
+        paint["text-color"] = "#4a5878";
+        paint["text-halo-color"] = "#060a14";
+      } else if (layer.id === "place_state") {
+        layer.minzoom = Math.max(layer.minzoom || 0, earthZoom);
+        paint["text-color"] = "#5f6985";
+        paint["text-halo-color"] = "#0d1424";
+      } else if (/^place_country/.test(layer.id)) {
+        paint["text-color"] = "#7c86a3";
+        paint["text-halo-color"] = "#0d1424";
+      } else if (layer.type === "symbol" && /^place_/.test(layer.id)) {
+        paint["text-color"] = labels;
+        paint["text-halo-color"] = "#0d1424";
+      }
+    });
+    return style;
   }
 
   // startCenter faces a title's pins from the first frame, so its globe dives
@@ -595,6 +678,7 @@
       id: "arc-labels",
       type: "symbol",
       source: "arc-labels",
+      minzoom: labelZoom,
       layout: {
         "text-field": ["format",
           ["get", "name"], { "text-font": ["literal", ["Noto Sans Bold"]], "font-scale": 1 },
@@ -785,7 +869,7 @@
       type: "circle",
       source: prefix,
       paint: {
-        "circle-radius": hollow ? ["case", hot, 30, 24] : ["case", hot, 18, 12],
+        "circle-radius": hollow ? ["step", ["zoom"], ["case", hot, 26, 22], nearZoom, ["case", hot, 34, 28]] : ["case", hot, 18, 12],
         "circle-color": colors.glow,
         "circle-opacity": hollow ? ["case", hot, 0.45, 0.25] : ["case", hot, 0.8, 0.5],
         "circle-blur": 1
@@ -796,7 +880,9 @@
       type: "circle",
       source: prefix,
       paint: hollow ? {
-        "circle-radius": ["case", hot, 15, 13],
+        // The ring sits outside a full-size pin, so a place that was both
+        // filmed and in the story shows both marks.
+        "circle-radius": ["step", ["zoom"], ["case", hot, 14, 12], nearZoom, ["case", hot, 19, 17]],
         "circle-opacity": 0,
         "circle-stroke-width": ["case", hot, 3, 2],
         "circle-stroke-color": colors.ring
@@ -811,7 +897,7 @@
       id: prefix + "-hit",
       type: "circle",
       source: prefix,
-      paint: { "circle-radius": hollow ? 24 : 20, "circle-opacity": 0 }
+      paint: { "circle-radius": hollow ? ["step", ["zoom"], 22, nearZoom, 28] : 20, "circle-opacity": 0 }
     });
   }
 
@@ -860,7 +946,15 @@
         card.addEventListener("mouseleave", close);
       }
     };
+    // A pin drawn over a ring answers for itself, so the ring under it stays quiet.
+    var onPin = function (e) {
+      var t = e.originalEvent && e.originalEvent.target;
+      return !!(t && t.closest && t.closest(".gpin"));
+    };
     map.on("mousemove", hitLayer, function (e) {
+      if (onPin(e)) {
+        return;
+      }
       map.getCanvas().style.cursor = "pointer";
       if (!touch) {
         open(e.features[0].id);
@@ -873,6 +967,9 @@
       }
     });
     map.on("click", function (e) {
+      if (onPin(e)) {
+        return;
+      }
       var hit = map.queryRenderedFeatures(e.point, { layers: [hitLayer] });
       if (!hit.length) {
         if (touch && current >= 0) {
@@ -1204,7 +1301,7 @@
           pad = window.innerWidth > 720 ? { top: 90, bottom: 90, left: 380, right: 90 }
             : { top: Math.round(mount.getBoundingClientRect().bottom) + 24, bottom: 50, left: 40, right: 40 };
         }
-        map.fitBounds(bounds, { padding: pad, maxZoom: 8, pitch: person ? 12 : 0, duration: ms, essential: true });
+        map.fitBounds(bounds, { padding: pad, maxZoom: 10, pitch: person ? 12 : 0, duration: ms, essential: true });
       } else {
         map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 5.5, duration: ms, essential: true });
       }
