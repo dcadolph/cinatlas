@@ -52,7 +52,32 @@ func relaxQuery(q string) []string {
 	if cw := collapseDoubles(words[li]); len([]rune(cw)) >= minRelaxLen {
 		add(joinReplacing(words, li, cw))
 	}
+
+	// Drop the small linking words last, so a title remembered with "from"
+	// in place of "for" still finds it.
+	add(dropLinkWords(words))
 	return out
+}
+
+// linkWords are the short words people swap or forget when recalling a title.
+var linkWords = map[string]bool{
+	"a": true, "an": true, "and": true, "at": true, "by": true, "for": true, "from": true,
+	"in": true, "of": true, "on": true, "or": true, "the": true, "to": true, "with": true,
+}
+
+// dropLinkWords joins words without the linking words, or returns "" when
+// that would drop nothing or leave nothing.
+func dropLinkWords(words []string) string {
+	var kept []string
+	for _, w := range words {
+		if !linkWords[strings.ToLower(w)] {
+			kept = append(kept, w)
+		}
+	}
+	if len(kept) == 0 || len(kept) == len(words) {
+		return ""
+	}
+	return strings.Join(kept, " ")
 }
 
 // collapseDoubles removes consecutive duplicate letters, ignoring case, so

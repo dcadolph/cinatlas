@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestCollapseDoubles(t *testing.T) {
@@ -36,11 +38,13 @@ func TestRelaxQuery(t *testing.T) {
 		WantHas  string // A variant that must appear.
 		WantNone bool   // No variants expected at all.
 	}{
-		{In: "Steve Carrell", WantHas: "Steve Carel"}, // Test 0: Collapse fixes doubled letters.
-		{In: "Villenueve", WantHas: "Villen"},         // Test 1: Prefix truncation reaches a match.
-		{In: "Scorseze", WantHas: "Scorse"},           // Test 2: Prefix truncation past the typo.
-		{In: "", WantNone: true},                      // Test 3: Empty query.
-		{In: "  ", WantNone: true},                    // Test 4: Whitespace only.
+		{In: "Steve Carrell", WantHas: "Steve Carel"},                    // Test 0: Collapse fixes doubled letters.
+		{In: "Villenueve", WantHas: "Villen"},                            // Test 1: Prefix truncation reaches a match.
+		{In: "Scorseze", WantHas: "Scorse"},                              // Test 2: Prefix truncation past the typo.
+		{In: "", WantNone: true},                                         // Test 3: Empty query.
+		{In: "  ", WantNone: true},                                       // Test 4: Whitespace only.
+		{In: "Voicemails from Isabelle", WantHas: "Voicemails Isabelle"}, // Test 5: Swapped link word.
+		{In: "The Silence of the Lambs", WantHas: "Silence Lambs"},       // Test 6: Every link word dropped.
 	}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -105,5 +109,31 @@ func TestNameScorePenalizesExtraTokens(t *testing.T) {
 	padded := nameScore(query, "Aliyah Penelope Cruz")
 	if tight <= padded {
 		t.Errorf("want tight match (%v) to beat padded name (%v)", tight, padded)
+	}
+}
+
+func TestDropLinkWords(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         []string
+		WantResult string
+	}{{ // Test 0: A link word in the middle is dropped.
+		In: []string{"Voicemails", "from", "Isabelle"}, WantResult: "Voicemails Isabelle",
+	}, { // Test 1: Case does not matter.
+		In: []string{"THE", "Godfather"}, WantResult: "Godfather",
+	}, { // Test 2: Nothing to drop gives no variant.
+		In: []string{"Heat"}, WantResult: "",
+	}, { // Test 3: Only link words gives no variant.
+		In: []string{"The", "Of"}, WantResult: "",
+	}, { // Test 4: Empty input gives no variant.
+		In: nil, WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, dropLinkWords(test.In)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
