@@ -6,6 +6,13 @@ primary_region = "dfw"
 
 [env]
   PORT = "8080"
+  CINATLAS_CACHE_DIR = "/data/cache"
+
+# The response cache lives on a volume so it survives deploys. On the
+# machine's own disk every deploy emptied it, and every title went cold.
+[mounts]
+  source = "cinatlas_cache"
+  destination = "/data"
 
 [http_service]
   internal_port = 8080
