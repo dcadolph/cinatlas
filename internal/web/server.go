@@ -71,6 +71,11 @@ type Server struct {
 	assets map[string]string
 	// log receives request diagnostics.
 	log *slog.Logger
+	// pinsBudget is how long an actor globe waits for its pin lookups before
+	// it answers with the pins found so far.
+	pinsBudget time.Duration
+	// failed remembers titles whose location lookup just failed.
+	failed *failMemo
 }
 
 // New returns a Server. It panics on nil required dependencies, which are
@@ -106,14 +111,16 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		return nil, fmt.Errorf("web: parse templates: %w", err)
 	}
 	return &Server{
-		tmdb:     client,
-		locator:  locator,
-		triggers: triggers,
-		finder:   fitfind.New(client, triggers, log),
-		sin:      sin.New(client, log),
-		tmpl:     tmpl,
-		assets:   assets,
-		log:      log,
+		tmdb:       client,
+		locator:    locator,
+		triggers:   triggers,
+		finder:     fitfind.New(client, triggers, log),
+		sin:        sin.New(client, log),
+		tmpl:       tmpl,
+		assets:     assets,
+		log:        log,
+		pinsBudget: pinsBudget,
+		failed:     newFailMemo(failMemoTTL),
 	}, nil
 }
 
@@ -1000,6 +1007,16 @@ const (
 	allTitleCap = 80
 	// globeWorkers bounds concurrent per-film location lookups.
 	globeWorkers = 8
+	// pinsBudget is how long an actor globe waits for its lookups. Lookups
+	// still running then finish in the background and land in the cache, so
+	// the page asks again for them.
+	pinsBudget = 3 * time.Second
+	// pinsWorkTimeout bounds the background lookups once the reader has the
+	// first answer.
+	pinsWorkTimeout = time.Minute
+	// failMemoTTL is how long a failed title lookup is left alone before it
+	// is tried again.
+	failMemoTTL = 15 * time.Minute
 )
 
 // globeData is everything the movie globe page needs.
@@ -1077,6 +1094,8 @@ type pinsResponse struct {
 	Resolved int `json:"resolved"`
 	// Truncated reports that the scope capped a longer filmography.
 	Truncated bool `json:"truncated"`
+	// Pending counts the titles still being looked up when the answer went out.
+	Pending int `json:"pending"`
 }
 
 // handleGlobe dispatches the globe page: a movie's filming pins, a person's
@@ -1242,7 +1261,7 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fetched := time.Now()
-	pins, resolved := s.resolveCreditPins(ctx, credits)
+	pins, resolved, pending := s.resolveCreditPins(ctx, credits)
 	// Server-Timing splits the person fetch from the pin lookups, so a slow
 	// globe can be traced from the browser without server access.
 	w.Header().Set("Server-Timing", fmt.Sprintf("person;dur=%d, pins;dur=%d",
@@ -1252,6 +1271,7 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 		Titles:    len(credits),
 		Resolved:  resolved,
 		Truncated: truncated,
+		Pending:   pending,
 	})
 }
 
@@ -1286,37 +1306,63 @@ func personGlobeCredits(credits []model.Credit) []model.Credit {
 }
 
 // resolveCreditPins looks up filming locations for each credit concurrently
-// and flattens them into globe pins tagged with their title. It returns the
-// pins and the count of titles that produced at least one.
-func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) ([]globePin, int) {
+// and flattens them into globe pins tagged with their title. It waits at most
+// pinsBudget, then returns the pins found so far, the count of titles that
+// produced at least one, and the count still being looked up. Lookups still
+// running carry on in the background, so their answers are cached for the
+// next request.
+func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) ([]globePin, int, int) {
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pinsWorkTimeout)
 	results := make([][]globePin, len(credits))
-
-	sem := make(chan struct{}, globeWorkers)
-	var wg sync.WaitGroup
-	for i, credit := range credits {
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			continue
+	done := make([]bool, len(credits))
+	var mu sync.Mutex
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		defer cancel()
+		sem := make(chan struct{}, globeWorkers)
+		var wg sync.WaitGroup
+		for i, credit := range credits {
+			select {
+			case sem <- struct{}{}:
+			case <-work.Done():
+				continue
+			}
+			wg.Add(1)
+			go func(idx int, c model.Credit) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				got := s.titlePins(work, c)
+				mu.Lock()
+				results[idx], done[idx] = got, true
+				mu.Unlock()
+			}(i, credit)
 		}
-		wg.Add(1)
-		go func(idx int, c model.Credit) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			results[idx] = s.titlePins(ctx, c)
-		}(i, credit)
-	}
-	wg.Wait()
+		wg.Wait()
+	}()
 
+	budget := time.NewTimer(s.pinsBudget)
+	defer budget.Stop()
+	select {
+	case <-finished:
+	case <-budget.C:
+	case <-ctx.Done():
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
 	pins := make([]globePin, 0)
-	resolved := 0
-	for _, r := range results {
-		if len(r) > 0 {
+	resolved, pending := 0, 0
+	for i, r := range results {
+		switch {
+		case !done[i]:
+			pending++
+		case len(r) > 0:
 			resolved++
 			pins = append(pins, r...)
 		}
 	}
-	return pins, resolved
+	return pins, resolved, pending
 }
 
 // titlePins resolves one film or series credit to its located filming pins,
@@ -1331,8 +1377,16 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) []globePin {
 	if err != nil || movie.IMDBID == "" {
 		return nil
 	}
+	if s.failed.Failed(movie.IMDBID) {
+		return nil
+	}
 	located, err := s.locator.Locate(ctx, movie.IMDBID)
 	if err != nil {
+		// A lookup cut off by its deadline is not the title's fault, so only
+		// an upstream failure is remembered.
+		if ctx.Err() == nil {
+			s.failed.Fail(movie.IMDBID)
+		}
 		return nil
 	}
 	role := c.Character

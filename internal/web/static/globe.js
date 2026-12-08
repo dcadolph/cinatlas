@@ -33,6 +33,9 @@
   var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
   var labelZoom = 4;
+  // pinsRetryMs is how long an actor globe waits before asking again for
+  // titles the server was still looking up.
+  var pinsRetryMs = 4000;
   // nearZoom is where pins grow to full size and story rings widen around
   // them. It must stay a whole number, because circle layers step on the
   // zoom of their tile.
@@ -502,13 +505,15 @@
     setupPanelToggle();
 
     var url = "/globe/pins?person=" + encodeURIComponent(person) + "&scope=" + encodeURIComponent(scope);
-    fetch(url)
-      .then(function (r) {
+    var load = function () {
+      return fetch(url).then(function (r) {
         if (!r.ok) {
           throw new Error("pins " + r.status);
         }
         return r.json();
-      })
+      });
+    };
+    load()
       .then(function (data) {
         entries = addPins(data.pins || [], true);
         var refresh = function () {
@@ -530,12 +535,38 @@
           });
         }
         refresh();
+        // The server answers after a few seconds with what it has, and keeps
+        // looking up the rest. Asking again picks those up and adds their pins
+        // where they fall, leaving the camera alone.
+        var again = function (tries) {
+          if (!data.pending || tries === 0) {
+            return;
+          }
+          setTimeout(function () {
+            load().then(function (next) {
+              var shown = {};
+              (data.pins || []).forEach(function (pin) { shown[pinKey(pin)] = true; });
+              var fresh = (next.pins || []).filter(function (pin) { return !shown[pinKey(pin)]; });
+              entries = entries.concat(placeMarkers(fresh, buildPopup, function (pin) { return pin.movieUrl; }));
+              data = next;
+              refresh();
+              again(tries - 1);
+            }).catch(function () {});
+          }, pinsRetryMs);
+        };
+        again(3);
       })
       .catch(function () {
         if (countEl) {
           countEl.textContent = "Could not load filming locations.";
         }
       });
+  }
+
+  // pinKey names a pin by its title, place, and spot, so a second answer's
+  // pins can be told apart from the ones already on the globe.
+  function pinKey(pin) {
+    return (pin.movieUrl || "") + "|" + pin.name + "|" + pin.lat + "|" + pin.lon;
   }
 
   // addPins drops a marker for every pin, frames them, and returns filter
@@ -1220,6 +1251,9 @@
       data.resolved + "/" + data.titles + " titles mapped";
     if (data.truncated) {
       msg += " · focused view";
+    }
+    if (data.pending) {
+      msg += " · " + data.pending + " still loading";
     }
     countEl.textContent = msg;
   }

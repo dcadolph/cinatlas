@@ -1,15 +1,20 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -90,5 +95,96 @@ func TestGlobePinsServerTiming(t *testing.T) {
 				t.Errorf("Server-Timing = %q, want match %s", got, test.WantTimings)
 			}
 		})
+	}
+}
+
+// testAtlas answers like fakeAtlas, but holds each lookup until release
+// closes when release is set, fails every lookup when err is set, and counts
+// its lookups.
+type testAtlas struct {
+	fakeAtlas
+	// release holds lookups until it closes; nil answers at once.
+	release chan struct{}
+	// err fails every lookup when set.
+	err error
+	// calls counts lookups.
+	calls *atomic.Int32
+}
+
+// Locate counts the lookup, waits for release, then fails or answers.
+func (a testAtlas) Locate(ctx context.Context, imdbID string) (*locate.Located, error) {
+	a.calls.Add(1)
+	if a.release != nil {
+		select {
+		case <-a.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if a.err != nil {
+		return nil, a.err
+	}
+	return a.fakeAtlas.Locate(ctx, imdbID)
+}
+
+// testGlobeCredits are two titles the fake TMDB answers for.
+func testGlobeCredits() []model.Credit {
+	return []model.Credit{
+		{TMDBID: 1, Kind: "movie", Title: "Heat"},
+		{TMDBID: 77, Kind: model.MediaTV, Title: "Night Shift"},
+	}
+}
+
+func TestResolveCreditPinsBudget(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Hold         bool
+		WantPins     int
+		WantResolved int
+		WantPending  int
+	}{{ // Test 0: Lookups inside the budget all count, with nothing pending.
+		Hold: false, WantPins: 6, WantResolved: 2, WantPending: 0,
+	}, { // Test 1: Lookups past the budget are reported as pending.
+		Hold: true, WantPins: 0, WantResolved: 0, WantPending: 2,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			atlas := testAtlas{calls: new(atomic.Int32)}
+			if test.Hold {
+				atlas.release = make(chan struct{})
+				t.Cleanup(func() { close(atlas.release) })
+			}
+			server := newTestServer(t)
+			server.locator = atlas
+			server.pinsBudget = 2 * time.Second
+			if test.Hold {
+				server.pinsBudget = 50 * time.Millisecond
+			}
+			pins, resolved, pending := server.resolveCreditPins(t.Context(), testGlobeCredits())
+			got := []int{len(pins), resolved, pending}
+			want := []int{test.WantPins, test.WantResolved, test.WantPending}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("pins, resolved, pending mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestResolveCreditPinsRemembersFailures(t *testing.T) {
+	t.Parallel()
+	atlas := testAtlas{err: errors.New("upstream down"), calls: new(atomic.Int32)}
+	server := newTestServer(t)
+	server.locator = atlas
+	if _, resolved, pending := server.resolveCreditPins(t.Context(), testGlobeCredits()); resolved != 0 || pending != 0 {
+		t.Fatalf("first pass resolved %d, pending %d, want 0 and 0", resolved, pending)
+	}
+	first := atlas.calls.Load()
+	if first == 0 {
+		t.Fatal("first pass made no lookups")
+	}
+	server.resolveCreditPins(t.Context(), testGlobeCredits())
+	if got := atlas.calls.Load(); got != first {
+		t.Errorf("lookups after a failure = %d, want %d", got, first)
 	}
 }
