@@ -155,6 +155,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /tv", s.handleShow)
 	mux.HandleFunc("GET /person", s.handlePerson)
 	mux.HandleFunc("GET /place", s.handlePlace)
+	mux.HandleFunc("GET /place/films", s.handlePlaceFilms)
 	mux.HandleFunc("GET /doubles", s.handleDoubles)
 	mux.HandleFunc("GET /find", s.handleFind)
 	mux.HandleFunc("GET /sin", s.handleSin)
@@ -219,6 +220,9 @@ type pageData struct {
 	PlaceMovies []model.Movie
 	// PlaceTotal counts every film matched at the place.
 	PlaceTotal int
+	// PlaceCapped reports that the place lists only its most famous films,
+	// because it has more than a place can list.
+	PlaceCapped bool
 	// Page is the current place page, starting at 1.
 	Page int
 	// TotalPages counts the place pages.
@@ -477,11 +481,17 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	data.PlaceName = query
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
+	data.PlaceCapped = result.Total >= maxPlaceOffset
 	data.Page = page
 	data.TotalPages = (result.Total + maxPlaceMovies - 1) / maxPlaceMovies
 	data.Sort = sortOrder
 	data.Decade = decade
 	data.Decades = result.Decades
+	if regions, err := s.tmdb.WatchRegions(r.Context()); err != nil {
+		s.log.Error("watch regions fetch failed", "err", err)
+	} else {
+		data.Regions = regions
+	}
 	s.render(w, http.StatusOK, "index.html", data)
 }
 

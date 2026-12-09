@@ -486,7 +486,11 @@
           <div class="hero-text">
             <span class="eyebrow">Filmed here</span>
             <h1>{{.PlaceName}}</h1>
+            {{if .PlaceCapped}}
+            <p class="tagline-line">The {{.PlaceTotal}} most famous of the films with a recorded location here.</p>
+            {{else}}
             <p class="tagline-line">{{.PlaceTotal}} films with a recorded location here, most famous first.</p>
+            {{end}}
           </div>
         </div>
       </div>
@@ -515,6 +519,34 @@
         </label>
         <noscript><button class="btn-ghost" type="submit">Apply</button></noscript>
       </form>
+      <div class="place-stream" data-place-stream data-q="{{.Query}}" data-sort="{{.Sort}}"
+           data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}"
+           data-capped="{{if .PlaceCapped}}1{{end}}" hidden>
+        <label class="stream-switch">
+          <input type="checkbox" id="stream-only">
+          <span>Only what I can stream</span>
+        </label>
+        <div class="stream-prefs" hidden>
+          <label class="control">
+            <span>Your services</span>
+            <input type="text" id="stream-services" placeholder="Netflix, Hulu, Max, Prime…"
+                   autocomplete="off" spellcheck="false">
+          </label>
+          {{if .Regions}}
+          <label class="control">
+            <span>Country</span>
+            <select id="stream-region">
+              {{range .Regions}}<option value="{{.Code}}">{{.Name}}</option>
+              {{end}}
+            </select>
+          </label>
+          {{end}}
+        </div>
+        <p class="stream-status muted" role="status" aria-live="polite"></p>
+        <div class="shelf stream-shelf" hidden></div>
+        <button class="alt-pill stream-more" type="button" hidden>Find more</button>
+      </div>
+      <div data-place-list>
       {{if .PlaceMovies}}
       <div class="shelf">
         {{range .PlaceMovies}}
@@ -545,6 +577,7 @@
         {{if lt .Page .TotalPages}}<a class="alt-pill" href="/place?q={{.Query}}&sort={{.Sort}}&decade={{if .Decade}}{{.Decade}}{{end}}&page={{add .Page 1}}">Next →</a>{{end}}
       </nav>
       {{end}}
+      </div>
     </div>
   </section>
   {{end}}
@@ -676,6 +709,7 @@
 <script src="{{asset "prefs.js"}}"></script>
 <script src="{{asset "watch.js"}}"></script>
 <script src="{{asset "badges.js"}}"></script>
+{{if .PlaceName}}<script src="{{asset "placewatch.js"}}"></script>{{end}}
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>
 <script src="{{asset "hints.js"}}"></script>

@@ -109,6 +109,24 @@
     },
     // matches reports whether a named service matches a provider name.
     matches: matches,
+    // mine returns, for each service the viewer named that covers a title
+    // with the given providers, the viewer's own word for it and the
+    // providers it matched, so Netflix and its ad tier count once and a badge
+    // reads "Prime", not a long provider name cut short.
+    mine: function (providers) {
+      var found = [];
+      read(SERVICES_KEY).split(",").forEach(function (raw) {
+        var word = raw.trim();
+        if (!word) {
+          return;
+        }
+        var hits = (providers || []).filter(function (name) { return matches(name, word); });
+        if (hits.length) {
+          found.push({ label: word.charAt(0).toUpperCase() + word.slice(1), providers: hits });
+        }
+      });
+      return found;
+    },
     // chosenRegion returns the country the viewer picked, or "".
     chosenRegion: function () {
       var r = read(REGION_KEY);

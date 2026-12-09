@@ -1,0 +1,322 @@
+// placewatch.js narrows a place page to what the viewer can stream. With the
+// switch on, it walks the place's titles a page at a time, most famous first,
+// asks where each page streams in the viewer's country, and keeps the titles
+// on the viewer's own services. Only title ids and a country go to the
+// server; the services list stays in the browser, which does the matching.
+
+(function () {
+  "use strict";
+
+  var prefs = window.cinatlasPrefs;
+  var root = document.querySelector("[data-place-stream]");
+  if (!prefs || !root || !window.fetch || !window.history) {
+    return;
+  }
+  // WANT is how many matches one walk gathers before it pauses.
+  var WANT = 24;
+  // TYPE_DELAY waits for the viewer to stop typing services, in milliseconds.
+  var TYPE_DELAY = 600;
+  // THE matches country names said with "the" before them.
+  var THE = /^(United |Netherlands|Philippines|Bahamas|Czech Republic|Dominican Republic|Gambia|Maldives|Seychelles|Central African|Comoros|Cayman|Falkland|Marshall|Solomon|Turks|Vatican)/;
+
+  var list = document.querySelector("[data-place-list]");
+  var toggle = root.querySelector("#stream-only");
+  var prefsRow = root.querySelector(".stream-prefs");
+  var servicesInput = root.querySelector("#stream-services");
+  var regionSelect = root.querySelector("#stream-region");
+  var status = root.querySelector(".stream-status");
+  var shelf = root.querySelector(".stream-shelf");
+  var more = root.querySelector(".stream-more");
+
+  // walk holds the progress of the current pass through the place's titles.
+  // gen rises with every restart, so an answer from an older pass is dropped.
+  var walk = { gen: 0, offset: 0, total: Number(root.dataset.total) || 0, checked: 0, found: 0 };
+  var typing = 0;
+
+  // region returns the country to ask about: the picker's value when there
+  // is a picker, else the viewer's stored or guessed country.
+  function region() {
+    return regionSelect ? regionSelect.value : prefs.region();
+  }
+
+  // regionName returns the picked country's name for status lines, with
+  // "the" before names that take it, such as the United States.
+  function regionName() {
+    if (!regionSelect || regionSelect.selectedIndex < 0) {
+      return "your country";
+    }
+    var name = regionSelect.options[regionSelect.selectedIndex].text;
+    return THE.test(name) ? "the " + name : name;
+  }
+
+  // pickRegion selects the viewer's country in the picker, or the United
+  // States when the browser names none the picker offers.
+  function pickRegion() {
+    if (!regionSelect) {
+      return;
+    }
+    var want = prefs.region();
+    var has = function (code) {
+      return Array.prototype.some.call(regionSelect.options, function (o) { return o.value === code; });
+    };
+    regionSelect.value = has(want) ? want : (has("US") ? "US" : regionSelect.value);
+  }
+
+  // query builds the films request for the walk's next page.
+  function query() {
+    var p = ["q=" + encodeURIComponent(root.dataset.q), "offset=" + walk.offset];
+    if (root.dataset.sort) {
+      p.push("sort=" + encodeURIComponent(root.dataset.sort));
+    }
+    if (root.dataset.decade) {
+      p.push("decade=" + encodeURIComponent(root.dataset.decade));
+    }
+    return "/place/films?" + p.join("&");
+  }
+
+  // getJSON fetches a URL and parses its JSON, failing on any non-OK status.
+  function getJSON(url) {
+    return fetch(url).then(function (resp) {
+      if (!resp.ok) {
+        throw new Error("status " + resp.status);
+      }
+      return resp.json();
+    });
+  }
+
+  // streams asks where a page of titles streams and answers a map from title
+  // key to included providers. A page with no known titles asks nothing.
+  function streams(films) {
+    var ids = [];
+    var shows = [];
+    films.forEach(function (f) {
+      if (!f.key) {
+        return;
+      }
+      if (f.key.indexOf("tv") === 0) {
+        shows.push(f.key.slice(2));
+      } else {
+        ids.push(f.key);
+      }
+    });
+    if (!ids.length && !shows.length) {
+      return Promise.resolve({});
+    }
+    var p = [];
+    if (ids.length) {
+      p.push("ids=" + ids.join(","));
+    }
+    if (shows.length) {
+      p.push("tv=" + shows.join(","));
+    }
+    p.push("region=" + encodeURIComponent(region()));
+    return getJSON("/watch/badges?" + p.join("&")).then(function (answer) {
+      var byKey = {};
+      var movies = (answer && answer.movies) || {};
+      var series = (answer && answer.shows) || {};
+      Object.keys(movies).forEach(function (id) { byKey[id] = movies[id]; });
+      Object.keys(series).forEach(function (id) { byKey["tv" + id] = series[id]; });
+      return byKey;
+    });
+  }
+
+  // card builds a poster card for a title, badged with the viewer's services.
+  function card(film, found) {
+    var a = document.createElement("a");
+    a.className = "shelf-card";
+    a.href = film.link;
+    a.title = film.title + (film.year ? " (" + film.year + ")" : "");
+    var art = document.createElement("div");
+    art.className = "shelf-art";
+    if (film.poster) {
+      var img = document.createElement("img");
+      img.src = film.poster;
+      img.alt = film.title;
+      img.loading = "lazy";
+      art.appendChild(img);
+    } else {
+      var empty = document.createElement("div");
+      empty.className = "art-empty art-title";
+      empty.textContent = film.title;
+      art.appendChild(empty);
+    }
+    if (film.year) {
+      var year = document.createElement("span");
+      year.className = "year-badge";
+      year.textContent = film.year;
+      art.appendChild(year);
+    }
+    var badge = document.createElement("span");
+    badge.className = "watch-badge";
+    badge.textContent = found[0].label + (found.length > 1 ? " +" + (found.length - 1) : "");
+    badge.title = "Included with " + found.map(function (f) { return f.providers[0]; }).join(", ");
+    art.appendChild(badge);
+    a.appendChild(art);
+    var name = document.createElement("span");
+    name.className = "shelf-title";
+    name.textContent = film.title;
+    a.appendChild(name);
+    return a;
+  }
+
+  // titles returns "1 title" or "N titles".
+  function titles(n) {
+    return n + (n === 1 ? " title" : " titles");
+  }
+
+  // report writes the status line for the walk so far. A place with more
+  // titles than it can list says it lists only the most famous.
+  function report(working) {
+    var where = " in " + regionName();
+    var listed = root.dataset.capped
+      ? "the " + walk.total + " most famous titles filmed here"
+      : "the " + titles(walk.total) + " filmed here";
+    if (working) {
+      status.textContent = "Checking " + listed + ", most famous first. " + walk.checked +
+        " checked, " + walk.found + " on your services so far.";
+      return;
+    }
+    if (walk.offset >= walk.total) {
+      status.textContent = walk.found
+        ? walk.found + " of " + listed + (walk.found === 1 ? " is" : " are") +
+          " on your services" + where + "."
+        : "None of " + listed + " are on your services" + where + ".";
+      return;
+    }
+    status.textContent = walk.found + " on your services" + where + ", from the " +
+      walk.checked + " most famous titles filmed here.";
+  }
+
+  // step checks the next page of titles, then goes on until the walk has
+  // gathered WANT more matches or reached the end of the list.
+  function step(gen, target) {
+    if (gen !== walk.gen) {
+      return;
+    }
+    if (walk.found >= target || walk.offset >= walk.total) {
+      more.hidden = walk.offset >= walk.total;
+      more.textContent = "Find more";
+      report(false);
+      return;
+    }
+    report(true);
+    var page;
+    getJSON(query())
+      .then(function (answer) {
+        page = (answer && answer.films) || [];
+        if (answer && typeof answer.total === "number") {
+          walk.total = Math.min(answer.total, walk.total || answer.total);
+        }
+        return streams(page);
+      })
+      .then(function (byKey) {
+        if (gen !== walk.gen) {
+          return;
+        }
+        page.forEach(function (film) {
+          var found = prefs.mine(byKey[film.key] || []);
+          if (found.length) {
+            shelf.appendChild(card(film, found));
+            walk.found++;
+          }
+        });
+        walk.checked += page.length;
+        walk.offset += Math.max(page.length, 1);
+        if (!page.length) {
+          walk.offset = walk.total;
+        }
+        step(gen, target);
+      })
+      .catch(function () {
+        if (gen !== walk.gen) {
+          return;
+        }
+        status.textContent = "Streaming could not be checked just now.";
+        more.textContent = "Try again";
+        more.hidden = false;
+      });
+  }
+
+  // restart clears the matches and walks the list again from the top.
+  function restart() {
+    walk.gen++;
+    walk.offset = 0;
+    walk.checked = 0;
+    walk.found = 0;
+    walk.total = Number(root.dataset.total) || 0;
+    shelf.innerHTML = "";
+    more.hidden = true;
+    if (!prefs.services().length) {
+      status.textContent = "Name the services you pay for, and this shows what was filmed here " +
+        "that you can stream on them.";
+      if (servicesInput) {
+        servicesInput.focus();
+      }
+      return;
+    }
+    step(walk.gen, WANT);
+  }
+
+  // remember keeps the switch in the address, so a shared or reloaded link
+  // opens the same way.
+  function remember(on) {
+    var url = new URL(window.location.href);
+    if (on) {
+      url.searchParams.set("mine", "1");
+      url.searchParams.delete("page");
+    } else {
+      url.searchParams.delete("mine");
+    }
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  // setOn shows the streaming shelf in place of the full list, or the reverse.
+  function setOn(on) {
+    toggle.checked = on;
+    prefsRow.hidden = !on;
+    shelf.hidden = !on;
+    if (list) {
+      list.hidden = on;
+    }
+    remember(on);
+    if (on) {
+      restart();
+      return;
+    }
+    walk.gen++;
+    status.textContent = "";
+    more.hidden = true;
+  }
+
+  toggle.addEventListener("change", function () { setOn(toggle.checked); });
+  more.addEventListener("click", function () {
+    more.hidden = true;
+    step(walk.gen, walk.found + WANT);
+  });
+  if (servicesInput) {
+    servicesInput.value = prefs.rawServices();
+    servicesInput.addEventListener("input", function () {
+      window.clearTimeout(typing);
+      typing = window.setTimeout(function () {
+        prefs.setServices(servicesInput.value);
+        if (toggle.checked) {
+          restart();
+        }
+      }, TYPE_DELAY);
+    });
+  }
+  if (regionSelect) {
+    pickRegion();
+    regionSelect.addEventListener("change", function () {
+      prefs.setRegion(regionSelect.value);
+      if (toggle.checked) {
+        restart();
+      }
+    });
+  }
+
+  root.hidden = false;
+  if (new URLSearchParams(window.location.search).get("mine") === "1") {
+    setOn(true);
+  }
+})();

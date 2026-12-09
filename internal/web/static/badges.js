@@ -44,25 +44,6 @@
     return prefs.region();
   }
 
-  // mine returns, for each service the viewer named that covers the title,
-  // the viewer's own word for it and the providers it matched, so Netflix and
-  // its ad tier count once and the badge reads "Prime", not a long provider
-  // name cut short.
-  function mine(services) {
-    var found = [];
-    prefs.rawServices().split(",").forEach(function (raw) {
-      var word = raw.trim();
-      if (!word) {
-        return;
-      }
-      var hits = services.filter(function (name) { return prefs.matches(name, word); });
-      if (hits.length) {
-        found.push({ label: word.charAt(0).toUpperCase() + word.slice(1), providers: hits });
-      }
-    });
-    return found;
-  }
-
   // paint sets or clears the badge on one card from what is known.
   function paint(card) {
     var art = card.querySelector(".shelf-art");
@@ -70,7 +51,7 @@
       return;
     }
     var old = art.querySelector(".watch-badge");
-    var found = mine(known[region() + ":" + titleKey(card)] || []);
+    var found = prefs.mine(known[region() + ":" + titleKey(card)] || []);
     if (!found.length) {
       if (old) {
         old.remove();
