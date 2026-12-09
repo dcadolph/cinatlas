@@ -220,6 +220,8 @@ type pageData struct {
 	PlaceMovies []model.Movie
 	// PlaceTotal counts every film matched at the place.
 	PlaceTotal int
+	// PlacePicture is a photo of the place for its hero, nil when none fits.
+	PlacePicture *wikidata.Picture
 	// PlaceCapped reports that the place lists only its most famous films,
 	// because it has more than a place can list.
 	PlaceCapped bool
@@ -460,6 +462,14 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	sortOrder := r.URL.Query().Get("sort")
 	decade, _ := strconv.Atoi(r.URL.Query().Get("decade"))
+	pictureCh := make(chan *wikidata.Picture, 1)
+	go func() {
+		pic, err := s.locator.Picture(r.Context(), query)
+		if err != nil {
+			s.log.Warn("place picture failed", "place", query, "err", err)
+		}
+		pictureCh <- pic
+	}()
 	result, err := s.locator.At(r.Context(), query, locate.AtQuery{
 		Offset: (page - 1) * maxPlaceMovies,
 		Limit:  maxPlaceMovies,
@@ -479,6 +489,7 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.PlaceName = query
+	data.PlacePicture = <-pictureCh
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
 	data.PlaceCapped = result.Total >= maxPlaceOffset

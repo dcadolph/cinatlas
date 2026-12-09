@@ -52,6 +52,16 @@ func atlasRows(query string) string {
 	}, ",") + `]}}`
 }
 
+// atlasImages answers the main images of the fixed world's places: a skyline
+// for Paris, a map for France, and a photo for the Eiffel Tower spot.
+const atlasImages = `{"results":{"bindings":[` +
+	`{"item":{"value":"` + entityPrefix + `Q90"},"itemLabel":{"value":"Paris"},` +
+	`"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Paris%20skyline.jpg"}},` +
+	`{"item":{"value":"` + entityPrefix + `Q142"},"itemLabel":{"value":"France"},` +
+	`"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Old%20map%20of%20France.jpg"}},` +
+	`{"item":{"value":"` + entityPrefix + `Q1"},"itemLabel":{"value":"Eiffel Tower"},` +
+	`"img":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Tour%20Eiffel.jpg"}}]}}`
+
 // newAtlasWorld returns an atlas over fake Wikidata endpoints that answer
 // atlasRows, with place names resolving as a search would, saved at path.
 func newAtlasWorld(t *testing.T, path string) *Atlas {
@@ -62,6 +72,15 @@ func newAtlasWorld(t *testing.T, path string) *Atlas {
 		"Lyon":   `[{"id":"Q2"}]`,
 	}
 	entity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("prop") == "imageinfo" {
+			file := strings.TrimPrefix(r.URL.Query().Get("titles"), "File:")
+			_, _ = w.Write([]byte(`{"query":{"pages":[{"imageinfo":[{` +
+				`"thumburl":"https://upload.example/` + file + `",` +
+				`"descriptionurl":"https://commons.example/` + file + `",` +
+				`"extmetadata":{"Artist":{"value":"<a href=\"/u\">Jane &amp; Co</a>"},` +
+				`"LicenseShortName":{"value":"CC BY-SA 4.0"}}}]}]}}`))
+			return
+		}
 		found, ok := names[r.URL.Query().Get("search")]
 		if !ok {
 			found = `[]`
@@ -70,6 +89,10 @@ func newAtlasWorld(t *testing.T, path string) *Atlas {
 	}))
 	t.Cleanup(entity.Close)
 	sparql := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Query().Get("query"), "wdt:P18") {
+			_, _ = w.Write([]byte(atlasImages))
+			return
+		}
 		if err := r.ParseForm(); err != nil || r.Method != http.MethodPost {
 			http.Error(w, "want a posted form", http.StatusBadRequest)
 			return
@@ -78,7 +101,7 @@ func newAtlasWorld(t *testing.T, path string) *Atlas {
 	}))
 	t.Cleanup(sparql.Close)
 	client := New(WithEndpoint(sparql.URL), WithEntityEndpoint(entity.URL),
-		WithHTTPClient(entity.Client()))
+		WithCommonsEndpoint(entity.URL), WithHTTPClient(entity.Client()))
 	return NewAtlas(client, WithAtlasFile(path), WithAtlasPullClient(sparql.Client()))
 }
 
@@ -209,5 +232,93 @@ func TestAtlasWithoutCopy(t *testing.T) {
 	}
 	if !atlas.Built().IsZero() {
 		t.Errorf("Built() = %v, want zero with no copy", atlas.Built())
+	}
+}
+
+// TestAtlasPicture checks the photo chosen for a place: its own when that is
+// a photo, else the spot inside it with the most titles, and none for a name
+// that matches no place.
+func TestAtlasPicture(t *testing.T) {
+	t.Parallel()
+	atlas := newAtlasWorld(t, "")
+	if err := atlas.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	credit := func(file, subject string) *Picture {
+		return &Picture{
+			URL: "https://upload.example/" + file, Page: "https://commons.example/" + file,
+			Artist: "Jane & Co", License: "CC BY-SA 4.0", Subject: subject,
+		}
+	}
+	tests := []struct {
+		WantResult *Picture
+		Place      string
+	}{
+		{Place: "Paris", WantResult: credit("Paris skyline.jpg", "")},            // Test 0: Its own photo.
+		{Place: "France", WantResult: credit("Tour Eiffel.jpg", "Eiffel Tower")}, // Test 1: A map, so its top spot.
+		{Place: "Nowhere"}, // Test 2: No place.
+		{Place: " "},       // Test 3: A blank name.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got, err := atlas.Picture(context.Background(), test.Place)
+			if err != nil {
+				t.Fatalf("Picture(%q): %v", test.Place, err)
+			}
+			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestIsPhoto checks which Commons files count as photos of a place.
+func TestIsPhoto(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		File       string
+		WantResult bool
+	}{
+		{File: "La Tour Eiffel vue de la Tour Saint-Jacques.jpg", WantResult: true}, // Test 0: A photo.
+		{File: "Reykjavík 5545 (cropped).JPG", WantResult: true},                    // Test 1: Upper-case extension.
+		{File: "Satellite image of Japan in May 2003.jpg"},                          // Test 2: A satellite view.
+		{File: "United States - Location Map (2013).svg"},                           // Test 3: A drawing.
+		{File: "New Zealand Topography.jpg"},                                        // Test 4: A relief map.
+		{File: "Flag of France.png"},                                                // Test 5: A flag.
+		{File: "Paris montage.jpg"},                                                 // Test 6: A collage.
+		{File: "Old map of Rome.jpg"},                                               // Test 7: A map named only as a map.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, isPhoto(test.File)); diff != "" {
+				t.Errorf("isPhoto(%q) mismatch (-want +got):\n%s", test.File, diff)
+			}
+		})
+	}
+}
+
+// TestPlainCredit checks that Commons credits lose their markup and stay
+// short.
+func TestPlainCredit(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult string
+	}{
+		{In: `<a href="/wiki/User:Morio">Morio</a>`, WantResult: "Morio"},         // Test 0: A link.
+		{In: "Yann  Caradec\n from Paris", WantResult: "Yann Caradec from Paris"}, // Test 1: Loose spacing.
+		{In: "Jane &amp; Co", WantResult: "Jane & Co"},                            // Test 2: An entity.
+		{In: strings.Repeat("a", 100), WantResult: strings.Repeat("a", 79) + "…"}, // Test 3: Too long.
+		{In: "", WantResult: ""}, // Test 4: None.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, plainCredit(test.In)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

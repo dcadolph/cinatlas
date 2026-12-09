@@ -27,6 +27,10 @@ const defaultEndpoint = "https://query.wikidata.org/sparql"
 // defaultEntityEndpoint is the Wikidata entity search API.
 const defaultEntityEndpoint = "https://www.wikidata.org/w/api.php"
 
+// defaultCommonsEndpoint is the Wikimedia Commons API, which answers image
+// sizes and credits.
+const defaultCommonsEndpoint = "https://commons.wikimedia.org/w/api.php"
+
 // maxPlaceCandidates caps how many entity matches a place name fans out to.
 const maxPlaceCandidates = 5
 
@@ -126,6 +130,11 @@ func WithEndpoint(endpoint string) Option {
 	return func(c *HTTPClient) { c.endpoint = endpoint }
 }
 
+// WithCommonsEndpoint overrides the Wikimedia Commons API, mainly for tests.
+func WithCommonsEndpoint(endpoint string) Option {
+	return func(c *HTTPClient) { c.commonsEndpoint = endpoint }
+}
+
 // WithEntityEndpoint overrides the entity search endpoint, mainly for tests.
 func WithEntityEndpoint(endpoint string) Option {
 	return func(c *HTTPClient) { c.entityEndpoint = endpoint }
@@ -137,6 +146,8 @@ type HTTPClient struct {
 	endpoint string
 	// entityEndpoint is the entity search API URL.
 	entityEndpoint string
+	// commonsEndpoint is the Wikimedia Commons API URL.
+	commonsEndpoint string
 	// httpClient performs the requests.
 	httpClient *http.Client
 }
@@ -144,9 +155,10 @@ type HTTPClient struct {
 // New returns an HTTPClient with sensible defaults.
 func New(opts ...Option) *HTTPClient {
 	c := &HTTPClient{
-		endpoint:       defaultEndpoint,
-		entityEndpoint: defaultEntityEndpoint,
-		httpClient:     &http.Client{Timeout: 20 * time.Second},
+		endpoint:        defaultEndpoint,
+		entityEndpoint:  defaultEntityEndpoint,
+		commonsEndpoint: defaultCommonsEndpoint,
+		httpClient:      &http.Client{Timeout: 20 * time.Second},
 	}
 	for _, opt := range opts {
 		opt(c)

@@ -74,6 +74,19 @@ func (fakeAtlas) At(_ context.Context, place string, query locate.AtQuery) (*loc
 	return result, nil
 }
 
+// Picture answers a fixed photo for Los Angeles and none elsewhere.
+func (fakeAtlas) Picture(_ context.Context, place string) (*wikidata.Picture, error) {
+	if !strings.EqualFold(place, "los angeles") {
+		return nil, nil
+	}
+	return &wikidata.Picture{
+		URL:     "https://upload.wikimedia.org/la.jpg",
+		Page:    "https://commons.wikimedia.org/wiki/File:LA.jpg",
+		Artist:  "A Photographer",
+		License: "CC BY-SA 4.0",
+	}, nil
+}
+
 // newSite returns a test site backed by a fake TMDB and a fixed location finder.
 func newSite(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -286,6 +299,8 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"Filmed here", "los angeles", "Heat", "/movie?id=1",
 			"Night Shift", "/tv?id=77", "30 films", "Page 1 of 2", "page=2", "Next",
+			"https://upload.wikimedia.org/la.jpg", "Photo by A Photographer, CC BY-SA 4.0",
+			"https://commons.wikimedia.org/wiki/File:LA.jpg", "Only what I can stream",
 			"Most famous", "Title A to Z", "1990s", "1960s",
 		},
 	}, { // Test 8b: Deep pages serve their own slice with a previous link.

@@ -21,6 +21,8 @@
 
   var list = document.querySelector("[data-place-list]");
   var toggle = root.querySelector("#stream-only");
+  var switchField = root.querySelector("[data-stream-field]");
+  var mineField = root.querySelector("[data-mine-field]");
   var prefsRow = root.querySelector(".stream-prefs");
   var servicesInput = root.querySelector("#stream-services");
   var regionSelect = root.querySelector("#stream-region");
@@ -270,11 +272,22 @@
     window.history.replaceState(null, "", url.toString());
   }
 
+  // isOn reports whether the switch is on.
+  function isOn() {
+    return toggle.getAttribute("aria-checked") === "true";
+  }
+
   // setOn shows the streaming shelf in place of the full list, or the reverse.
+  // While on, a sort or decade change reloads the page with the switch still
+  // on.
   function setOn(on) {
-    toggle.checked = on;
+    toggle.setAttribute("aria-checked", on ? "true" : "false");
     prefsRow.hidden = !on;
     shelf.hidden = !on;
+    status.hidden = !on;
+    if (mineField) {
+      mineField.disabled = !on;
+    }
     if (list) {
       list.hidden = on;
     }
@@ -288,7 +301,7 @@
     more.hidden = true;
   }
 
-  toggle.addEventListener("change", function () { setOn(toggle.checked); });
+  toggle.addEventListener("click", function () { setOn(!isOn()); });
   more.addEventListener("click", function () {
     more.hidden = true;
     step(walk.gen, walk.found + WANT);
@@ -299,7 +312,7 @@
       window.clearTimeout(typing);
       typing = window.setTimeout(function () {
         prefs.setServices(servicesInput.value);
-        if (toggle.checked) {
+        if (isOn()) {
           restart();
         }
       }, TYPE_DELAY);
@@ -309,13 +322,15 @@
     pickRegion();
     regionSelect.addEventListener("change", function () {
       prefs.setRegion(regionSelect.value);
-      if (toggle.checked) {
+      if (isOn()) {
         restart();
       }
     });
   }
 
-  root.hidden = false;
+  if (switchField) {
+    switchField.hidden = false;
+  }
   if (new URLSearchParams(window.location.search).get("mine") === "1") {
     setOn(true);
   }

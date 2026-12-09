@@ -88,6 +88,7 @@ type Atlas interface {
 	Locator
 	At(ctx context.Context, place string, query AtQuery) (*AtResult, error)
 	Doubles(ctx context.Context, place string, reverse bool) ([]wikidata.Stand, error)
+	Picture(ctx context.Context, place string) (*wikidata.Picture, error)
 }
 
 // IMDBFinder resolves an IMDB title id to a movie with images and ids.
@@ -189,6 +190,16 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 	wg.Wait()
 	result.Movies = movies
 	return result, nil
+}
+
+// Picture returns a photo for the named place when the place source can find
+// one, or nil.
+func (s *Service) Picture(ctx context.Context, place string) (*wikidata.Picture, error) {
+	pictures, ok := s.places.(wikidata.PlacePicturer)
+	if !ok {
+		return nil, nil
+	}
+	return pictures.Picture(ctx, place)
 }
 
 // sortHits orders hits in place. Fame keeps the source order; unknown years

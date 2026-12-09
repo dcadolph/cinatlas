@@ -480,7 +480,8 @@
 
   {{if .PlaceName}}
   <section class="result">
-    <div class="hero hero-plain">
+    <div class="hero hero-place{{if not .PlacePicture}} hero-plain{{end}}"
+         {{with .PlacePicture}}style="background-image:url('{{.URL}}')"{{end}}>
       <div class="hero-scrim">
         <div class="hero-inner">
           <div class="hero-text">
@@ -493,56 +494,66 @@
             {{end}}
           </div>
         </div>
+        {{with .PlacePicture}}
+        <a class="hero-credit" href="{{.Page}}" target="_blank" rel="noopener">{{if .Subject}}{{.Subject}} · {{end}}Photo{{if .Artist}} by {{.Artist}}{{end}}{{if .License}}, {{.License}}{{end}}, Wikimedia Commons</a>
+        {{end}}
       </div>
     </div>
     <div class="result-body">
-      <form class="place-controls" action="/place" method="get">
-        <input type="hidden" name="q" value="{{.Query}}">
-        <label class="control">
-          <span>Sort</span>
-          <select name="sort" onchange="this.form.submit()">
-            <option value="">Most famous</option>
-            <option value="az"{{if eq .Sort "az"}} selected{{end}}>Title A to Z</option>
-            <option value="new"{{if eq .Sort "new"}} selected{{end}}>Newest first</option>
-            <option value="old"{{if eq .Sort "old"}} selected{{end}}>Oldest first</option>
-          </select>
-        </label>
-        <label class="control">
-          <span>Decade</span>
-          <select name="decade" onchange="this.form.submit()">
-            <option value="">All decades</option>
-            {{$active := .Decade}}
-            {{range .Decades}}
-            <option value="{{.}}"{{if eq . $active}} selected{{end}}>{{.}}s</option>
-            {{end}}
-          </select>
-        </label>
-        <noscript><button class="btn-ghost" type="submit">Apply</button></noscript>
-      </form>
       <div class="place-stream" data-place-stream data-q="{{.Query}}" data-sort="{{.Sort}}"
            data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}"
-           data-capped="{{if .PlaceCapped}}1{{end}}" hidden>
-        <label class="stream-switch">
-          <input type="checkbox" id="stream-only">
-          <span>Only what I can stream</span>
-        </label>
-        <div class="stream-prefs" hidden>
-          <label class="control">
-            <span>Your services</span>
-            <input type="text" id="stream-services" placeholder="Netflix, Hulu, Max, Prime…"
-                   autocomplete="off" spellcheck="false">
-          </label>
-          {{if .Regions}}
-          <label class="control">
-            <span>Country</span>
-            <select id="stream-region">
-              {{range .Regions}}<option value="{{.Code}}">{{.Name}}</option>
-              {{end}}
-            </select>
-          </label>
-          {{end}}
-        </div>
-        <p class="stream-status muted" role="status" aria-live="polite"></p>
+           data-capped="{{if .PlaceCapped}}1{{end}}">
+        <form class="place-filters" action="/place" method="get">
+          <input type="hidden" name="q" value="{{.Query}}">
+          <input type="hidden" name="mine" value="1" data-mine-field disabled>
+          <div class="filter-row">
+            <label class="field">
+              <span class="field-label">Sort</span>
+              <select name="sort" onchange="this.form.submit()">
+                <option value="">Most famous</option>
+                <option value="az"{{if eq .Sort "az"}} selected{{end}}>Title A to Z</option>
+                <option value="new"{{if eq .Sort "new"}} selected{{end}}>Newest first</option>
+                <option value="old"{{if eq .Sort "old"}} selected{{end}}>Oldest first</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Decade</span>
+              <select name="decade" onchange="this.form.submit()">
+                <option value="">All decades</option>
+                {{$active := .Decade}}
+                {{range .Decades}}
+                <option value="{{.}}"{{if eq . $active}} selected{{end}}>{{.}}s</option>
+                {{end}}
+              </select>
+            </label>
+            <div class="field field-switch" data-stream-field hidden>
+              <span class="field-label" id="stream-only-label">Streaming</span>
+              <button type="button" class="switch" id="stream-only" role="switch" aria-checked="false"
+                      aria-labelledby="stream-only-label stream-only-text">
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-text" id="stream-only-text">Only what I can stream</span>
+              </button>
+            </div>
+          </div>
+          <div class="filter-row stream-prefs" hidden>
+            <label class="field field-services">
+              <span class="field-label">Your services</span>
+              <input type="text" id="stream-services" placeholder="Netflix, Hulu, Max, Prime…"
+                     autocomplete="off" spellcheck="false">
+            </label>
+            {{if .Regions}}
+            <label class="field field-country">
+              <span class="field-label">Country</span>
+              <select id="stream-region">
+                {{range .Regions}}<option value="{{.Code}}">{{.Name}}</option>
+                {{end}}
+              </select>
+            </label>
+            {{end}}
+          </div>
+          <noscript><button class="btn-ghost" type="submit">Apply</button></noscript>
+        </form>
+        <p class="stream-status muted" role="status" aria-live="polite" hidden></p>
         <div class="shelf stream-shelf" hidden></div>
         <button class="alt-pill stream-more" type="button" hidden>Find more</button>
       </div>

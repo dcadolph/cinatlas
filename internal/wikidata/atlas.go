@@ -127,6 +127,8 @@ type atlasData struct {
 	// places maps a Wikidata item id to the titles filmed within it, most
 	// famous first, each with the first of its spots inside.
 	places map[string][]atlasHit
+	// spotFilms counts the titles filmed at each spot, by spot index.
+	spotFilms []int
 }
 
 // atlasFilm is one title in the copy.
@@ -159,14 +161,17 @@ type atlasHit struct {
 	spot int32
 }
 
-// index builds the place index from the films and spots.
+// index builds the place index and the per-spot title counts from the films
+// and spots.
 func (d *atlasData) index() {
 	d.places = map[string][]atlasHit{}
+	d.spotFilms = make([]int, len(d.Spots))
 	for fi, film := range d.Films {
 		for _, si := range film.Spots {
 			if int(si) >= len(d.Spots) {
 				continue
 			}
+			d.spotFilms[si]++
 			for _, place := range d.Spots[si].Within {
 				hits := d.places[place]
 				if n := len(hits); n > 0 && hits[n-1].film == int32(fi) {
