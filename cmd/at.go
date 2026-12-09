@@ -40,7 +40,11 @@ func runAt(ctx context.Context, args []string) int {
 	if want <= 0 {
 		want = int(^uint(0) >> 1)
 	}
-	result, err := newLocator(httpClient, client).At(ctx, place, locate.AtQuery{
+	locator, atlas := newLocator(httpClient, client)
+	if err := atlas.Load(); err != nil {
+		logutil.FromContext(ctx).Warn("atlas load failed", "err", err)
+	}
+	result, err := locator.At(ctx, place, locate.AtQuery{
 		Limit:  want,
 		Sort:   *sortOrder,
 		Decade: *decade,

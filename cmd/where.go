@@ -35,9 +35,10 @@ func runWhere(ctx context.Context, args []string) int {
 	if code != CodeOK {
 		return code
 	}
+	locator, _ := newLocator(httpClient, client)
 	if movie.IMDBID == "" {
 		log.Warn("no imdb id for title, cannot resolve locations", "title", movie.Title)
-	} else if located, err := newLocator(httpClient, client).Locate(ctx, movie.IMDBID); err != nil {
+	} else if located, err := locator.Locate(ctx, movie.IMDBID); err != nil {
 		log.Error("location lookup failed", "err", err)
 	} else {
 		movie.Locations = located.Filming

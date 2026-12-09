@@ -59,12 +59,23 @@ func newTriggerHTTPClient(opt options) *http.Client {
 	return &http.Client{Timeout: httpTimeout, Transport: transport}
 }
 
+// atlasFile names the saved copy of every filming location in the cache
+// directory.
+const atlasFile = "atlas.json.gz"
+
 // newLocator returns the merged place-facts service over the shared HTTP
-// client and TMDB client.
-func newLocator(h *http.Client, finder locate.IMDBFinder) *locate.Service {
+// client and TMDB client, and the atlas that answers which films were shot at
+// a place. The atlas starts from its saved copy when there is one and asks
+// Wikidata live until a copy loads.
+func newLocator(h *http.Client, finder locate.IMDBFinder) (*locate.Service, *wikidata.Atlas) {
 	wd := wikidata.New(wikidata.WithHTTPClient(h))
 	wp := wikipedia.New(wikipedia.WithHTTPClient(h))
-	return locate.New(wd, wd, wd, wp, wp, finder)
+	var opts []wikidata.AtlasOption
+	if dir := cacheDir(); dir != "" {
+		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
+	}
+	atlas := wikidata.NewAtlas(wd, opts...)
+	return locate.New(wd, atlas, wd, wp, wp, finder), atlas
 }
 
 // cacheDir returns the response cache directory, honoring the env override.

@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"time"
 
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/web"
+	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 // runServe starts the cinatlas website and opens it in the browser when
@@ -36,7 +38,14 @@ func runServe(ctx context.Context, args []string) int {
 	if code != CodeOK {
 		return code
 	}
-	server, err := web.New(client, newLocator(httpClient, client), loadDDTD(opt, log), log)
+	locator, atlas := newLocator(httpClient, client)
+	if err := atlas.Load(); err != nil {
+		log.Warn("atlas load failed", "err", err)
+	} else if built := atlas.Built(); !built.IsZero() {
+		log.Info("atlas loaded", "built", built.Format(time.RFC3339))
+	}
+	go atlas.Run(ctx, wikidata.AtlasRefreshEvery)
+	server, err := web.New(client, locator, loadDDTD(opt, log), log)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas serve:", err)
 		return CodeError
