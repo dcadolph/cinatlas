@@ -1315,7 +1315,7 @@
     el.setAttribute("aria-label", group.length + " pins");
     // The card opens on hover, so it leaves focus where it was rather than
     // ringing its first link.
-    var popup = new maplibregl.Popup({ offset: 18, closeButton: false, maxWidth: "260px", focusAfterOpen: false })
+    var popup = new maplibregl.Popup({ offset: 18, closeButton: false, maxWidth: "none", focusAfterOpen: false })
       .setLngLat([lon, lat])
       .setDOMContent(buildPilePopup(group, apart));
     var marker = new maplibregl.Marker({ element: el, anchor: "center" })
@@ -1376,19 +1376,22 @@
     list.className = "pile-list";
     lines.slice(0, pileListMax).forEach(function (line) {
       var li = document.createElement("li");
-      if (line.title && line.link) {
-        var a = document.createElement("a");
-        a.href = line.link;
-        a.textContent = line.title;
-        li.appendChild(a);
-      } else if (line.title) {
-        li.appendChild(document.createTextNode(line.title));
+      if (line.title) {
+        var name = document.createElement(line.link ? "a" : "span");
+        if (line.link) {
+          name.href = line.link;
+        }
+        name.className = "pile-title";
+        name.textContent = line.title;
+        name.title = line.title;
+        li.appendChild(name);
       }
       if (!line.title || !onePlace) {
         var where = document.createElement("span");
         where.className = "pile-place";
         var spot = line.places.length > 1 ? line.places.length + " places" : line.places[0];
-        where.textContent = (line.title ? " · " : "") + spot;
+        where.textContent = spot;
+        where.title = line.places.join(", ");
         li.appendChild(where);
       }
       list.appendChild(li);
@@ -1429,6 +1432,7 @@
       keep();
       el.classList.add("hot");
       popup.addTo(map);
+      clearOfOverlays(popup);
       var card = popup.getElement();
       if (card && !card.hasAttribute("data-hover")) {
         card.setAttribute("data-hover", "");
@@ -1437,6 +1441,48 @@
       }
     });
     el.addEventListener("mouseleave", close);
+  }
+
+  // overlaySelectors names what floats above the map and would hide a card.
+  var overlaySelectors = [".globe-panel", ".globe-bar .site-nav", ".globe-legend"];
+
+  // cardAnchors lists the sides a card tries in turn, starting with the one
+  // MapLibre picks on its own.
+  var cardAnchors = [undefined, "left", "top-left", "bottom-left", "right", "top-right", "bottom-right"];
+
+  // clearOfOverlays moves a card that opened under the person panel, the menu,
+  // or the map key to the first side of its pin that none of them covers. When
+  // every side is covered the card keeps MapLibre's own choice.
+  function clearOfOverlays(popup) {
+    var card = popup.getElement();
+    var boxes = [];
+    overlaySelectors.forEach(function (sel) {
+      var node = document.querySelector(sel);
+      if (node) {
+        boxes.push(node.getBoundingClientRect());
+      }
+    });
+    if (!card || boxes.length === 0) {
+      return;
+    }
+    var view = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    for (var i = 0; i < cardAnchors.length; i++) {
+      popup.options.anchor = cardAnchors[i];
+      popup.setLngLat(popup.getLngLat());
+      var rect = card.getBoundingClientRect();
+      var inView = rect.left >= view.left && rect.top >= view.top &&
+        rect.right <= view.right && rect.bottom <= view.bottom;
+      if (inView && !boxes.some(function (box) { return overlaps(rect, box); })) {
+        return;
+      }
+    }
+    popup.options.anchor = undefined;
+    popup.setLngLat(popup.getLngLat());
+  }
+
+  // overlaps reports whether two screen rectangles share any area.
+  function overlaps(a, b) {
+    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   }
 
   // westEdge returns the western edge of the narrowest band of longitude that
@@ -1631,10 +1677,10 @@
       countEl.textContent = "No pinned filming locations found.";
       return;
     }
-    var msg = shown + " of " + data.pins.length + " pins · " +
-      data.resolved + "/" + data.titles + " titles mapped";
-    if (data.truncated) {
-      msg += " · focused view";
+    var from = data.resolved === data.titles ? data.titles : data.resolved + " of " + data.titles;
+    var msg = data.pins.length + " pins from " + from + " titles";
+    if (shown < data.pins.length) {
+      msg = "Showing " + shown + " of " + msg;
     }
     if (data.pending) {
       msg += " · " + data.pending + " still loading";

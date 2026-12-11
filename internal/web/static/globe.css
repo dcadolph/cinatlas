@@ -63,6 +63,21 @@
 .pile-list a { color: #e8b13c; text-decoration: none; font-style: italic; }
 .pile-list a:hover { text-decoration: underline; }
 .pile-list .pile-place { color: #a3a4ab; }
+/* A pile card runs wide so each title keeps to one line: the title takes the
+   room and trims with an ellipsis, its place count sits in a right column,
+   and hovering either shows it whole. */
+.pin-popup.pile-popup { width: 380px; max-width: calc(100vw - 48px); }
+.pile-popup .pile-list li { display: flex; align-items: baseline; gap: 14px; }
+.pile-popup .pile-title {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pile-popup .pile-place {
+  flex: 0 1 auto; max-width: 45%; margin-left: auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px;
+}
+.pile-popup .pile-place:only-child { max-width: none; margin-left: 0; color: #f0efec; font-size: 13px; }
 .pin-list li { position: relative; padding-left: 14px; }
 .pin-list li::before {
   content: ""; position: absolute; left: 2px; top: 0.62em;

@@ -26,15 +26,72 @@
   .globe-bar {
     position: fixed;
     top: 0; left: 0; right: 0;
-    z-index: 20;
+    z-index: 25;
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 16px;
+    gap: 4px 16px;
     padding: 14px 22px;
     background: linear-gradient(180deg, rgba(8, 9, 12, 0.92), rgba(8, 9, 12, 0));
     pointer-events: none;
   }
   .globe-bar a, .globe-bar span { pointer-events: auto; }
+  /* The site menu, lit for the night globe. It sits after the brand and,
+     on a narrow screen, scrolls sideways rather than wrapping over the map. */
+  .site-nav {
+    display: flex;
+    gap: 2px;
+    margin-left: 8px;
+    align-self: center;
+    pointer-events: auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .site-nav::-webkit-scrollbar { display: none; }
+  .site-nav a {
+    padding: 6px 10px;
+    border-radius: 8px;
+    color: var(--dim);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .site-nav a:hover { color: var(--gold); background: rgba(232, 177, 60, 0.12); }
+  .site-nav a[aria-current="page"] { color: var(--gold); background: rgba(232, 177, 60, 0.12); }
+  /* A phone has no room for the row, so the same links fold into a menu
+     button beside the brand. */
+  .globe-menu { display: none; position: relative; align-self: center; }
+  .globe-menu summary {
+    list-style: none;
+    pointer-events: auto;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px;
+    border: 1px solid var(--gold-line);
+    border-radius: 8px;
+    color: var(--gold);
+    background: rgba(8, 9, 12, 0.7);
+  }
+  .globe-menu summary::-webkit-details-marker { display: none; }
+  .globe-menu .site-nav {
+    position: absolute;
+    top: calc(100% + 8px); left: 0;
+    flex-direction: column;
+    min-width: 180px;
+    margin: 0;
+    padding: 6px;
+    background: #0c0e14;
+    border: 1px solid var(--gold-line);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+  .globe-menu .site-nav a { padding: 9px 12px; font-size: 15px; }
+  @media (max-width: 720px) {
+    .globe-bar { padding: 10px 12px; gap: 4px 12px; }
+    .globe-bar > .site-nav { display: none; }
+    .globe-menu { display: block; z-index: 30; }
+  }
   .brand {
     font-family: "Bebas Neue", sans-serif;
     font-size: 26px;
@@ -44,6 +101,7 @@
   }
   .brand b { color: var(--gold); font-weight: 400; }
   .globe-title {
+    flex-basis: 100%;
     font-family: "Playfair Display", Georgia, serif;
     font-style: italic;
     font-size: 16px;
@@ -214,6 +272,7 @@
 {{if eq .Mode "person"}}
 <header class="globe-bar">
   <a class="brand" href="/">cin<b>•</b>atlas</a>
+  {{template "globemenu"}}
 </header>
 <aside class="globe-panel" data-globe data-mode="person" data-person="{{.PersonID}}" data-scope="{{.Scope}}">
   <div class="who">
@@ -225,11 +284,14 @@
     <button type="button" class="panel-toggle" aria-expanded="true" aria-label="Hide filters"><span>▴</span></button>
   </div>
   <input class="globe-filter" type="search" placeholder="Filter by title or place…" aria-label="Filter pins">
-  <div class="scope-toggle">
-    <a href="/globe?person={{.PersonID}}&scope=focused" class="{{if ne .Scope "all"}}active{{end}}">Focused</a>
-    <a href="/globe?person={{.PersonID}}&scope=all" class="{{if eq .Scope "all"}}active{{end}}">All titles</a>
+  <div class="scope-toggle" role="group" aria-label="How many titles">
+    <a href="/globe?person={{.PersonID}}&scope=focused" class="{{if ne .Scope "all"}}active{{end}}"
+       title="Maps the 30 films and series this person is best known for. Loads fastest.">Best known 30</a>
+    <a href="/globe?person={{.PersonID}}&scope=all" class="{{if eq .Scope "all"}}active{{end}}"
+       title="Maps up to 80 films and series, best known first. Takes longer to load.">Up to 80</a>
   </div>
-  <label class="coarse-toggle" hidden><input type="checkbox" class="globe-hide-coarse">Hide country-wide pins</label>
+  <label class="coarse-toggle" hidden
+    title="Some films record only a country, not a city, so their pin sits in the middle of that country."><input type="checkbox" class="globe-hide-coarse">Hide pins that only name a country</label>
   <div class="globe-count"><span class="spin">Resolving filming locations…</span></div>
 </aside>
 <div id="map"></div>
@@ -237,6 +299,7 @@
 {{else if eq .Mode "movie"}}
 <header class="globe-bar">
   <a class="brand" href="/">cin<b>•</b>atlas</a>
+  {{template "globemenu"}}
   <span class="globe-title">{{.Title}}{{if .Year}} ({{.Year}}){{end}} · <a href="{{.MovieURL}}">back to the {{if .IsTV}}series{{else}}film{{end}}</a></span>
 </header>
 {{if .HasStandIns}}
@@ -252,6 +315,7 @@
 {{else}}
 <header class="globe-bar">
   <a class="brand" href="/">cin<b>•</b>atlas</a>
+  {{template "globemenu"}}
 </header>
 <div id="map" data-globe data-mode="landing"></div>
 <div class="globe-landing">
@@ -267,6 +331,7 @@
 <script src="{{asset "maplibre-gl-5.24.1.js"}}"></script>
 <script src="{{asset "globe.js"}}"></script>
 <script defer src="{{asset "loading.js"}}"></script>
+<script defer src="{{asset "nav.js"}}"></script>
 <script src="{{asset "hints.js"}}"></script>
 
 </body>

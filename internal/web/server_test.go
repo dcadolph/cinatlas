@@ -385,8 +385,9 @@ func TestPages(t *testing.T) {
 		// load, and the panel fold button.
 		Path: "/globe?person=5", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Michael Mann", `class="coarse-toggle" hidden`, "Hide country-wide pins",
-			`class="panel-toggle" aria-expanded="true"`,
+			"Michael Mann", `class="coarse-toggle" hidden`, "Hide pins that only name a country",
+			`class="panel-toggle" aria-expanded="true"`, "Best known 30", "Up to 80",
+			`class="site-nav"`, `class="globe-menu"`,
 		},
 	}, { // Test 11: Unified search with no query renders guidance.
 		Path: "/search", WantStatus: http.StatusNotFound,
