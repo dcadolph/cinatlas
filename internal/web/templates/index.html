@@ -494,11 +494,7 @@
           <div class="hero-text">
             <span class="eyebrow">Filmed here</span>
             <h1>{{.PlaceName}}</h1>
-            {{if .PlaceCapped}}
-            <p class="tagline-line">The {{.PlaceTotal}} best-known films shot here. More are on record, so the list stops at the best known.</p>
-            {{else}}
-            <p class="tagline-line">{{.PlaceTotal}} films shot here, best known first.</p>
-            {{end}}
+            <p class="tagline-line">{{count .PlaceTotal}} films shot here, best known first.</p>
           </div>
         </div>
         {{with .PlacePicture}}
@@ -508,8 +504,7 @@
     </div>
     <div class="result-body">
       <div class="place-stream" data-place-stream data-q="{{.Query}}" data-sort="{{.Sort}}"
-           data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}"
-           data-capped="{{if .PlaceCapped}}1{{end}}">
+           data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}">
         <form class="place-filters" action="/place" method="get">
           <input type="hidden" name="q" value="{{.Query}}">
           <input type="hidden" name="mine" value="1" data-mine-field disabled>
@@ -563,7 +558,7 @@
         </form>
         <div class="stream-note" hidden>
           <p class="stream-status" role="status" aria-live="polite"></p>
-          <button type="button" class="alt-pill stream-all">Show all {{.PlaceTotal}} films</button>
+          <button type="button" class="alt-pill stream-all">Show all {{count .PlaceTotal}} films</button>
         </div>
         <div class="shelf stream-shelf" hidden></div>
         <button class="alt-pill stream-more" type="button" hidden>Find more</button>

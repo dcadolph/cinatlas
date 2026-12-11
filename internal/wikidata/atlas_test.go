@@ -175,6 +175,27 @@ func TestAtlasFilmsAt(t *testing.T) {
 	}
 }
 
+// TestAtlasFilmsAtLongList checks that a place lists every title filmed
+// there, however many, most famous first.
+func TestAtlasFilmsAtLongList(t *testing.T) {
+	t.Parallel()
+	const count = 600
+	data := &atlasData{Spots: []atlasSpot{{Label: "Montmartre", Within: []string{"Q90"}}}}
+	for n := range count {
+		data.Films = append(data.Films, atlasFilm{
+			Title: fmt.Sprintf("Film %d", n), IMDBID: fmt.Sprintf("tt%07d", n), Spots: []int32{0},
+		})
+	}
+	data.index()
+	got := data.filmsAt([]string{"Q90"})
+	if len(got) != count {
+		t.Fatalf("filmsAt listed %d titles, want %d", len(got), count)
+	}
+	if got[0].Title != "Film 0" || got[count-1].Title != fmt.Sprintf("Film %d", count-1) {
+		t.Errorf("filmsAt order: first %q, last %q", got[0].Title, got[count-1].Title)
+	}
+}
+
 // withPlace returns film with its matched place set.
 func withPlace(film Film, place string) Film {
 	film.Place = place

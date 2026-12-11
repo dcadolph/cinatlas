@@ -8,10 +8,6 @@ import (
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
-// maxPlaceOffset is the furthest a place's films can be paged. A place lists
-// at most its 500 most famous titles.
-const maxPlaceOffset = 500
-
 // placeFilmsMaxAge lets browsers and the edge keep one page of a place's
 // titles for an hour, since a place's list changes rarely.
 const placeFilmsMaxAge = "public, max-age=3600"
@@ -55,8 +51,8 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 	offset := 0
 	if raw := q.Get("offset"); raw != "" {
 		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || n > maxPlaceOffset {
-			http.Error(w, "offset must be a number from 0 to 500", http.StatusBadRequest)
+		if err != nil || n < 0 {
+			http.Error(w, "offset must be a whole number, zero or more", http.StatusBadRequest)
 			return
 		}
 		offset = n

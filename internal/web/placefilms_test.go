@@ -42,10 +42,16 @@ func TestHandlePlaceFilms(t *testing.T) {
 		{ // Test 3: No place.
 			Path: "/place/films?q=+", WantStatus: http.StatusBadRequest,
 		},
-		{ // Test 4: An offset past the longest list.
-			Path: "/place/films?q=paris&offset=501", WantStatus: http.StatusBadRequest,
+		{ // Test 4: An offset deep into a long list is accepted.
+			Path: "/place/films?q=los+angeles&offset=1200", WantStatus: http.StatusOK,
+			WantResult: placeFilmsAnswer{Total: 30, Films: []placeFilm{
+				{Key: "2", Link: "/movie?id=2", Title: "Deep Cut", Year: 1962},
+			}},
 		},
-		{ // Test 5: An offset that is not a number.
+		{ // Test 5: A negative offset.
+			Path: "/place/films?q=paris&offset=-24", WantStatus: http.StatusBadRequest,
+		},
+		{ // Test 6: An offset that is not a number.
 			Path: "/place/films?q=paris&offset=two", WantStatus: http.StatusBadRequest,
 		},
 	}

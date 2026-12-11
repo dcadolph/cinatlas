@@ -3,7 +3,6 @@ package model
 import (
 	"math"
 	"strconv"
-	"strings"
 )
 
 // earthRadiusKM is the mean radius used for great-circle distance.
@@ -20,13 +19,5 @@ func DistanceKM(aLat, aLon, bLat, bLon float64) float64 {
 
 // FormatKM renders a distance in whole kilometers with thousands separators.
 func FormatKM(km float64) string {
-	s := strconv.FormatFloat(km, 'f', 0, 64)
-	var b strings.Builder
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	return b.String() + " km"
+	return groupDigits(strconv.FormatFloat(km, 'f', 0, 64)) + " km"
 }

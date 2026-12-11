@@ -103,6 +103,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"rating":    formatRating,
 		"shortDate": formatShortDate,
 		"km":        model.FormatKM,
+		"count":     model.FormatCount,
 		"first":     firstFilms,
 		"add":       func(a, b int) int { return a + b },
 		"sub":       func(a, b int) int { return a - b },
@@ -223,9 +224,6 @@ type pageData struct {
 	PlaceTotal int
 	// PlacePicture is a photo of the place for its hero, nil when none fits.
 	PlacePicture *wikidata.Picture
-	// PlaceCapped reports that the place lists only its most famous films,
-	// because it has more than a place can list.
-	PlaceCapped bool
 	// Page is the current place page, starting at 1.
 	Page int
 	// TotalPages counts the place pages.
@@ -493,7 +491,6 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	data.PlacePicture = <-pictureCh
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
-	data.PlaceCapped = result.Total >= maxPlaceOffset
 	data.Page = page
 	data.TotalPages = (result.Total + maxPlaceMovies - 1) / maxPlaceMovies
 	data.Sort = sortOrder

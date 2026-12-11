@@ -38,9 +38,6 @@ const (
 	atlasRetryLoaded = time.Hour
 )
 
-// atlasMaxFilms caps the films one place answers, most famous first.
-const atlasMaxFilms = 500
-
 // atlasPullTimeout bounds one bulk pull. The largest takes about eight
 // seconds. Wikidata itself stops any query at sixty.
 const atlasPullTimeout = 2 * time.Minute
@@ -220,7 +217,7 @@ func (d *atlasData) index() {
 }
 
 // filmsAt answers the titles filmed within any of the given places, most
-// famous first, at most atlasMaxFilms.
+// famous first.
 func (d *atlasData) filmsAt(ids []string) []Film {
 	seen := map[int32]bool{}
 	var hits []atlasHit
@@ -233,7 +230,6 @@ func (d *atlasData) filmsAt(ids []string) []Film {
 		}
 	}
 	sort.Slice(hits, func(i, j int) bool { return hits[i].film < hits[j].film })
-	hits = hits[:min(len(hits), atlasMaxFilms)]
 	films := make([]Film, 0, len(hits))
 	for _, hit := range hits {
 		f := d.Films[hit.film]

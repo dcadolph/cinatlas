@@ -165,18 +165,15 @@
 
   // films returns "1 film" or "N films".
   function films(n) {
-    return n + (n === 1 ? " film" : " films");
+    return n.toLocaleString("en-US") + (n === 1 ? " film" : " films");
   }
 
   // report writes the note for the walk so far. Every line opens by saying
   // the streaming filter is on, so a short list never reads as all there is.
-  // A place with more films than it can list says it lists the best known.
   function report(working) {
     var lead = "Only what you can stream is on. ";
     var where = " in " + regionName();
-    var listed = root.dataset.capped
-      ? "the " + walk.total + " best-known films shot here"
-      : "the " + films(walk.total) + " shot here";
+    var listed = "the " + films(walk.total) + " shot here";
     if (working) {
       status.textContent = lead + "Checking " + listed + ", best known first: " + walk.checked +
         " checked, " + walk.found + " on your services so far.";
