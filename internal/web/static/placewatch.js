@@ -26,7 +26,9 @@
   var prefsRow = root.querySelector(".stream-prefs");
   var servicesInput = root.querySelector("#stream-services");
   var regionSelect = root.querySelector("#stream-region");
+  var note = root.querySelector(".stream-note");
   var status = root.querySelector(".stream-status");
+  var showAll = root.querySelector(".stream-all");
   var shelf = root.querySelector(".stream-shelf");
   var more = root.querySelector(".stream-more");
 
@@ -161,32 +163,34 @@
     return a;
   }
 
-  // titles returns "1 title" or "N titles".
-  function titles(n) {
-    return n + (n === 1 ? " title" : " titles");
+  // films returns "1 film" or "N films".
+  function films(n) {
+    return n + (n === 1 ? " film" : " films");
   }
 
-  // report writes the status line for the walk so far. A place with more
-  // titles than it can list says it lists only the most famous.
+  // report writes the note for the walk so far. Every line opens by saying
+  // the streaming filter is on, so a short list never reads as all there is.
+  // A place with more films than it can list says it lists the best known.
   function report(working) {
+    var lead = "Only what you can stream is on. ";
     var where = " in " + regionName();
     var listed = root.dataset.capped
-      ? "the " + walk.total + " most famous titles filmed here"
-      : "the " + titles(walk.total) + " filmed here";
+      ? "the " + walk.total + " best-known films shot here"
+      : "the " + films(walk.total) + " shot here";
     if (working) {
-      status.textContent = "Checking " + listed + ", most famous first. " + walk.checked +
+      status.textContent = lead + "Checking " + listed + ", best known first: " + walk.checked +
         " checked, " + walk.found + " on your services so far.";
       return;
     }
     if (walk.offset >= walk.total) {
       status.textContent = walk.found
-        ? walk.found + " of " + listed + (walk.found === 1 ? " is" : " are") +
-          " on your services" + where + "."
-        : "None of " + listed + " are on your services" + where + ".";
+        ? lead + "It shows " + walk.found + " of " + listed + ", the ones on your services" +
+          where + "."
+        : lead + "None of " + listed + " are on your services" + where + ".";
       return;
     }
-    status.textContent = walk.found + " on your services" + where + ", from the " +
-      walk.checked + " most famous titles filmed here.";
+    status.textContent = lead + "It shows " + walk.found + " on your services" + where +
+      ", from the " + walk.checked + " best-known films shot here.";
   }
 
   // step checks the next page of titles, then goes on until the walk has
@@ -284,7 +288,7 @@
     toggle.setAttribute("aria-checked", on ? "true" : "false");
     prefsRow.hidden = !on;
     shelf.hidden = !on;
-    status.hidden = !on;
+    note.hidden = !on;
     if (mineField) {
       mineField.disabled = !on;
     }
@@ -302,6 +306,7 @@
   }
 
   toggle.addEventListener("click", function () { setOn(!isOn()); });
+  showAll.addEventListener("click", function () { setOn(false); });
   more.addEventListener("click", function () {
     more.hidden = true;
     step(walk.gen, walk.found + WANT);
