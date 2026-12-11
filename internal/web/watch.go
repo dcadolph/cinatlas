@@ -224,3 +224,39 @@ func (s *Server) handleWatchBadges(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex")
 	s.writeJSON(w, answer)
 }
+
+// servicesMaxAge lets browsers and the edge reuse a country's service list
+// for six hours. The list changes only when a service launches or closes.
+const servicesMaxAge = "public, max-age=21600"
+
+// servicesAnswer is the service list endpoint's reply.
+type servicesAnswer struct {
+	// Region is the country the list is for.
+	Region string `json:"region"`
+	// Services are the country's streaming services, most prominent first.
+	Services []model.Service `json:"services"`
+}
+
+// handleWatchServices answers which streaming services exist in a country,
+// for the picker viewers choose their own services from. Without a region the
+// default applies.
+func (s *Server) handleWatchServices(w http.ResponseWriter, r *http.Request) {
+	region := s.tmdb.Region()
+	if raw := r.URL.Query().Get("region"); raw != "" {
+		var ok bool
+		if region, ok = parseRegion(raw); !ok {
+			http.Error(w, "region must be a two-letter country code", http.StatusBadRequest)
+			return
+		}
+	}
+	services, err := s.tmdb.WatchServices(r.Context(), region)
+	if err != nil {
+		s.log.Error("watch services fetch failed", "region", region, "err", err)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "the service list is unavailable right now", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Cache-Control", servicesMaxAge)
+	w.Header().Set("X-Robots-Tag", "noindex")
+	s.writeJSON(w, servicesAnswer{Region: region, Services: services})
+}

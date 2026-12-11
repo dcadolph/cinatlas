@@ -68,13 +68,40 @@
       .filter(function (w) { return w.length > 0; }).join(" ");
   }
 
+  // SUFFIXES are the trailing words that name a way to buy a service rather
+  // than the service itself: a channel sold inside another store, or a price
+  // tier. Longer ones come first. The server keeps the same list.
+  var SUFFIXES = ["roku premium channel", "apple tv channel", "amazon channel",
+    "standard with ads", "basic with ads", "premium plus", "with ads", "premium",
+    "essential", "kids"];
+
+  // family returns the normalized name of the service a provider sells, with
+  // channel and tier suffixes taken off, so "Paramount+ Amazon Channel" and
+  // "Paramount Plus Premium" both read "paramount plus".
+  function family(name) {
+    var n = normalize(name);
+    for (var stripped = true; stripped;) {
+      stripped = false;
+      for (var i = 0; i < SUFFIXES.length; i++) {
+        var tail = " " + SUFFIXES[i];
+        if (n.length > tail.length && n.slice(-tail.length) === tail) {
+          n = n.slice(0, -tail.length);
+          stripped = true;
+          break;
+        }
+      }
+    }
+    return n;
+  }
+
   // matches reports whether a service the viewer named matches a provider
-  // name: case ignored, "+" read as "plus", and the service starting at a
-  // word, so "max" matches "HBO Max" but not "Cinemax". The server applies
-  // the same rule.
+  // name. Both are read as their family, case ignored, "+" read as "plus",
+  // and the service must start at a word, so "max" matches "HBO Max" but not
+  // "Cinemax", and "apple tv" does not match "Starz Apple TV Channel". The
+  // server applies the same rule.
   function matches(provider, service) {
-    var p = normalize(provider);
-    var s = normalize(service);
+    var p = family(provider);
+    var s = family(service);
     if (!s) {
       return false;
     }
@@ -109,6 +136,8 @@
     },
     // matches reports whether a named service matches a provider name.
     matches: matches,
+    // family returns the service a provider name sells, normalized.
+    family: family,
     // mine returns, for each service the viewer named that covers a title
     // with the given providers, the viewer's own word for it and the
     // providers it matched, so Netflix and its ad tier count once and a badge

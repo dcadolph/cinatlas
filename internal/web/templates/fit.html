@@ -68,7 +68,8 @@
   .veto-options { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 0 10px; }
   .veto-options label { font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
   .fit-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
-  .fit-controls input[type="text"] {
+  .fit-controls .svc-picker { flex: 1 1 260px; max-width: 560px; }
+  .fit-controls > input[type="text"] {
     flex: 1 1 260px;
     padding: 9px 12px;
     border-radius: 8px;
@@ -175,8 +176,9 @@
       <button type="button" class="btn-ghost" id="add-member">Add a person</button>
     </div>
     <div class="fit-controls">
+      <span class="field-label" id="services-label">Your services</span>
       <input type="text" id="services" placeholder="Your streaming services, comma-separated (e.g. Netflix, Disney)"
-             value="{{.Services}}">
+             value="{{.Services}}" data-service-picker aria-labelledby="services-label">
     </div>
     <div class="fit-controls">
       <button type="button" class="btn-primary" id="find">Find films that fit</button>
@@ -278,5 +280,6 @@
 
 <script src="{{asset "prefs.js"}}"></script>
 <script src="{{asset "fit.js"}}"></script>
+<script src="{{asset "services.js"}}"></script>
 </body>
 </html>

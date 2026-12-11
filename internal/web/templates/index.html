@@ -259,10 +259,10 @@
         <div class="watch-mine">
           <label for="my-services">Your services</label>
           <input type="text" id="my-services" placeholder="Netflix, Hulu, Max, Prime…"
-                 autocomplete="off" spellcheck="false" aria-describedby="my-services-hint">
+                 autocomplete="off" spellcheck="false" data-service-picker>
         </div>
-        <p class="watch-hint" id="my-services-hint">Name the services you pay for, separated by commas,
-          and the ones you have light up green. Saved only in this browser.</p>
+        <p class="watch-hint" id="my-services-hint">Pick the services you pay for, and the ones you have
+          light up green. Saved only in this browser.</p>
         <p class="watch-status" role="status">That country could not be loaded. Try again.</p>
         <div class="watch-panel" data-watch-panel aria-live="polite">
           {{template "watchPanel" .}}
@@ -536,11 +536,12 @@
             </div>
           </div>
           <div class="filter-row stream-prefs" hidden>
-            <label class="field field-services">
-              <span class="field-label">Your services</span>
+            <div class="field field-services">
+              <span class="field-label" id="stream-services-label">Your services</span>
               <input type="text" id="stream-services" placeholder="Netflix, Hulu, Max, Prime…"
-                     autocomplete="off" spellcheck="false">
-            </label>
+                     autocomplete="off" spellcheck="false" data-service-picker
+                     aria-labelledby="stream-services-label">
+            </div>
             {{if .Regions}}
             <label class="field field-country">
               <span class="field-label">Country</span>
@@ -721,6 +722,7 @@
 <script src="{{asset "watch.js"}}"></script>
 <script src="{{asset "badges.js"}}"></script>
 {{if .PlaceName}}<script src="{{asset "placewatch.js"}}"></script>{{end}}
+<script src="{{asset "services.js"}}"></script>
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>
 <script src="{{asset "hints.js"}}"></script>

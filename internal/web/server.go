@@ -165,6 +165,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /people/suggest", s.handlePeopleSuggest)
 	mux.HandleFunc("GET /watch/panel", s.handleWatchPanel)
 	mux.HandleFunc("GET /watch/badges", s.handleWatchBadges)
+	mux.HandleFunc("GET /watch/services", s.handleWatchServices)
 	mux.Handle("GET /static/", cacheStatic(s.assets, http.FileServerFS(siteFS)))
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
 	mux.HandleFunc("/", s.handleNotFound)

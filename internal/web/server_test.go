@@ -132,6 +132,35 @@ func newTestServer(t *testing.T) *Server {
 			`{"iso_3166_1":"US","english_name":"United States of America"},` +
 			`{"iso_3166_1":"GB","english_name":"United Kingdom"}]}`))
 	})
+	serviceLists := map[string]string{
+		"/watch/providers/movie": `{"results":[` +
+			`{"provider_id":8,"provider_name":"Netflix","logo_path":"/netflix.jpg",` +
+			`"display_priorities":{"US":3}},` +
+			`{"provider_id":1796,"provider_name":"Netflix Standard with Ads",` +
+			`"logo_path":"/netflix-ads.jpg","display_priorities":{"US":155}},` +
+			`{"provider_id":2303,"provider_name":"Paramount Plus Premium",` +
+			`"logo_path":"/paramount.jpg","display_priorities":{"US":20}},` +
+			`{"provider_id":2,"provider_name":"Apple TV Store","logo_path":"/apple.jpg",` +
+			`"display_priorities":{"US":13}}]}`,
+		"/watch/providers/tv": `{"results":[` +
+			`{"provider_id":8,"provider_name":"Netflix","logo_path":"/netflix.jpg",` +
+			`"display_priorities":{"US":3}},` +
+			`{"provider_id":582,"provider_name":"Paramount+ Amazon Channel",` +
+			`"logo_path":"/paramount-amazon.jpg","display_priorities":{"US":32}},` +
+			`{"provider_id":1855,"provider_name":"Starz Amazon Channel",` +
+			`"logo_path":"/starz-amazon.jpg","display_priorities":{"US":94}},` +
+			`{"provider_id":43,"provider_name":"Starz","logo_path":"/starz.jpg",` +
+			`"display_priority":168}]}`,
+	}
+	for path, body := range serviceLists {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("watch_region") == "GB" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		})
+	}
 	mux.HandleFunc("/tv/77", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":77,"name":"Night Shift","first_air_date":"2010-01-01",` +
 			`"last_air_date":"2014-06-01","status":"Ended","number_of_seasons":4,` +

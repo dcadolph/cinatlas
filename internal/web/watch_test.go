@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/dcadolph/cinatlas/internal/model"
 )
 
 // TestParseRegion checks country codes are normalized and anything else is
@@ -238,6 +240,69 @@ func TestWatchBadges(t *testing.T) {
 				t.Errorf("Cache-Control = %q, want %q", got, test.WantCache)
 			}
 			var got badgeAnswer
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if diff := cmp.Diff(test.WantResult, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestWatchServices checks the service list endpoint folds channels and tiers
+// into one service each, leaves out stores, and refuses bad input.
+func TestWatchServices(t *testing.T) {
+	t.Parallel()
+	site := newSite(t)
+	logo := "https://image.tmdb.org/t/p/w92"
+	tests := []struct {
+		Path       string
+		WantStatus int
+		WantResult servicesAnswer
+		WantCache  string
+	}{{ // Test 0: The default country lists each service once, most prominent
+		// first, named and pictured by the provider that is the service itself.
+		Path: "/watch/services", WantStatus: http.StatusOK,
+		WantResult: servicesAnswer{Region: "US", Services: []model.Service{
+			{Name: "Netflix", LogoURL: logo + "/netflix.jpg"},
+			{Name: "Paramount Plus", LogoURL: logo + "/paramount.jpg"},
+			{Name: "Starz", LogoURL: logo + "/starz.jpg"},
+		}},
+		WantCache: servicesMaxAge,
+	}, { // Test 1: A country code in any case names that country.
+		Path: "/watch/services?region=us", WantStatus: http.StatusOK,
+		WantResult: servicesAnswer{Region: "US", Services: []model.Service{
+			{Name: "Netflix", LogoURL: logo + "/netflix.jpg"},
+			{Name: "Paramount Plus", LogoURL: logo + "/paramount.jpg"},
+			{Name: "Starz", LogoURL: logo + "/starz.jpg"},
+		}},
+		WantCache: servicesMaxAge,
+	}, { // Test 2: An upstream failure is a bad gateway, never cached.
+		Path: "/watch/services?region=GB", WantStatus: http.StatusBadGateway, WantCache: "no-store",
+	}, { // Test 3: A bad region is refused.
+		Path: "/watch/services?region=usa", WantStatus: http.StatusBadRequest,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			resp, err := http.Get(site.URL + test.Path)
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != test.WantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, test.WantStatus)
+			}
+			if test.WantCache != "" {
+				if got := resp.Header.Get("Cache-Control"); got != test.WantCache {
+					t.Errorf("Cache-Control = %q, want %q", got, test.WantCache)
+				}
+			}
+			if test.WantStatus != http.StatusOK {
+				return
+			}
+			var got servicesAnswer
 			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 				t.Fatalf("decode: %v", err)
 			}

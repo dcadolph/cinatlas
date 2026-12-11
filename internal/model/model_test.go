@@ -86,6 +86,14 @@ func TestServiceMatches(t *testing.T) {
 		Provider: "Max", Service: "max original", WantResult: false,
 	}, { // Test 10: Digits count as word characters.
 		Provider: "Channel4", Service: "4", WantResult: false,
+	}, { // Test 11: A channel sold in another store matches its own service.
+		Provider: "Starz Apple TV Channel", Service: "Starz", WantResult: true,
+	}, { // Test 12: But not the store it is sold in.
+		Provider: "Starz Apple TV Channel", Service: "Apple TV", WantResult: false,
+	}, { // Test 13: A provider name picked from the list matches its own tiers.
+		Provider: "Peacock Premium Plus", Service: "Peacock", WantResult: true,
+	}, { // Test 14: A provider name typed whole matches its plain service.
+		Provider: "Paramount Plus", Service: "Paramount+ Amazon Channel", WantResult: true,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -93,6 +101,42 @@ func TestServiceMatches(t *testing.T) {
 			if got := ServiceMatches(test.Provider, test.Service); got != test.WantResult {
 				t.Errorf("ServiceMatches(%q, %q) = %v, want %v",
 					test.Provider, test.Service, got, test.WantResult)
+			}
+		})
+	}
+}
+
+// TestServiceFamily checks channel and tier suffixes come off a provider
+// name, as many as it carries, and nothing else does.
+func TestServiceFamily(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult string
+	}{{ // Test 0: A plain service is only normalized.
+		In: "Disney+", WantResult: "disney plus",
+	}, { // Test 1: An Amazon channel names its own service.
+		In: "Paramount+ Amazon Channel", WantResult: "paramount plus",
+	}, { // Test 2: The longer tier wins over the shorter one.
+		In: "Peacock Premium Plus", WantResult: "peacock",
+	}, { // Test 3: Stacked suffixes all come off.
+		In: "Peacock Premium Plus Amazon Channel", WantResult: "peacock",
+	}, { // Test 4: An ad tier folds into its service.
+		In: "Netflix Standard with Ads", WantResult: "netflix",
+	}, { // Test 5: Odd case and spacing are normalized first.
+		In: " ALLBLK  Amazon channel ", WantResult: "allblk",
+	}, { // Test 6: A suffix inside the name stays.
+		In: "Premium Movies Hub", WantResult: "premium movies hub",
+	}, { // Test 7: A name that is only a suffix is kept whole.
+		In: "Premium", WantResult: "premium",
+	}, { // Test 8: Blank stays blank.
+		In: "  ", WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := ServiceFamily(test.In); got != test.WantResult {
+				t.Errorf("ServiceFamily(%q) = %q, want %q", test.In, got, test.WantResult)
 			}
 		})
 	}

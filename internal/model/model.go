@@ -285,6 +285,15 @@ var accessRank = map[string]int{
 	AccessBuy:    4,
 }
 
+// Service is one streaming service a viewer can pay for or watch free in a
+// country, with every channel and price tier it is sold as folded in.
+type Service struct {
+	// Name is the service as viewers know it, such as Paramount Plus.
+	Name string `json:"name"`
+	// LogoURL is the service logo image, empty when none exists.
+	LogoURL string `json:"logo,omitempty"`
+}
+
 // Region is a country watch availability can be asked for.
 type Region struct {
 	// Code is the two-letter country code, such as GB.
@@ -455,12 +464,13 @@ func TagOwnership(av []Availability, services ...string) int {
 }
 
 // ServiceMatches reports whether a service the viewer named matches a
-// provider name. Case is ignored, "+" reads as "plus", and the service must
-// start at a word, so "prime" matches "Amazon Prime Video" and "disney+"
-// matches "Disney Plus", but "max" does not match "Cinemax". A blank service
-// matches nothing.
+// provider name. Both are read as their ServiceFamily, case is ignored, "+"
+// reads as "plus", and the service must start at a word, so "prime" matches
+// "Amazon Prime Video", "disney+" matches "Disney Plus", and "starz" matches
+// "Starz Amazon Channel", but "max" does not match "Cinemax" and "apple tv"
+// does not match "Starz Apple TV Channel". A blank service matches nothing.
 func ServiceMatches(provider, service string) bool {
-	p, s := normalizeService(provider), normalizeService(service)
+	p, s := ServiceFamily(provider), ServiceFamily(service)
 	if s == "" {
 		return false
 	}
@@ -478,11 +488,38 @@ func ServiceMatches(provider, service string) bool {
 	return false
 }
 
-// normalizeService lowercases a name, spells "+" as "plus", and collapses
+// NormalizeService lowercases a name, spells "+" as "plus", and collapses
 // runs of spaces, so "Disney+" and "Disney Plus" compare equal.
-func normalizeService(name string) string {
+func NormalizeService(name string) string {
 	name = strings.ReplaceAll(strings.ToLower(name), "+", " plus ")
 	return strings.Join(strings.Fields(name), " ")
+}
+
+// familySuffixes are the trailing words that name a way to buy a service
+// rather than the service itself: a channel sold inside another store, or a
+// price tier. Longer suffixes come first so "premium plus" wins over
+// "premium". prefs.js keeps the same list for matching in the browser.
+var familySuffixes = []string{
+	"roku premium channel", "apple tv channel", "amazon channel", "standard with ads",
+	"basic with ads", "premium plus", "with ads", "premium", "essential", "kids",
+}
+
+// ServiceFamily returns the normalized name of the service a provider sells,
+// with channel and tier suffixes taken off, so "Paramount+ Amazon Channel",
+// "Paramount Plus Premium", and "Paramount Plus" all read "paramount plus". A
+// name that is nothing but a suffix is kept whole.
+func ServiceFamily(name string) string {
+	n := NormalizeService(name)
+	for stripped := true; stripped; {
+		stripped = false
+		for _, suffix := range familySuffixes {
+			if rest, ok := strings.CutSuffix(n, " "+suffix); ok && rest != "" {
+				n, stripped = rest, true
+				break
+			}
+		}
+	}
+	return n
 }
 
 // isWordByte reports whether b is an ASCII letter or digit.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -520,8 +521,11 @@ func (c *HTTPClient) MovieGenreIDs(ctx context.Context, names []string) []int {
 	return ids
 }
 
-// get performs a GET against the API and decodes the JSON body into out.
+// get performs a GET against the API and decodes the JSON body into out. It
+// adds the key to a copy of q, so callers may share one query across
+// concurrent requests.
 func (c *HTTPClient) get(ctx context.Context, path string, q url.Values, out any) error {
+	q = maps.Clone(q)
 	if q == nil {
 		q = url.Values{}
 	}
