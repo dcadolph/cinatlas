@@ -1042,7 +1042,7 @@
   function pointCards(prefix, points, build, link) {
     var hitLayer = prefix + "-hit";
     var touch = window.matchMedia && window.matchMedia("(hover: none)").matches;
-    var popup = new maplibregl.Popup({ offset: 14, closeButton: false });
+    var popup = new maplibregl.Popup({ offset: 14, closeButton: false, focusAfterOpen: false });
     var current = -1;
     var timer = 0;
     var keep = function () { clearTimeout(timer); };
@@ -1518,13 +1518,32 @@
     note.className = "played";
     note.textContent = "Where the story says it is.";
     box.appendChild(note);
-    var list = document.createElement("div");
-    list.className = "film";
-    list.textContent = "Shot instead in " + p.shots.map(function (s) {
-      return s.name + " (" + Math.round(s.km).toLocaleString("en-US") + " km away)";
-    }).join(", ") + ".";
-    box.appendChild(list);
+    var lead = document.createElement("div");
+    lead.className = "film";
+    lead.textContent = "Shot instead in:";
+    box.appendChild(lead);
+    box.appendChild(bulletList(p.shots.map(function (s) {
+      var line = document.createElement("span");
+      line.appendChild(document.createTextNode(s.name));
+      var far = document.createElement("span");
+      far.className = "pile-place";
+      far.textContent = " · " + Math.round(s.km).toLocaleString("en-US") + " km away";
+      line.appendChild(far);
+      return line;
+    })));
     return box;
+  }
+
+  // bulletList builds a list in a pin card, one item per line.
+  function bulletList(items) {
+    var list = document.createElement("ul");
+    list.className = "pile-list pin-list";
+    items.forEach(function (item) {
+      var li = document.createElement("li");
+      li.appendChild(item);
+      list.appendChild(li);
+    });
+    return list;
   }
 
   // buildSpotPopup renders the hover card for one famous place on the home
@@ -1536,10 +1555,12 @@
     name.textContent = pin.name;
     box.appendChild(name);
     if (pin.films && pin.films.length) {
-      var films = document.createElement("div");
-      films.className = "film";
-      films.textContent = pin.films.join(", ");
-      box.appendChild(films);
+      box.appendChild(bulletList(pin.films.map(function (title) {
+        var a = document.createElement("a");
+        a.href = "/search?q=" + encodeURIComponent(title);
+        a.textContent = title;
+        return a;
+      })));
     }
     (pin.anniversaries || []).forEach(function (line) {
       var on = document.createElement("div");
