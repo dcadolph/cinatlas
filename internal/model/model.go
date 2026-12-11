@@ -77,6 +77,9 @@ type Movie struct {
 	IMDBURL string `json:"imdbUrl,omitempty"`
 	// IMDBLocationsURL is the deep link to the IMDB filming-locations page.
 	IMDBLocationsURL string `json:"imdbLocationsUrl,omitempty"`
+	// Trailer is the YouTube video id of the title's best trailer, empty when
+	// TMDB lists none.
+	Trailer string `json:"trailer,omitempty"`
 }
 
 // Series holds the facts only a television series has.

@@ -148,11 +148,15 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 		watchCh <- watchResult{watch: w, err: err}
 	}()
 	var dto movieDTO
-	q := url.Values{"append_to_response": {"credits"}}
+	q := url.Values{
+		"append_to_response":     {"credits,videos"},
+		"include_video_language": {trailerLanguages},
+	}
 	if err := c.get(ctx, "/movie/"+strconv.Itoa(id), q, &dto); err != nil {
 		return nil, err
 	}
 	movie := dto.toModel()
+	movie.Trailer = dto.Videos.trailer()
 	movie.Director = dto.Credits.director()
 	movie.DirectorIDs = dto.Credits.directorIDs()
 	movie.Cast = dto.Credits.castModels()
@@ -573,6 +577,7 @@ type movieDTO struct {
 	PosterPath   string     `json:"poster_path"`
 	BackdropPath string     `json:"backdrop_path"`
 	Credits      creditsDTO `json:"credits"`
+	Videos       videosDTO  `json:"videos"`
 }
 
 // providersDTO holds watch availability keyed by two-letter country code.

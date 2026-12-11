@@ -116,7 +116,9 @@ func newTestServer(t *testing.T) *Server {
 			`"genres":[{"id":80,"name":"Crime"}],` +
 			`"poster_path":"/heat.jpg","backdrop_path":"/heat-wide.jpg",` +
 			`"credits":{"cast":[{"id":10,"name":"Al Pacino","character":"Vincent Hanna"}],` +
-			`"crew":[{"id":20,"name":"Michael Mann","job":"Director"}]}}`))
+			`"crew":[{"id":20,"name":"Michael Mann","job":"Director"}]},` +
+			`"videos":{"results":[{"key":"heatTrailer","site":"YouTube","type":"Trailer",` +
+			`"official":true}]}}`))
 	})
 	mux.HandleFunc("/movie/1/watch/providers", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":1,"results":{` +
@@ -297,6 +299,7 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"Heat", "Al Pacino", "Stand-ins", "On screen this is <strong>Chicago</strong>",
 			"Toronto <em>701 km away</em>", "with lines to where the story says it is", "See it on the globe", "/globe?id=1",
+			"Watch the trailer", `data-trailer="heatTrailer"`, "https://www.youtube.com/watch?v=heatTrailer",
 		},
 	}, { // Test 3: Person page renders a poster-shelf filmography with movie
 		// links and sort and decade controls.
@@ -362,6 +365,7 @@ func TestPages(t *testing.T) {
 			"Created by", "Ann Writer", "Lead Actor", "The Lead",
 			`data-media="tv"`, `data-provider="Hulu"`, "https://watch.example/tv",
 			"Day Shift", `href="/tv?id=78"`, "/globe?tv=77",
+			"Find the trailer on YouTube", "search_query=Night%20Shift+2010+series+trailer",
 		},
 	}, { // Test 10d: A series search resolves the top match and offers others.
 		Path: "/tv?q=night+shift", WantStatus: http.StatusOK,

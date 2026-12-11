@@ -233,6 +233,13 @@
             {{with .Series}}{{if .Creators}}<p class="byline">Created by {{range $i, $c := .Creators}}{{if $i}}, {{end}}<a href="/person?q={{$c}}">{{$c}}</a>{{end}}</p>{{end}}{{end}}
             <div class="hero-actions">
               {{if .Locations}}<a class="btn-primary globe-btn" href="{{.GlobePath}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>See it on the globe</span></a>{{end}}
+              {{if .Trailer}}
+              <a class="btn-ghost trailer-btn" href="https://www.youtube.com/watch?v={{.Trailer}}" target="_blank" rel="noopener"
+                 data-trailer="{{.Trailer}}" data-title="{{.Title}}"><svg class="play-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span>Watch the trailer</span></a>
+              {{else}}
+              <a class="btn-ghost trailer-btn" href="https://www.youtube.com/results?search_query={{.Title}}{{if .Year}}+{{.Year}}{{end}}+{{if .IsTV}}series+{{end}}trailer"
+                 target="_blank" rel="noopener">Find the trailer on YouTube ↗</a>
+              {{end}}
               {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
             </div>
           </div>
@@ -729,6 +736,7 @@
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>
 <script src="{{asset "hints.js"}}"></script>
+{{if .Movie}}<script src="{{asset "trailer.js"}}"></script>{{end}}
 {{if .HomePins}}
 <script src="{{asset "maplibre-gl-5.24.1.js"}}"></script>
 <script src="{{asset "globe.js"}}"></script>

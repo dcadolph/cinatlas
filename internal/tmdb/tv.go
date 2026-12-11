@@ -34,11 +34,15 @@ func (c *HTTPClient) Show(ctx context.Context, id int) (*model.Movie, error) {
 		watchCh <- watchResult{watch: w, err: err}
 	}()
 	var dto showDTO
-	q := url.Values{"append_to_response": {"aggregate_credits,external_ids"}}
+	q := url.Values{
+		"append_to_response":     {"aggregate_credits,external_ids,videos"},
+		"include_video_language": {trailerLanguages},
+	}
 	if err := c.get(ctx, titlePath(model.MediaTV, id), q, &dto); err != nil {
 		return nil, err
 	}
 	show := dto.toModel()
+	show.Trailer = dto.Videos.trailer()
 	show.IMDBURL = imdb.TitleURL(show.IMDBID)
 	show.IMDBLocationsURL = imdb.LocationsURL(show.IMDBID)
 	show.WatchRegion = c.region
@@ -115,6 +119,7 @@ type showDTO struct {
 	BackdropPath     string              `json:"backdrop_path"`
 	ExternalIDs      externalIDsDTO      `json:"external_ids"`
 	AggregateCredits aggregateCreditsDTO `json:"aggregate_credits"`
+	Videos           videosDTO           `json:"videos"`
 }
 
 // namedDTO is any TMDB entry read only for its name, such as a network.
