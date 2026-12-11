@@ -272,6 +272,14 @@
       <h2>On location</h2>
       {{if .Locations}}
       <div class="where-grid">
+        <a class="globe-card" href="{{.GlobePath}}">
+          <span class="globe-orb" aria-hidden="true"></span>
+          <span class="globe-card-text">
+            <strong>Open the globe</strong>
+            <span>{{len .Locations}} place{{if ne (len .Locations) 1}}s{{end}}{{if .StandIns}}, with lines to where the story says it is{{end}}</span>
+          </span>
+          <span class="globe-card-go" aria-hidden="true">→</span>
+        </a>
         <ul class="locations">
           {{range .Locations}}
           <li>
@@ -283,14 +291,6 @@
           </li>
           {{end}}
         </ul>
-        <a class="globe-card" href="{{.GlobePath}}">
-          <span class="globe-orb" aria-hidden="true"></span>
-          <span class="globe-card-text">
-            <strong>Open the globe</strong>
-            <span>{{len .Locations}} place{{if ne (len .Locations) 1}}s{{end}}{{if .StandIns}}, with arcs to the places they played{{end}}</span>
-          </span>
-          <span class="globe-card-go" aria-hidden="true">→</span>
-        </a>
       </div>
       {{else}}
       <p class="muted">No pins on the map for this one yet.

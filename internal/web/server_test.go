@@ -296,7 +296,7 @@ func TestPages(t *testing.T) {
 		Path: "/movie?id=1", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"Heat", "Al Pacino", "Stand-ins", "On screen this is <strong>Chicago</strong>",
-			"Toronto <em>701 km away</em>", "with arcs to the places they played", "See it on the globe", "/globe?id=1",
+			"Toronto <em>701 km away</em>", "with lines to where the story says it is", "See it on the globe", "/globe?id=1",
 		},
 	}, { // Test 3: Person page renders a poster-shelf filmography with movie
 		// links and sort and decade controls.
