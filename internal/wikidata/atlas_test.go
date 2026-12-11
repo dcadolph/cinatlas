@@ -7,15 +7,17 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
-// atlasRows answers the four atlas pulls from a small fixed world: Paris
-// within France, Lyon within France, two films, one series of two episodes,
-// and a title with only an item id for a name.
+// atlasRows answers the atlas pulls from a small fixed world: Paris within
+// France, Lyon within France, two films, one series of two episodes, and a
+// title with only an item id for a name.
 func atlasRows(query string) string {
 	switch {
 	case strings.Contains(query, "MIN(?released)"):
@@ -36,20 +38,35 @@ func atlasRows(query string) string {
 			`{"spot":{"value":"` + entityPrefix + `Q1"},"anc":{"value":"` + entityPrefix + `Q90"}},` +
 			`{"spot":{"value":"` + entityPrefix + `Q1"},"anc":{"value":"` + entityPrefix + `Q142"}},` +
 			`{"spot":{"value":"` + entityPrefix + `Q2"},"anc":{"value":"` + entityPrefix + `Q142"}}]}}`
+	case strings.Contains(query, "?filmLabel"):
+		return labelRows("film", map[string]string{
+			"Q11": "Amélie", "Q10": "Inception", "Q20": "Pilot", "Q21": "Episode Two", "Q30": "Q30",
+		})
+	case strings.Contains(query, "?spotLabel"):
+		return labelRows("spot", map[string]string{"Q1": "Eiffel Tower", "Q2": "Lyon"})
 	}
-	row := func(film, title, imdb, links, spot, spotLabel string) string {
-		return `{"film":{"value":"` + entityPrefix + film + `"},"filmLabel":{"value":"` + title +
-			`"},"imdb":{"value":"` + imdb + `"},"links":{"value":"` + links + `"},` +
-			`"spot":{"value":"` + entityPrefix + spot + `"},"spotLabel":{"value":"` + spotLabel + `"}}`
+	row := func(film, imdb, links, spot string) string {
+		return `{"film":{"value":"` + entityPrefix + film + `"},"imdb":{"value":"` + imdb +
+			`"},"links":{"value":"` + links + `"},"spot":{"value":"` + entityPrefix + spot + `"}}`
 	}
 	return `{"results":{"bindings":[` + strings.Join([]string{
-		row("Q11", "Amélie", "tt0211915", "60", "Q1", "Eiffel Tower"),
-		row("Q10", "Inception", "tt1375666", "90", "Q2", "Lyon"),
-		row("Q10", "Inception", "tt1375666", "90", "Q1", "Eiffel Tower"),
-		row("Q20", "Pilot", "tt1111111", "5", "Q1", "Eiffel Tower"),
-		row("Q21", "Episode Two", "tt2222222", "4", "Q2", "Lyon"),
-		row("Q30", "Q30", "tt3333333", "50", "Q1", "Eiffel Tower"),
+		row("Q11", "tt0211915", "60", "Q1"),
+		row("Q10", "tt1375666", "90", "Q2"),
+		row("Q10", "tt1375666", "90", "Q1"),
+		row("Q20", "tt1111111", "5", "Q1"),
+		row("Q21", "tt2222222", "4", "Q2"),
+		row("Q30", "tt3333333", "50", "Q1"),
 	}, ",") + `]}}`
+}
+
+// labelRows answers a label pull for item, one row per id in labels.
+func labelRows(item string, labels map[string]string) string {
+	var rows []string
+	for id, label := range labels {
+		rows = append(rows, `{"`+item+`":{"value":"`+entityPrefix+id+`"},"`+item+
+			`Label":{"value":"`+label+`"}}`)
+	}
+	return `{"results":{"bindings":[` + strings.Join(rows, ",") + `]}}`
 }
 
 // atlasImages answers the main images of the fixed world's places: a skyline
@@ -232,6 +249,77 @@ func TestAtlasWithoutCopy(t *testing.T) {
 	}
 	if !atlas.Built().IsZero() {
 		t.Errorf("Built() = %v, want zero with no copy", atlas.Built())
+	}
+}
+
+// TestAtlasRunRetries checks that Run retries a failed pull soon instead of
+// waiting a full interval: with no copy on a doubling wait, and with a stale
+// copy on the shorter loaded wait, which keeps the copy in use meanwhile.
+func TestAtlasRunRetries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		// loaded starts the atlas with a stale copy.
+		loaded bool
+		// failures is how many pull requests fail before the rest succeed.
+		failures int32
+	}{
+		{loaded: false, failures: 3},
+		{loaded: true, failures: 2},
+	}
+	for testNum, tc := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			atlas := newAtlasWorld(t, filepath.Join(t.TempDir(), "atlas.json.gz"))
+			stale := time.Now().Add(-48 * time.Hour)
+			if tc.loaded {
+				if err := atlas.Refresh(context.Background()); err != nil {
+					t.Fatalf("Refresh: %v", err)
+				}
+				atlas.mu.Lock()
+				atlas.data.Built = stale
+				atlas.mu.Unlock()
+			}
+			// Waits other than the one under test are an hour, so taking
+			// the wrong one shows up as no refresh.
+			atlas.retryFirst, atlas.retryMax, atlas.retryLoaded = time.Millisecond,
+				2*time.Millisecond, time.Hour
+			if tc.loaded {
+				atlas.retryFirst, atlas.retryMax, atlas.retryLoaded = time.Hour, time.Hour,
+					time.Millisecond
+			}
+			next := atlas.pull.Transport
+			var calls atomic.Int32
+			atlas.pull = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if calls.Add(1) <= tc.failures {
+					return nil, fmt.Errorf("offline")
+				}
+				return next.RoundTrip(r)
+			})}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				atlas.Run(ctx, time.Hour)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+			deadline := time.Now().Add(5 * time.Second)
+			for !atlas.Built().After(stale) {
+				if time.Now().After(deadline) {
+					t.Fatalf("no fresh copy after %d pull requests", calls.Load())
+				}
+				if tc.loaded && atlas.Built().IsZero() {
+					t.Fatal("stale copy dropped after a failed pull")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			got, err := atlas.FilmsAt(context.Background(), "Paris")
+			if err != nil || len(got) == 0 {
+				t.Errorf("FilmsAt(Paris) = %d films, %v, want some", len(got), err)
+			}
+		})
 	}
 }
 

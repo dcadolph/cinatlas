@@ -25,20 +25,49 @@ import (
 // seconds of query time.
 const AtlasRefreshEvery = 24 * time.Hour
 
+// Retry waits after a failed pull. With no copy loaded, place pages fall back
+// to slow live answers, so the atlas retries soon and backs off to a cap.
+// With a copy loaded, a failed pull only means a staler copy, so it waits
+// longer.
+const (
+	// atlasRetryFirst is the first wait after a failure with no copy.
+	atlasRetryFirst = 2 * time.Minute
+	// atlasRetryMax caps the doubling wait with no copy.
+	atlasRetryMax = 30 * time.Minute
+	// atlasRetryLoaded is the wait after a failure with a copy loaded.
+	atlasRetryLoaded = time.Hour
+)
+
 // atlasMaxFilms caps the films one place answers, most famous first.
 const atlasMaxFilms = 500
 
-// atlasPullTimeout bounds one bulk pull. The largest takes about fifteen
-// seconds.
+// atlasPullTimeout bounds one bulk pull. The largest takes about eight
+// seconds. Wikidata itself stops any query at sixty.
 const atlasPullTimeout = 2 * time.Minute
 
 // entityPrefix starts every Wikidata item URI in query results.
 const entityPrefix = "http://www.wikidata.org/entity/"
 
 // atlasFilmsQuery pulls every film with a recorded filming location and an
-// IMDB id: one row per film and spot, with labels and fame.
-const atlasFilmsQuery = `SELECT ?film ?filmLabel ?imdb ?links ?spot ?spotLabel WHERE {
+// IMDB id: one row per film and spot, with fame. Labels come from their own
+// pulls: asking for them here ran the label service once per row, which took
+// over half a minute and passed Wikidata's sixty second limit on slower
+// hosts.
+const atlasFilmsQuery = `SELECT ?film ?imdb ?links ?spot WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wikibase:sitelinks ?links .
+}`
+
+// atlasFilmLabelsQuery pulls the label of each film in atlasFilmsQuery, once
+// per film.
+const atlasFilmLabelsQuery = `SELECT ?film ?filmLabel WHERE {
+  { SELECT DISTINCT ?film WHERE { ?film wdt:P915 ?spot ; wdt:P345 ?imdb . } }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "` + labelLanguages + `" . }
+}`
+
+// atlasSpotLabelsQuery pulls the label of each spot in atlasFilmsQuery, once
+// per spot.
+const atlasSpotLabelsQuery = `SELECT ?spot ?spotLabel WHERE {
+  { SELECT DISTINCT ?spot WHERE { ?film wdt:P915 ?spot ; wdt:P345 ?imdb . } }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "` + labelLanguages + `" . }
 }`
 
@@ -79,6 +108,9 @@ type Atlas struct {
 	live PlaceSearcher
 	// path is the saved copy, empty to keep none.
 	path string
+	// retryFirst, retryMax, and retryLoaded are the waits after a failed
+	// pull, fields so tests can shorten them.
+	retryFirst, retryMax, retryLoaded time.Duration
 
 	// mu guards data.
 	mu sync.RWMutex
@@ -107,6 +139,10 @@ func NewAtlas(client *HTTPClient, opts ...AtlasOption) *Atlas {
 		client: client,
 		pull:   &http.Client{Timeout: atlasPullTimeout},
 		live:   client,
+
+		retryFirst:  atlasRetryFirst,
+		retryMax:    atlasRetryMax,
+		retryLoaded: atlasRetryLoaded,
 	}
 	for _, opt := range opts {
 		opt(a)
@@ -273,28 +309,34 @@ func (a *Atlas) swap(data *atlasData) {
 	a.mu.Unlock()
 }
 
+// atlasPulls holds the answers to every atlas pull.
+type atlasPulls struct {
+	films, filmLabels, spotLabels, dates, series, ancestry sparqlResponse
+}
+
 // Refresh pulls a fresh copy, installs it, and saves it. On any failure the
-// copy already loaded stays in use.
+// copy already loaded stays in use. The pulls run one after another: run
+// together they slowed each other toward Wikidata's time limit.
 func (a *Atlas) Refresh(ctx context.Context) error {
-	var (
-		wg                                    sync.WaitGroup
-		films, dates, series, ancestry        sparqlResponse
-		filmsErr, datesErr, seriesErr, ancErr error
-	)
-	run := func(query string, out *sparqlResponse, errOut *error) {
-		defer wg.Done()
-		*errOut = a.query(ctx, query, out)
+	var p atlasPulls
+	pulls := []struct {
+		name  string
+		query string
+		out   *sparqlResponse
+	}{
+		{"films", atlasFilmsQuery, &p.films},
+		{"film labels", atlasFilmLabelsQuery, &p.filmLabels},
+		{"spot labels", atlasSpotLabelsQuery, &p.spotLabels},
+		{"dates", atlasDatesQuery, &p.dates},
+		{"series", atlasSeriesQuery, &p.series},
+		{"ancestry", atlasAncestryQuery, &p.ancestry},
 	}
-	wg.Add(4)
-	go run(atlasFilmsQuery, &films, &filmsErr)
-	go run(atlasDatesQuery, &dates, &datesErr)
-	go run(atlasSeriesQuery, &series, &seriesErr)
-	go run(atlasAncestryQuery, &ancestry, &ancErr)
-	wg.Wait()
-	if err := errors.Join(filmsErr, datesErr, seriesErr, ancErr); err != nil {
-		return err
+	for _, pull := range pulls {
+		if err := a.query(ctx, pull.query, pull.out); err != nil {
+			return fmt.Errorf("atlas %s pull: %w", pull.name, err)
+		}
 	}
-	data := assembleAtlas(time.Now().UTC(), films, dates, series, ancestry)
+	data := assembleAtlas(time.Now().UTC(), &p)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)
 	}
@@ -305,34 +347,43 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 
 // Run pulls a fresh copy when none is loaded or the loaded one is older than
 // every, then pulls again every interval until ctx ends. Call Load first to
-// start from the saved copy. Failures are logged, and the copy already loaded
-// stays in use.
+// start from the saved copy. Failures are logged and retried sooner than
+// every, and the copy already loaded stays in use.
 func (a *Atlas) Run(ctx context.Context, every time.Duration) {
 	log := logutil.FromContext(ctx)
-	refresh := func() {
-		start := time.Now()
-		if err := a.Refresh(ctx); err != nil {
-			log.Error("atlas refresh failed", "err", err)
-			return
-		}
-		a.mu.RLock()
-		films, spots := len(a.data.Films), len(a.data.Spots)
-		a.mu.RUnlock()
-		log.Info("atlas refreshed", "films", films, "spots", spots,
-			"took", time.Since(start).Round(time.Millisecond))
+	var wait time.Duration
+	if built := a.Built(); !built.IsZero() {
+		wait = max(every-time.Since(built), 0)
 	}
-	if built := a.Built(); built.IsZero() || time.Since(built) >= every {
-		refresh()
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	backoff := a.retryFirst
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			refresh()
+		case <-timer.C:
 		}
+		start := time.Now()
+		err := a.Refresh(ctx)
+		switch {
+		case err == nil:
+			a.mu.RLock()
+			films, spots := len(a.data.Films), len(a.data.Spots)
+			a.mu.RUnlock()
+			log.Info("atlas refreshed", "films", films, "spots", spots,
+				"took", time.Since(start).Round(time.Millisecond))
+			wait, backoff = every, a.retryFirst
+		case ctx.Err() != nil:
+			return
+		case a.Built().IsZero():
+			wait, backoff = backoff, min(backoff*2, a.retryMax)
+			log.Error("atlas refresh failed", "err", err, "retry_in", wait)
+		default:
+			wait = min(a.retryLoaded, every)
+			log.Error("atlas refresh failed", "err", err, "retry_in", wait)
+		}
+		timer.Reset(wait)
 	}
 }
 
@@ -411,34 +462,35 @@ type atlasEntry struct {
 	has map[string]bool
 }
 
-// assembleAtlas joins the four pulls into one copy. An episode counts as its
+// assembleAtlas joins the pulls into one copy. An episode counts as its
 // series, under the series' name, fame, and first year. Titles are ordered
 // by fame, then newest first, then by name.
-func assembleAtlas(built time.Time, films, dates, series, ancestry sparqlResponse) *atlasData {
+func assembleAtlas(built time.Time, p *atlasPulls) *atlasData {
+	filmLabels := labelsOf(p.filmLabels, "film", "filmLabel")
+	spotLabels := labelsOf(p.spotLabels, "spot", "spotLabel")
 	released := map[string]int{}
-	for _, row := range dates.Results.Bindings {
+	for _, row := range p.dates.Results.Bindings {
 		if year := yearOf(row["date"].Value); year != 0 {
 			released[itemID(row["film"].Value)] = year
 		}
 	}
 	seriesOf := map[string]map[string]sparqlValue{}
-	for _, row := range series.Results.Bindings {
+	for _, row := range p.series.Results.Bindings {
 		if row["seriesImdb"].Value != "" && row["seriesLabel"].Value != "" {
 			seriesOf[itemID(row["film"].Value)] = row
 		}
 	}
 	within := map[string][]string{}
-	for _, row := range ancestry.Results.Bindings {
+	for _, row := range p.ancestry.Results.Bindings {
 		spot := itemID(row["spot"].Value)
 		within[spot] = append(within[spot], itemID(row["anc"].Value))
 	}
 
 	byIMDB := map[string]*atlasEntry{}
 	var entries []*atlasEntry
-	spotLabels := map[string]string{}
-	for _, row := range films.Results.Bindings {
+	for _, row := range p.films.Results.Bindings {
 		film := itemID(row["film"].Value)
-		imdbID, title := row["imdb"].Value, row["filmLabel"].Value
+		imdbID, title := row["imdb"].Value, filmLabels[film]
 		links, _ := strconv.Atoi(row["links"].Value)
 		year := released[film]
 		if s, ok := seriesOf[film]; ok {
@@ -450,9 +502,6 @@ func assembleAtlas(built time.Time, films, dates, series, ancestry sparqlRespons
 			continue
 		}
 		spot := itemID(row["spot"].Value)
-		if _, ok := spotLabels[spot]; !ok {
-			spotLabels[spot] = readableLabel(row["spotLabel"].Value)
-		}
 		e, ok := byIMDB[imdbID]
 		if !ok {
 			e = &atlasEntry{film: atlasFilm{Title: title, Year: year, IMDBID: imdbID},
@@ -489,7 +538,7 @@ func assembleAtlas(built time.Time, films, dates, series, ancestry sparqlRespons
 				si = int32(len(data.Spots))
 				spotAt[spot] = si
 				data.Spots = append(data.Spots, atlasSpot{
-					Label: spotLabels[spot], Within: spotWithin(spot, within[spot]),
+					Label: readableLabel(spotLabels[spot]), Within: spotWithin(spot, within[spot]),
 				})
 			}
 			film.Spots = append(film.Spots, si)
@@ -497,6 +546,15 @@ func assembleAtlas(built time.Time, films, dates, series, ancestry sparqlRespons
 		data.Films = append(data.Films, film)
 	}
 	return data
+}
+
+// labelsOf maps each item id in a label pull to its label.
+func labelsOf(r sparqlResponse, item, label string) map[string]string {
+	out := make(map[string]string, len(r.Results.Bindings))
+	for _, row := range r.Results.Bindings {
+		out[itemID(row[item].Value)] = row[label].Value
+	}
+	return out
 }
 
 // spotWithin returns the places a spot lies within, itself always first and
