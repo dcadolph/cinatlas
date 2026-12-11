@@ -81,7 +81,7 @@ func newCategoryAPI(t *testing.T, categories, coords string) *HTTPClient {
 		switch r.URL.Query().Get("prop") {
 		case "categories":
 			_, _ = w.Write([]byte(categories))
-		case "coordinates":
+		case "coordinates|pageprops":
 			_, _ = w.Write([]byte(coords))
 		default:
 			http.Error(w, "unexpected request", http.StatusBadRequest)
@@ -93,8 +93,14 @@ func newCategoryAPI(t *testing.T, categories, coords string) *HTTPClient {
 
 func TestShotIn(t *testing.T) {
 	t.Parallel()
-	wideLoc := func(name string, lat, lon float64) model.Location {
+	const link = "https://en.wikipedia.org/wiki/Some_Film"
+	place := func(name string, lat, lon float64) model.Location {
 		loc := model.ResolvedLocation(name, "wikipedia", lat, lon)
+		loc.SourceURL = link
+		return loc
+	}
+	wideLoc := func(name string, lat, lon float64) model.Location {
+		loc := place(name, lat, lon)
 		loc.Wide = true
 		return loc
 	}
@@ -116,7 +122,7 @@ func TestShotIn(t *testing.T) {
 			`{"title":"The Philippines","coordinates":[{"lat":13,"lon":122,"type":"country","dim":"1000000"}]},` +
 			`{"title":"London","coordinates":[{"lat":51.507,"lon":-0.128,"type":"city","dim":"10000"}]}]}}`,
 		WantResult: []model.Location{
-			model.ResolvedLocation("London", "wikipedia", 51.507, -0.128),
+			place("London", 51.507, -0.128),
 			wideLoc("The Philippines", 13, 122),
 			wideLoc("California", 37, -120),
 		},

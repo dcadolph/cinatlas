@@ -290,7 +290,7 @@
         <ul class="locations">
           {{range .Locations}}
           <li>
-            <span class="loc-name">{{.Name}}{{if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}</span>
+            <span class="loc-name">{{.Name}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from, on {{if eq .Source "wikipedia"}}Wikipedia{{else}}Wikidata{{end}}">{{.Source}} ↗</a>{{else if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}</span>
             <span class="loc-links">
               {{if .MapsURL}}<a href="{{.MapsURL}}">Maps ↗</a>{{end}}
               {{if .EarthURL}}<a href="{{.EarthURL}}">Earth ↗</a>{{end}}

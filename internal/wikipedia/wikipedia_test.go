@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,7 @@ func newAPI(t *testing.T, sections, links, coords string) *HTTPClient {
 			_, _ = w.Write([]byte(sections))
 		case q.Get("prop") == "links":
 			_, _ = w.Write([]byte(links))
-		case q.Get("prop") == "coordinates":
+		case strings.HasPrefix(q.Get("prop"), "coordinates"):
 			_, _ = w.Write([]byte(coords))
 		default:
 			http.Error(w, "unexpected request", http.StatusBadRequest)
@@ -51,16 +52,19 @@ func TestFilmingLocations(t *testing.T) {
 		`{"query":{"pages":[`+
 			`{"title":"Broadway (Los Angeles)","coordinates":[{"lat":34.04,"lon":-118.25}]},`+
 			`{"title":"Michael Mann"},`+
-			`{"title":"Venice, Los Angeles","coordinates":[{"lat":33.985,"lon":-118.47}]}]}}`,
+			`{"title":"Venice, Los Angeles","pageprops":{"wikibase_item":"Q1011063"},`+
+			`"coordinates":[{"lat":33.985,"lon":-118.47}]}]}}`,
 	)
 	got, err := c.FilmingLocations(context.Background(), "Heat_(1995_film)")
 	if err != nil {
 		t.Fatalf("FilmingLocations: %v", err)
 	}
-	want := []model.Location{
-		model.ResolvedLocation("Venice, Los Angeles", "wikipedia", 33.985, -118.47),
-		model.ResolvedLocation("Broadway (Los Angeles)", "wikipedia", 34.04, -118.25),
-	}
+	const link = "https://en.wikipedia.org/wiki/Heat_(1995_film)#Filming"
+	venice := model.ResolvedLocation("Venice, Los Angeles", "wikipedia", 33.985, -118.47)
+	venice.SourceURL, venice.Item = link, "Q1011063"
+	broadway := model.ResolvedLocation("Broadway (Los Angeles)", "wikipedia", 34.04, -118.25)
+	broadway.SourceURL = link
+	want := []model.Location{venice, broadway}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FilmingLocations\n got %+v\nwant %+v", got, want)
 	}
@@ -221,13 +225,46 @@ func TestFilmingLocationsSkipsRedirects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FilmingLocations: %v", err)
 	}
+	const link = "https://en.wikipedia.org/wiki/City_of_God_(2002_film)#Production"
 	newMexico := model.ResolvedLocation("New Mexico", "wikipedia", 34.5, -106)
-	newMexico.Wide = true
-	want := []model.Location{
-		model.ResolvedLocation("Rio de Janeiro", "wikipedia", -22.9, -43.2),
-		newMexico,
-	}
+	newMexico.Wide, newMexico.SourceURL = true, link
+	rio := model.ResolvedLocation("Rio de Janeiro", "wikipedia", -22.9, -43.2)
+	rio.SourceURL = link
+	want := []model.Location{rio, newMexico}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestArticleURL checks article links: underscores for spaces, plain
+// parentheses and colons as Wikipedia writes them, and only link-breaking
+// characters escaped.
+func TestArticleURL(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Title   string
+		Section string
+		Want    string
+	}{
+		{ // Test 0: An article at its filming section.
+			Title: "Avengers: Doomsday", Section: "Filming",
+			Want: "https://en.wikipedia.org/wiki/Avengers:_Doomsday#Filming",
+		},
+		{ // Test 1: Parentheses stay, and no section adds no anchor.
+			Title: "Heat_(1995_film)", Section: " ",
+			Want: "https://en.wikipedia.org/wiki/Heat_(1995_film)",
+		},
+		{ // Test 2: A question mark and a percent sign are escaped.
+			Title: "What? 100% Real", Section: "Filming and production",
+			Want: "https://en.wikipedia.org/wiki/What%3F_100%25_Real#Filming_and_production",
+		},
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := ArticleURL(test.Title, test.Section); got != test.Want {
+				t.Errorf("ArticleURL(%q, %q) = %q, want %q", test.Title, test.Section, got, test.Want)
+			}
+		})
 	}
 }

@@ -376,7 +376,7 @@ const wideTypes = "wd:Q5107 wd:Q6256 wd:Q3624078 wd:Q3336843 wd:Q35657 wd:Q10864
 // English Wikipedia sitelink, coordinates where present, and a "wide" scale
 // for places as large as a state or country.
 func placeQuery(imdbID string) string {
-	return `SELECT ?kind ?placeLabel ?coord ?article ?scale WHERE {
+	return `SELECT ?film ?kind ?placeLabel ?coord ?article ?scale WHERE {
   ?film wdt:P345 "` + imdbID + `" .
   OPTIONAL { ?article schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . }
   { ?film wdt:P915 ?place . BIND("filming" AS ?kind) }
@@ -421,6 +421,7 @@ func (r sparqlResponse) result() *Result {
 			loc = model.UnresolvedLocation(name, "wikidata")
 		}
 		loc.Wide = row["scale"].Value == "wide"
+		loc.SourceURL = factURL(row["film"].Value, kind)
 		switch kind {
 		case "filming":
 			out.Filming = append(out.Filming, loc)
@@ -432,6 +433,23 @@ func (r sparqlResponse) result() *Result {
 		}
 	}
 	return out
+}
+
+// factProperty maps a fact kind to the Wikidata property that records it.
+var factProperty = map[string]string{"filming": "P915", "setting": "P840", "country": "P495"}
+
+// factURL links the film's Wikidata entry at the statement behind a fact,
+// or returns "" when the film is unknown.
+func factURL(filmURI, kind string) string {
+	id := itemID(filmURI)
+	if !bareID(id) {
+		return ""
+	}
+	link := "https://www.wikidata.org/wiki/" + id
+	if p, ok := factProperty[kind]; ok {
+		link += "#" + p
+	}
+	return link
 }
 
 // articleTitle extracts a Wikipedia article title from a sitelink URL.

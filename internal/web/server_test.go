@@ -27,10 +27,12 @@ type fakeAtlas struct{}
 // for Chicago.
 func (fakeAtlas) Locate(_ context.Context, _ string) (*locate.Located, error) {
 	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
+	venice := model.ResolvedLocation("Venice Beach", "wikipedia", 33.985, -118.47)
+	venice.SourceURL = "https://en.wikipedia.org/wiki/Heat_(1995_film)#Filming"
 	return &locate.Located{
 		Filming: []model.Location{
 			model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24),
-			model.ResolvedLocation("Venice Beach", "wikipedia", 33.985, -118.47),
+			venice,
 			toronto,
 		},
 		SetIn: []model.Location{model.UnresolvedLocation("Los Angeles", "wikidata")},
@@ -283,6 +285,8 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"Heat", "1995", "Michael Mann", "Al Pacino", "Vincent Hanna",
 			"Los Angeles", "Venice Beach", "wikipedia",
+			`<a class="loc-src" href="https://en.wikipedia.org/wiki/Heat_%281995_film%29#Filming"`,
+			`<em class="loc-src">wikidata</em>`,
 			"Open the globe", "/globe?id=1", "Set in",
 			"image.tmdb.org/t/p/w342/heat.jpg",
 			"image.tmdb.org/t/p/w1280/heat-wide.jpg", "A Los Angeles crime saga.",

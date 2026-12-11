@@ -959,6 +959,7 @@ h2::after {
   padding: 1px 7px;
   vertical-align: 2px;
 }
+a.loc-src:hover { color: var(--gold); border-color: var(--gold-line); text-decoration: none; }
 
 .globe-btn {
   display: inline-flex;

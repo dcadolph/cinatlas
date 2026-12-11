@@ -237,6 +237,11 @@ type Location struct {
 	Name string `json:"name"`
 	// Source names where the fact came from: wikidata, wikipedia, or country.
 	Source string `json:"source,omitempty"`
+	// SourceURL links the page the fact came from: the film's Wikidata entry
+	// or its Wikipedia article, empty when unknown.
+	SourceURL string `json:"sourceUrl,omitempty"`
+	// Item is the place's Wikidata item id, such as Q90, empty when unknown.
+	Item string `json:"-"`
 	// Latitude is the decimal latitude, valid only when Resolved is true.
 	Latitude float64 `json:"latitude,omitempty"`
 	// Longitude is the decimal longitude, valid only when Resolved is true.

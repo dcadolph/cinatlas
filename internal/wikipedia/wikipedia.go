@@ -105,7 +105,7 @@ func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) 
 	if articleTitle == "" {
 		return nil, nil
 	}
-	section, ok, err := c.filmingSection(ctx, articleTitle)
+	section, heading, ok, err := c.filmingSection(ctx, articleTitle)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -116,12 +116,40 @@ func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) 
 	if len(titles) > maxPlaceTitles {
 		titles = titles[:maxPlaceTitles]
 	}
-	return c.coordinates(ctx, titles, false)
+	locations, err := c.coordinates(ctx, titles, false)
+	if err != nil {
+		return nil, err
+	}
+	link := ArticleURL(articleTitle, heading)
+	for i := range locations {
+		locations[i].SourceURL = link
+	}
+	return locations, nil
 }
 
-// filmingSection returns the index of the first section whose heading looks
-// like a filming or production section.
-func (c *HTTPClient) filmingSection(ctx context.Context, articleTitle string) (string, bool, error) {
+// ArticleURL links an English Wikipedia article, at the named section when
+// one is given.
+func ArticleURL(articleTitle, section string) string {
+	link := "https://en.wikipedia.org/wiki/" + anchorText(articleTitle)
+	if section = strings.TrimSpace(section); section != "" {
+		link += "#" + anchorText(section)
+	}
+	return link
+}
+
+// anchorEscaper writes a title or heading the way Wikipedia links it:
+// spaces become underscores, and only the characters that would break a
+// link are escaped.
+var anchorEscaper = strings.NewReplacer(" ", "_", "%", "%25", "?", "%3F", "#", "%23", `"`, "%22")
+
+// anchorText writes a title or heading as it appears in a Wikipedia link.
+func anchorText(s string) string {
+	return anchorEscaper.Replace(strings.TrimSpace(s))
+}
+
+// filmingSection returns the index and heading of the first section whose
+// heading looks like a filming or production section.
+func (c *HTTPClient) filmingSection(ctx context.Context, articleTitle string) (string, string, bool, error) {
 	var out struct {
 		Parse struct {
 			Sections []struct {
@@ -135,14 +163,14 @@ func (c *HTTPClient) filmingSection(ctx context.Context, articleTitle string) (s
 		"format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	}
 	if err := c.get(ctx, q, &out); err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	for _, s := range out.Parse.Sections {
-		if sectionPattern.MatchString(strings.TrimSpace(s.Line)) {
-			return s.Index, true, nil
+		if line := strings.TrimSpace(s.Line); sectionPattern.MatchString(line) {
+			return s.Index, line, true, nil
 		}
 	}
-	return "", false, nil
+	return "", "", false, nil
 }
 
 // sectionLinks returns the main-namespace article titles linked from a section.
@@ -184,7 +212,10 @@ func (c *HTTPClient) coordinates(ctx context.Context, titles []string, follow bo
 			Normalized []redirect `json:"normalized"`
 			Redirects  []redirect `json:"redirects"`
 			Pages      []struct {
-				Title       string `json:"title"`
+				Title     string `json:"title"`
+				PageProps struct {
+					Item string `json:"wikibase_item"`
+				} `json:"pageprops"`
 				Coordinates []struct {
 					Lat  float64 `json:"lat"`
 					Lon  float64 `json:"lon"`
@@ -196,7 +227,8 @@ func (c *HTTPClient) coordinates(ctx context.Context, titles []string, follow bo
 	}
 	q := url.Values{
 		"action": {"query"}, "titles": {strings.Join(titles, "|")},
-		"prop": {"coordinates"}, "colimit": {"max"}, "coprop": {"type|dim"},
+		"prop": {"coordinates|pageprops"}, "ppprop": {"wikibase_item"},
+		"colimit": {"max"}, "coprop": {"type|dim"},
 		"format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	}
 	if err := c.get(ctx, q, &out); err != nil {
@@ -210,6 +242,7 @@ func (c *HTTPClient) coordinates(ctx context.Context, titles []string, follow bo
 		co := p.Coordinates[0]
 		loc := model.ResolvedLocation(p.Title, "wikipedia", co.Lat, co.Lon)
 		loc.Wide = wideCoord(co.Type, int(co.Dim))
+		loc.Item = p.PageProps.Item
 		byTitle[p.Title] = loc
 	}
 	// The API returns pages in its own order and under their final titles;

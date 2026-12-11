@@ -71,7 +71,15 @@ func (c *HTTPClient) ShotIn(ctx context.Context, articleTitle string) ([]model.L
 	if len(places) > maxPlaceTitles {
 		places = places[:maxPlaceTitles]
 	}
-	return c.coordinates(ctx, places, true)
+	locations, err := c.coordinates(ctx, places, true)
+	if err != nil {
+		return nil, err
+	}
+	link := ArticleURL(articleTitle, "")
+	for i := range locations {
+		locations[i].SourceURL = link
+	}
+	return locations, nil
 }
 
 // shotInPlace returns the place a shot-in category names, such as "Mexico
