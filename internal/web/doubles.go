@@ -16,7 +16,7 @@ const maxDoublesPairs = 24
 // films made the swap and trimming first would make it report the cap.
 const maxStandFilms = 6
 
-// handleDoubles answers the body doubles page: the places a named place has
+// handleDoubles answers the stand-ins page: the places a named place has
 // stood in for, or with reverse set, the places that have stood in for it.
 func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
 	query := placeName(r.URL.Query().Get("q"))

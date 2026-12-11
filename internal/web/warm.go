@@ -14,7 +14,7 @@ const warmPause = 2 * time.Second
 
 // warmPages lists the pages a first-time visitor reaches in one click: the
 // home page, its question links, the place behind every pin the home globe
-// carries as of now, and the body doubles examples. None of them asks the
+// carries as of now, and the stand-ins examples. None of them asks the
 // content warning service, whose monthly quota is small.
 func warmPages(now time.Time) []string {
 	pages := []string{

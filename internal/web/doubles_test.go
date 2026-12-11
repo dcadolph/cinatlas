@@ -23,18 +23,18 @@ func TestDoublesPage(t *testing.T) {
 		WantNone   []string
 	}{{ // Test 0: The bare page offers the form and seeds some places to try.
 		Name: "empty form", Path: "/doubles", WantStatus: http.StatusOK,
-		Want: []string{"Body doubles", "Show the disguises", "/doubles?q=Malta"},
+		Want: []string{"Stand-ins", "What it pretended to be", "/doubles?q=Malta"},
 		// The results heading, not the prose, since the page description names
 		// Vancouver as an example whether or not anything was searched.
-		WantNone: []string{`class="doubles-head"`, "recorded pairing"},
+		WantNone: []string{`class="doubles-head"`, `class="doubles-count"`},
 	}, { // Test 1: A place reports what it has pretended to be.
 		Name: "forward", Path: "/doubles?q=Vancouver", WantStatus: http.StatusOK,
-		Want:     []string{"Vancouver has played", "New York City", "3,904 km apart", "Titanic"},
-		WantNone: []string{"has been played by</h2>"},
+		Want:     []string{"Vancouver pretended to be", "New York City", "3,904 km apart", "Titanic"},
+		WantNone: []string{"Places that pretended to be Vancouver"},
 	}, { // Test 2: The flipped question reports who pretended to be it.
 		Name: "reverse", Path: "/doubles?q=Vancouver&reverse=1", WantStatus: http.StatusOK,
-		Want:     []string{"Vancouver has been played by", "New York City"},
-		WantNone: []string{"Vancouver has played<"},
+		Want:     []string{"Places that pretended to be Vancouver", "New York City"},
+		WantNone: []string{"Vancouver pretended to be"},
 	}, { // Test 3: A place with nothing recorded says so rather than showing an
 		// empty page, and explains why the data is thin.
 		Name: "no stand-ins", Path: "/doubles?q=nowhere", WantStatus: http.StatusNotFound,

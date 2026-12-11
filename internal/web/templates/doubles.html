@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cinatlas · body doubles</title>
-<meta name="description" content="Every place the movies pretend is somewhere else. Vancouver has played New York twenty times over.">
+<title>cinatlas · stand-ins</title>
+<meta name="description" content="Films often shoot in one place and pretend it is another. Vancouver played New York in Elf.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="cinatlas · body doubles">
-<meta property="og:description" content="Every place the movies pretend is somewhere else.">
+<meta property="og:title" content="cinatlas · stand-ins">
+<meta property="og:description" content="Films often shoot in one place and pretend it is another.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -22,20 +22,20 @@
 <main class="wrap">
 
   <section class="find-panel">
-    <h1 class="find-head">Body doubles</h1>
+    <h1 class="find-head">Stand-ins</h1>
     <p class="find-sub">
-      Films record where they shot and where they claim to be. When those disagree, a
-      place is wearing a disguise. A film counts only when its story stays in one region,
-      so the disguise is certain. Name a place and see its disguises.
+      Films often shoot in one place and pretend it is another. Vancouver played New York
+      in Elf. Name a place to see what it has pretended to be, or which places have
+      pretended to be it.
     </p>
     <form class="find-form" action="/doubles" method="get">
-      <input class="find-input" name="q" value="{{.Query}}" autofocus
-        placeholder="Vancouver, Malta, Toronto, Almería">
-      <label class="doubles-flip">
-        <input type="checkbox" name="reverse" value="1" {{if .Reverse}}checked{{end}}>
-        Flip it: who has stood in for this place
-      </label>
-      <button class="btn-primary" type="submit">Show the disguises</button>
+      <div class="doubles-tabs" role="radiogroup" aria-label="Which way">
+        <label><input type="radio" name="reverse" value="" {{if not .Reverse}}checked{{end}}>What it pretended to be</label>
+        <label><input type="radio" name="reverse" value="1" {{if .Reverse}}checked{{end}}>Who pretended to be it</label>
+      </div>
+      <input class="find-input" name="q" value="{{.Query}}" autofocus required
+        placeholder="Vancouver, Malta, Toronto, Almería" aria-label="Place name">
+      <button class="btn-primary" type="submit">Show</button>
     </form>
     {{if not .Query}}
     <p class="find-sub doubles-seed">
@@ -43,7 +43,7 @@
       <a href="/doubles?q=Vancouver">Vancouver</a>,
       <a href="/doubles?q=Malta">Malta</a>,
       <a href="/doubles?q=Toronto">Toronto</a>, or
-      <a href="/doubles?q=New+York+City&amp;reverse=1">who plays New York</a>.
+      <a href="/doubles?q=New+York+City&amp;reverse=1">who has pretended to be New York</a>.
     </p>
     {{end}}
   </section>
@@ -53,10 +53,10 @@
   {{if .Stands}}
   <section class="doubles">
     <h2 class="doubles-head">
-      {{if .Reverse}}{{.PlaceName}} has been played by{{else}}{{.PlaceName}} has played{{end}}
+      {{if .Reverse}}Places that pretended to be {{.PlaceName}}{{else}}{{.PlaceName}} pretended to be{{end}}
     </h2>
     <p class="doubles-count">
-      {{.StandsTotal}} recorded {{if eq .StandsTotal 1}}pairing{{else}}pairings{{end}}
+      {{.StandsTotal}} {{if eq .StandsTotal 1}}place{{else}}places{{end}}
     </p>
 
     {{range .Stands}}

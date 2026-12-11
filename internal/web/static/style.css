@@ -2003,23 +2003,38 @@ a.chip-sin-active:hover { color: var(--bg); }
 .sin-person-links { font-size: 13px; padding: 8px 0 0; }
 a.btn-ghost.devil-btn { font-size: 15px; }
 
-/* Body doubles: one card per place a place has pretended to be. */
-.find-form:has(.doubles-flip) {
+/* Stand-ins: one card per place a place has pretended to be. Two tabs above
+   the box pick the direction, so the question reads before the place. */
+.find-form:has(.doubles-tabs) {
   flex-wrap: wrap;
 }
-.doubles-flip {
+.doubles-tabs {
+  flex-basis: 100%;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px;
+}
+.doubles-tabs label {
+  position: relative;
+  padding: 8px 16px;
+  border: 1px solid var(--line-hi);
+  border-radius: 999px;
   color: var(--dim);
-  font-size: 14px;
-  white-space: nowrap;
+  font-size: 15px;
   cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
-.doubles-flip input {
-  accent-color: var(--gold);
+.doubles-tabs label:hover { color: var(--gold); border-color: var(--gold-line); }
+.doubles-tabs input { position: absolute; opacity: 0; pointer-events: none; }
+.doubles-tabs label:has(input:checked) {
+  color: var(--gold);
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
+  font-weight: 600;
 }
-.doubles-seed a {
+.doubles-tabs label:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--gold-glow); }
+.places-seed { margin-top: 18px; }
+.doubles-seed a, .places-seed a {
   color: var(--gold);
 }
 .doubles {
