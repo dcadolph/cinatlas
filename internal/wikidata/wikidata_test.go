@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -16,10 +17,17 @@ import (
 // article extraction, and the unresolved-name fallback link.
 func TestResolve(t *testing.T) {
 	t.Parallel()
-	var gotUA, gotFormat string
+	// Resolve asks more than once at a time, so the handler guards what it
+	// records.
+	var (
+		mu               sync.Mutex
+		gotUA, gotFormat string
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		gotUA = r.Header.Get("User-Agent")
 		gotFormat = r.URL.Query().Get("format")
+		mu.Unlock()
 		_, _ = w.Write([]byte(`{"results":{"bindings":[` +
 			`{"kind":{"value":"filming"},"placeLabel":{"value":"Los Angeles"},` +
 			`"coord":{"value":"Point(-118.2437 34.0522)"},` +
@@ -60,6 +68,8 @@ func TestResolve(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Resolve\n got %+v\nwant %+v", got, want)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if gotUA == "" {
 		t.Error("Resolve sent no User-Agent header")
 	}
