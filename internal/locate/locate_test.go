@@ -36,6 +36,13 @@ func fixedShotIn(locs []model.Location, err error) wikipedia.CategoryLocator {
 	})
 }
 
+// fixedCompanies reports the given items as companies.
+func fixedCompanies(items map[string]bool, err error) CompanyFinder {
+	return CompanyFinderFunc(func(_ context.Context, _ []string) (map[string]bool, error) {
+		return items, err
+	})
+}
+
 // fixedPlaces returns canned reverse-lookup films.
 func fixedPlaces(films []wikidata.Film) wikidata.PlaceSearcher {
 	return wikidata.PlaceSearcherFunc(func(_ context.Context, _ string) ([]wikidata.Film, error) {
@@ -82,6 +89,7 @@ func TestLocateMerges(t *testing.T) {
 			model.ResolvedLocation("Venice, Los Angeles", "wikipedia", 33.985, -118.47),
 		}, nil),
 		fixedShotIn(nil, nil),
+		fixedCompanies(nil, nil),
 		mapFinder{},
 	)
 	got, err := svc.Locate(context.Background(), "tt0113277")
@@ -101,6 +109,51 @@ func TestLocateMerges(t *testing.T) {
 	}
 }
 
+// TestLocateDropsCompanies checks that mined links Wikidata calls companies,
+// such as an effects house, are dropped, and that a failed check keeps them.
+func TestLocateDropsCompanies(t *testing.T) {
+	t.Parallel()
+	framestore := model.ResolvedLocation("Framestore", "wikipedia", 51.51, -0.13)
+	framestore.Item = "Q1165638"
+	berkshire := model.ResolvedLocation("Berkshire", "wikipedia", 51.45, -1.08)
+	berkshire.Item = "Q23220"
+	tests := []struct {
+		Companies  map[string]bool
+		CheckErr   error
+		WantResult []model.Location
+	}{{ // Test 0: The company goes and the place stays.
+		Companies:  map[string]bool{"Q1165638": true},
+		WantResult: []model.Location{berkshire},
+	}, { // Test 1: A failed check keeps every link.
+		CheckErr:   errors.New("wikidata down"),
+		WantResult: []model.Location{framestore, berkshire},
+	}, { // Test 2: No companies among the links.
+		Companies:  map[string]bool{},
+		WantResult: []model.Location{framestore, berkshire},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			svc := New(
+				fixedResolver(&wikidata.Result{ArticleTitle: "Avengers:_Doomsday"}),
+				fixedPlaces(nil),
+				fixedDoubles(nil),
+				fixedSections([]model.Location{framestore, berkshire}, nil),
+				fixedShotIn(nil, nil),
+				fixedCompanies(test.Companies, test.CheckErr),
+				mapFinder{},
+			)
+			got, err := svc.Locate(context.Background(), "tt21357150")
+			if err != nil {
+				t.Fatalf("Locate: %v", err)
+			}
+			if diff := cmp.Diff(test.WantResult, got.Filming); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestLocateCountryFallback checks countries fill in when nothing else exists.
 func TestLocateCountryFallback(t *testing.T) {
 	t.Parallel()
@@ -112,6 +165,7 @@ func TestLocateCountryFallback(t *testing.T) {
 		fixedDoubles(nil),
 		fixedSections(nil, nil),
 		fixedShotIn(nil, nil),
+		fixedCompanies(nil, nil),
 		mapFinder{},
 	)
 	got, err := svc.Locate(context.Background(), "tt0000001")
@@ -138,6 +192,7 @@ func TestAt(t *testing.T) {
 		fixedDoubles(nil),
 		fixedSections(nil, nil),
 		fixedShotIn(nil, nil),
+		fixedCompanies(nil, nil),
 		mapFinder{
 			"tt0113277": {
 				TMDBID: 1, IMDBID: "tt0113277", Title: "Heat", Year: 1995,
@@ -186,6 +241,7 @@ func TestAtSortsAndFilters(t *testing.T) {
 			fixedDoubles(nil),
 			fixedSections(nil, nil),
 			fixedShotIn(nil, nil),
+			fixedCompanies(nil, nil),
 			mapFinder{},
 		)
 	}
@@ -243,6 +299,7 @@ func TestLocateToleratesMiningFailure(t *testing.T) {
 		fixedDoubles(nil),
 		fixedSections(nil, errors.New("api down")),
 		fixedShotIn(nil, errors.New("api down")),
+		fixedCompanies(nil, nil),
 		mapFinder{},
 	)
 	got, err := svc.Locate(context.Background(), "tt0113277")
@@ -312,6 +369,7 @@ func TestLocateShotIn(t *testing.T) {
 				fixedDoubles(nil),
 				fixedSections(nil, nil),
 				fixedShotIn(test.Shot, nil),
+				fixedCompanies(nil, nil),
 				mapFinder{},
 			)
 			got, err := svc.Locate(context.Background(), "tt0000001")

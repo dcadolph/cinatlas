@@ -96,6 +96,20 @@ type IMDBFinder interface {
 	FindByIMDB(ctx context.Context, imdbID string) (*model.Movie, error)
 }
 
+// CompanyFinder reports which Wikidata items are companies rather than
+// places, such as an effects house a filming section links.
+type CompanyFinder interface {
+	Companies(ctx context.Context, items []string) (map[string]bool, error)
+}
+
+// CompanyFinderFunc adapts a function to the CompanyFinder interface.
+type CompanyFinderFunc func(ctx context.Context, items []string) (map[string]bool, error)
+
+// Companies calls the underlying function.
+func (f CompanyFinderFunc) Companies(ctx context.Context, items []string) (map[string]bool, error) {
+	return f(ctx, items)
+}
+
 // Service merges Wikidata, Wikipedia, and TMDB place facts.
 type Service struct {
 	// resolver answers the structured Wikidata facts.
@@ -106,6 +120,8 @@ type Service struct {
 	sections wikipedia.SectionLocator
 	// categories reads the places a film's Wikipedia categories say it shot in.
 	categories wikipedia.CategoryLocator
+	// companies tells which mined links are companies, not places.
+	companies CompanyFinder
 	// finder enriches reverse hits with posters and TMDB ids.
 	finder IMDBFinder
 	// doubles answers which places have stood in for which on screen.
@@ -115,7 +131,7 @@ type Service struct {
 // New returns a Service. It panics on nil dependencies, which are developer errors.
 func New(resolver wikidata.Resolver, places wikidata.PlaceSearcher,
 	doubles wikidata.DoublesFinder, sections wikipedia.SectionLocator,
-	categories wikipedia.CategoryLocator, finder IMDBFinder) *Service {
+	categories wikipedia.CategoryLocator, companies CompanyFinder, finder IMDBFinder) *Service {
 	if resolver == nil {
 		panic("locate.New: wikidata resolver required")
 	}
@@ -131,11 +147,14 @@ func New(resolver wikidata.Resolver, places wikidata.PlaceSearcher,
 	if categories == nil {
 		panic("locate.New: wikipedia category locator required")
 	}
+	if companies == nil {
+		panic("locate.New: company finder required")
+	}
 	if finder == nil {
 		panic("locate.New: imdb finder required")
 	}
 	return &Service{resolver: resolver, places: places, doubles: doubles,
-		sections: sections, categories: categories, finder: finder}
+		sections: sections, categories: categories, companies: companies, finder: finder}
 }
 
 // Doubles reports the places the named place has stood in for on screen, or
@@ -286,7 +305,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		if minedErr != nil {
 			log.Error("wikipedia mining failed", "article", facts.ArticleTitle, "err", minedErr)
 		} else {
-			merged = mergeLocations(merged, mined)
+			merged = mergeLocations(merged, s.dropCompanies(ctx, mined))
 		}
 		if shotErr != nil {
 			log.Error("wikipedia categories failed", "article", facts.ArticleTitle, "err", shotErr)
@@ -302,6 +321,33 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		merged = merged[:maxLocations]
 	}
 	return &Located{Filming: merged, SetIn: facts.SetIn, StandIns: facts.StandIns}, nil
+}
+
+// dropCompanies removes the mined links Wikidata records as companies, such
+// as an effects house named in a filming section. When the check fails the
+// links are kept, since most mined links are places.
+func (s *Service) dropCompanies(ctx context.Context, mined []model.Location) []model.Location {
+	items := make([]string, 0, len(mined))
+	for _, loc := range mined {
+		if loc.Item != "" {
+			items = append(items, loc.Item)
+		}
+	}
+	if len(items) == 0 {
+		return mined
+	}
+	companies, err := s.companies.Companies(ctx, items)
+	if err != nil {
+		logutil.FromContext(ctx).Error("company check failed", "err", err)
+		return mined
+	}
+	kept := make([]model.Location, 0, len(mined))
+	for _, loc := range mined {
+		if !companies[loc.Item] {
+			kept = append(kept, loc)
+		}
+	}
+	return kept
 }
 
 // shotInNearKM is how close a known place must be for a category's place to

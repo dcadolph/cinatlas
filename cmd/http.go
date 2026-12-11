@@ -75,7 +75,7 @@ func newLocator(h *http.Client, finder locate.IMDBFinder) (*locate.Service, *wik
 		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
 	}
 	atlas := wikidata.NewAtlas(wd, opts...)
-	return locate.New(wd, atlas, wd, wp, wp, finder), atlas
+	return locate.New(wd, atlas, wd, wp, wp, wd, finder), atlas
 }
 
 // cacheDir returns the response cache directory, honoring the env override.
