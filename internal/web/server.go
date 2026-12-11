@@ -923,10 +923,16 @@ func (s *Server) resolveKeywords(ctx context.Context, terms []string) []int {
 	return ids
 }
 
+// handlePerson renders a person's page, found by id or by name. With neither
+// given it shows the People page, which asks for a name.
 func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	data := pageData{Query: query}
+	if query == "" && r.URL.Query().Get("id") == "" {
+		s.render(w, http.StatusOK, "people.html", data)
+		return
+	}
 
 	id, ok := s.resolvePersonID(ctx, r, &data)
 	if !ok {

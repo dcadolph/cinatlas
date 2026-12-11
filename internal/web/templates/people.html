@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cinatlas · people</title>
+<meta name="description" content="Name an actor or director and see their work and everywhere they filmed.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="cinatlas · people">
+<meta property="og:description" content="Name an actor or director and see their work and everywhere they filmed.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+<link rel="icon" type="image/png" href="{{asset "logo.png"}}">
+</head>
+<body>
+
+{{template "topbar" "every frame has a place"}}
+<div class="marquee-lights" aria-hidden="true"></div>
+
+<main class="wrap">
+  <section class="find-panel">
+    <h1 class="find-head">People</h1>
+    <p class="find-sub">Name an actor or director and see their work and everywhere they filmed.</p>
+    <form class="find-form" action="/person" method="get">
+      <input class="find-input" name="q" autofocus required placeholder="An actor or director"
+        aria-label="Person name" data-hints>
+      <button class="btn-primary" type="submit">Find them</button>
+    </form>
+    <p class="find-sub places-seed">
+      Try
+      <a href="/person?q=Meryl+Streep">Meryl Streep</a>,
+      <a href="/person?q=Denzel+Washington">Denzel Washington</a>,
+      <a href="/person?q=Greta+Gerwig">Greta Gerwig</a>, or
+      <a href="/person?q=Christopher+Nolan">Christopher Nolan</a>.
+    </p>
+  </section>
+</main>
+<script defer src="{{asset "hints.js"}}"></script>
+</body>
+</html>

@@ -346,6 +346,12 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"Name a city, region, or country", `action="/place"`, `href="/place?q=Paris"`,
 		},
+	}, { // Test 9b: The bare person page asks for a name and seeds some to try.
+		Path: "/person", WantStatus: http.StatusOK,
+		WantContains: []string{
+			"Name an actor or director", `action="/person"`, `href="/person?q=Meryl+Streep"`,
+			`<a href="/person" title=`,
+		},
 	}, { // Test 10: Unified search renders movies, people, and the place shelf.
 		Path: "/search?q=heat", WantStatus: http.StatusOK,
 		WantContains: []string{
