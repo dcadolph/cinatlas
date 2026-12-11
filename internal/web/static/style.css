@@ -1641,9 +1641,40 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
 .watch-more { margin: 14px 0 0; font-size: 13px; }
 .watch-more a { font-weight: 600; letter-spacing: 0.04em; }
 
+/* Site menu: the main pages as plain words across the topbar. Narrow screens
+   fold them into the hamburger instead. */
+.site-nav {
+  margin-left: auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.site-nav a {
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-family: "Space Grotesk", -apple-system, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--dim);
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.site-nav a:hover { color: var(--gold); background: var(--gold-soft); text-decoration: none; }
+.site-nav a[aria-current="page"] { color: var(--gold); background: var(--gold-soft); }
+.nav-explore { display: none; flex-direction: column; }
+.nav-explore a[aria-current="page"] { color: var(--gold); }
+@media (max-width: 1240px) {
+  .topbar .tagline { display: none; }
+}
+@media (max-width: 900px) {
+  .site-nav { display: none; }
+  .nav-explore { display: flex; }
+}
+
 /* Topbar menu */
 .top-actions {
-  margin-left: auto;
+  margin-left: 12px;
   align-self: center;
   display: inline-flex;
   align-items: center;
@@ -1661,8 +1692,11 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   border-radius: 8px;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
-/* On a phone the icon row would push the menu off screen, and every icon's
-   page is also in the menu, so the menu alone stays. */
+/* On a phone the devil would crowd the menu, and its page is also in the
+   menu, so the menu alone stays. */
+@media (max-width: 900px) {
+  .top-actions { margin-left: auto; }
+}
 @media (max-width: 520px) {
   .topbar { padding-left: 16px; padding-right: 16px; }
   .top-actions > .icon-btn { display: none; }

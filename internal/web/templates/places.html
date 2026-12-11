@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cinatlas · places</title>
+<meta name="description" content="Name a city, region, or country and see every film shot there.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="cinatlas · places">
+<meta property="og:description" content="Name a city, region, or country and see every film shot there.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+<link rel="icon" type="image/png" href="{{asset "logo.png"}}">
+</head>
+<body>
+
+{{template "topbar" "every frame has a place"}}
+<div class="marquee-lights" aria-hidden="true"></div>
+
+<main class="wrap">
+  <section class="find-panel">
+    <h1 class="find-head">Places</h1>
+    <p class="find-sub">Name a city, region, or country and see every film shot there.</p>
+    <form class="find-form" action="/place" method="get">
+      <input class="find-input" name="q" autofocus required placeholder="Paris, Tokyo, Iceland"
+        aria-label="Place name">
+      <button class="btn-primary" type="submit">Show the films</button>
+    </form>
+    <p class="find-sub places-seed">
+      Try
+      <a href="/place?q=Paris">Paris</a>,
+      <a href="/place?q=Tokyo">Tokyo</a>,
+      <a href="/place?q=Iceland">Iceland</a>,
+      <a href="/place?q=New+York+City">New York City</a>, or
+      <a href="/place?q=Morocco">Morocco</a>.
+    </p>
+  </section>
+</main>
+</body>
+</html>

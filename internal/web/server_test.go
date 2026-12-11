@@ -338,6 +338,11 @@ func TestPages(t *testing.T) {
 	}, { // Test 9: Place with no recorded films renders the honest empty state.
 		Path: "/place?q=nowhere", WantStatus: http.StatusNotFound,
 		WantContains: []string{"No films with recorded locations"},
+	}, { // Test 9a: The bare place page asks for a place and seeds some to try.
+		Path: "/place", WantStatus: http.StatusOK,
+		WantContains: []string{
+			"Name a city, region, or country", `action="/place"`, `href="/place?q=Paris"`,
+		},
 	}, { // Test 10: Unified search renders movies, people, and the place shelf.
 		Path: "/search?q=heat", WantStatus: http.StatusOK,
 		WantContains: []string{
