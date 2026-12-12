@@ -1554,69 +1554,11 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   border-radius: 12px;
   transition: border-color 0.15s, background 0.15s;
 }
-.provider:hover, .provider.open { border-color: var(--gold-line); background: var(--card-hi); }
+.provider:hover { border-color: var(--gold-line); background: var(--card-hi); }
 .provider:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.provider.open { box-shadow: 0 0 0 1px var(--gold-line) inset; }
 .provider-library .provider-kind::first-letter { text-transform: uppercase; }
 
 .watch { position: relative; }
-.provider-menu {
-  position: absolute;
-  z-index: 30;
-  width: min(320px, 100%);
-  padding: 8px;
-  background: var(--surface);
-  border: 1px solid var(--gold-line);
-  border-radius: 14px;
-  box-shadow: var(--shadow), 0 0 0 1px rgba(0, 0, 0, 0.3);
-  animation: menu-in 0.14s ease-out;
-}
-@keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .provider-menu { animation: none; } }
-.provider-menu-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 8px 10px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-}
-.provider-menu-head img, .provider-menu-head .provider-logo {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-}
-.provider-menu-head div { display: flex; flex-direction: column; min-width: 0; }
-.provider-menu-head strong { font-size: 15px; }
-.provider-menu-head span {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-.provider-action, .provider-mine {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 10px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-  border-radius: 9px;
-  text-decoration: none;
-}
-.provider-action:hover, .provider-action:focus-visible, .provider-mine:hover {
-  background: var(--gold-soft);
-  text-decoration: none;
-  outline: none;
-}
-.provider-action.primary { color: var(--gold-hi); }
-.provider-action span { color: var(--gold); }
-.provider-mine { justify-content: flex-start; font-weight: 500; color: var(--dim); cursor: pointer; }
-.provider-mine input { accent-color: #38b26b; width: 16px; height: 16px; margin: 0; }
 .provider img, .provider-logo {
   flex: none;
   width: 38px;

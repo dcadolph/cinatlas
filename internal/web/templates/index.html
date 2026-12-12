@@ -81,7 +81,7 @@
 
   {{define "provider"}}
     <li><button type="button" class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}"
-        data-kind="{{.KindLabel}}"{{if .Included}} data-included{{end}} aria-haspopup="dialog" aria-expanded="false">
+        data-kind="{{.KindLabel}}"{{if .Included}} data-included{{end}} title="Find it on {{.Provider}}">
       {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{else}}<span class="provider-logo">{{printf "%.1s" .Provider}}</span>{{end}}
       <span class="provider-text">
         <span class="provider-name">{{.Provider}}</span>
