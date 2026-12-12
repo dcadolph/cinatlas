@@ -1,8 +1,7 @@
 // Package wikipedia mines filming locations from a film's English Wikipedia
 // article: it finds the filming or production section, collects the place
-// articles linked there, and resolves their coordinates in one batch call.
-// Links without coordinates are dropped, which filters people and films out
-// of the result naturally.
+// articles a sentence there names as where shooting happened, and resolves
+// their coordinates in one batch call. Links without coordinates are dropped.
 package wikipedia
 
 import (
@@ -173,7 +172,8 @@ func (c *HTTPClient) filmingSection(ctx context.Context, articleTitle string) (s
 	return "", "", false, nil
 }
 
-// sectionLinks returns the main-namespace article titles linked from a section.
+// sectionLinks returns the main-namespace article titles linked from a
+// section whose sentence there names them as a place shooting happened.
 func (c *HTTPClient) sectionLinks(ctx context.Context, articleTitle, section string) ([]string, error) {
 	var out struct {
 		Parse struct {
@@ -182,18 +182,20 @@ func (c *HTTPClient) sectionLinks(ctx context.Context, articleTitle, section str
 				Title  string `json:"title"`
 				Exists bool   `json:"exists"`
 			} `json:"links"`
+			Wikitext string `json:"wikitext"`
 		} `json:"parse"`
 	}
 	q := url.Values{
 		"action": {"parse"}, "page": {articleTitle}, "section": {section},
-		"prop": {"links"}, "format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
+		"prop": {"links|wikitext"}, "format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	}
 	if err := c.get(ctx, q, &out); err != nil {
 		return nil, err
 	}
+	filmed := filmedTitles(out.Parse.Wikitext)
 	titles := make([]string, 0, len(out.Parse.Links))
 	for _, l := range out.Parse.Links {
-		if l.NS == 0 && l.Exists {
+		if l.NS == 0 && l.Exists && filmed[l.Title] {
 			titles = append(titles, l.Title)
 		}
 	}

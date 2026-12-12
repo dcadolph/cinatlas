@@ -26,7 +26,7 @@ func newAPI(t *testing.T, sections, links, coords string) *HTTPClient {
 		switch {
 		case q.Get("prop") == "sections":
 			_, _ = w.Write([]byte(sections))
-		case q.Get("prop") == "links":
+		case q.Get("prop") == "links|wikitext":
 			_, _ = w.Write([]byte(links))
 		case strings.HasPrefix(q.Get("prop"), "coordinates"):
 			_, _ = w.Write([]byte(coords))
@@ -48,7 +48,9 @@ func TestFilmingLocations(t *testing.T) {
 			`{"ns":0,"title":"Venice, Los Angeles","exists":true},`+
 			`{"ns":0,"title":"Michael Mann","exists":true},`+
 			`{"ns":0,"title":"Broadway (Los Angeles)","exists":true},`+
-			`{"ns":14,"title":"Category:Films","exists":true}]}}`,
+			`{"ns":14,"title":"Category:Films","exists":true}],`+
+			`"wikitext":"[[Michael Mann]] shot the film in [[Venice, Los Angeles|Venice]] `+
+			`and on [[Broadway (Los Angeles)|Broadway]]."}}`,
 		`{"query":{"pages":[`+
 			`{"title":"Broadway (Los Angeles)","coordinates":[{"lat":34.04,"lon":-118.25}]},`+
 			`{"title":"Michael Mann"},`+
@@ -215,7 +217,9 @@ func TestFilmingLocationsSkipsRedirects(t *testing.T) {
 		`{"parse":{"links":[`+
 			`{"ns":0,"title":"Rio de Janeiro","exists":true},`+
 			`{"ns":0,"title":"OCLC (identifier)","exists":true},`+
-			`{"ns":0,"title":"New Mexico","exists":true}]}}`,
+			`{"ns":0,"title":"New Mexico","exists":true}],`+
+			`"wikitext":"It was filmed in [[Rio de Janeiro]], [[OCLC (identifier)|OCLC]], `+
+			`and [[New Mexico]]."}}`,
 		`{"query":{"redirects":[{"from":"OCLC (identifier)","to":"OCLC"}],"pages":[`+
 			`{"title":"OCLC","coordinates":[{"lat":40.1,"lon":-83.1,"type":"landmark","dim":"1000"}]},`+
 			`{"title":"New Mexico","coordinates":[{"lat":34.5,"lon":-106,"type":"adm1st","dim":"1000000"}]},`+
