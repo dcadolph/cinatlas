@@ -324,7 +324,8 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such
-// as an effects house named in a filming section. When the check fails the
+// as an effects house named in a filming section, or as people, police
+// forces, or football clubs. When the check fails the
 // links are kept, since most mined links are places.
 func (s *Service) dropCompanies(ctx context.Context, mined []model.Location) []model.Location {
 	items := make([]string, 0, len(mined))
