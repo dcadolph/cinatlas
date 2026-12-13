@@ -3,7 +3,10 @@ package wikipedia
 import (
 	"context"
 	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dcadolph/cinatlas/internal/model"
 )
@@ -30,9 +33,10 @@ var shotInPrefixes = []string{
 }
 
 // ShotIn returns the places named by the article's "Films shot in" and
-// "Television shows filmed in" categories, resolved to coordinates. Editors
-// add these categories for where a title was shot, so unlike links in prose
-// they name filming places and nothing else. Places without coordinates are
+// "Television shows filmed in" categories that the article's own text backs,
+// resolved to coordinates. Editors sometimes file a film under the places its
+// story visits, so a category counts only when a sentence outside the plot
+// names its place as where shooting happened. Places without coordinates are
 // dropped. It returns nothing, without error, for a blank title or an article
 // with no such category.
 func (c *HTTPClient) ShotIn(ctx context.Context, articleTitle string) ([]model.Location, error) {
@@ -41,28 +45,36 @@ func (c *HTTPClient) ShotIn(ctx context.Context, articleTitle string) ([]model.L
 		return nil, nil
 	}
 	var out struct {
-		Query struct {
-			Pages []struct {
-				Categories []struct {
-					Title string `json:"title"`
-				} `json:"categories"`
-			} `json:"pages"`
-		} `json:"query"`
+		Parse struct {
+			Categories []struct {
+				Category string `json:"category"`
+				Hidden   bool   `json:"hidden"`
+			} `json:"categories"`
+			Wikitext string `json:"wikitext"`
+		} `json:"parse"`
 	}
 	q := url.Values{
-		"action": {"query"}, "titles": {articleTitle}, "prop": {"categories"},
-		"cllimit": {"max"}, "clshow": {"!hidden"},
+		"action": {"parse"}, "page": {articleTitle}, "prop": {"categories|wikitext"},
 		"format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	}
 	if err := c.get(ctx, q, &out); err != nil {
 		return nil, err
 	}
+	var text string
 	var places []string
-	for _, p := range out.Query.Pages {
-		for _, cat := range p.Categories {
-			if place, ok := shotInPlace(cat.Title); ok {
-				places = append(places, place)
-			}
+	for _, cat := range out.Parse.Categories {
+		if cat.Hidden {
+			continue
+		}
+		place, ok := shotInPlace("Category:" + strings.ReplaceAll(cat.Category, "_", " "))
+		if !ok {
+			continue
+		}
+		if text == "" {
+			text = backingText(out.Parse.Wikitext)
+		}
+		if filmedNamed(text, place) {
+			places = append(places, place)
 		}
 	}
 	if len(places) == 0 {
@@ -80,6 +92,78 @@ func (c *HTTPClient) ShotIn(ctx context.Context, articleTitle string) ([]model.L
 		locations[i].SourceURL = link
 	}
 	return locations, nil
+}
+
+var (
+	// categoryLink matches a category tag, whose own words would otherwise
+	// back the category.
+	categoryLink = regexp.MustCompile(`\[\[\s*[Cc]ategory\s*:[^\]]*\]\]`)
+
+	// headingLine matches a section heading and captures its words.
+	headingLine = regexp.MustCompile(`(?m)^==+\s*(.*?)\s*==+\s*$`)
+
+	// storySection matches the heading of a section that retells the story,
+	// where "shot" is more often a gunshot than a camera.
+	storySection = regexp.MustCompile(`(?i)^(plot|synopsis|premise|story|summary|plot summary|storyline|cast)$`)
+)
+
+// backingText returns the article as plain text, without its category tags
+// or the sections that retell the story.
+func backingText(wikitext string) string {
+	wikitext = categoryLink.ReplaceAllString(wikitext, "")
+	var b strings.Builder
+	keep := true
+	last := 0
+	for _, m := range headingLine.FindAllStringSubmatchIndex(wikitext, -1) {
+		if keep {
+			b.WriteString(wikitext[last:m[0]])
+		}
+		keep = !storySection.MatchString(wikitext[m[2]:m[3]])
+		last = m[0]
+	}
+	if keep {
+		b.WriteString(wikitext[last:])
+	}
+	text, _ := plainText(b.String())
+	return text
+}
+
+// filmedNamed reports whether text names place in a sentence that puts
+// shooting there. A name with a qualifier, such as "Victoria (state)" or
+// "Durham, North Carolina", also counts by the part before it.
+func filmedNamed(text, place string) bool {
+	full, _, _ := strings.Cut(place, " (")
+	full = strings.TrimSpace(full)
+	names := []string{full}
+	if short, _, ok := strings.Cut(full, ","); ok {
+		names = append(names, strings.TrimSpace(short))
+	}
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		for from := 0; ; {
+			at := strings.Index(text[from:], name)
+			if at < 0 {
+				break
+			}
+			at += from
+			end := at + len(name)
+			if wordEdges(text, at, end) && filmedAt(text, at) && !undoneAfter(text[end:]) {
+				return true
+			}
+			from = end
+		}
+	}
+	return false
+}
+
+// wordEdges reports whether text[at:end] stands as whole words.
+func wordEdges(text string, at, end int) bool {
+	before, _ := utf8.DecodeLastRuneInString(text[:at])
+	after, _ := utf8.DecodeRuneInString(text[end:])
+	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	return (at == 0 || !inWord(before)) && (end == len(text) || !inWord(after))
 }
 
 // shotInPlace returns the place a shot-in category names, such as "Mexico

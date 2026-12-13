@@ -74,12 +74,12 @@ func TestWideCoord(t *testing.T) {
 	}
 }
 
-// newCategoryAPI serves a canned category list and coordinate batch.
+// newCategoryAPI serves a canned article parse and coordinate batch.
 func newCategoryAPI(t *testing.T, categories, coords string) *HTTPClient {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("prop") {
-		case "categories":
+		case "categories|wikitext":
 			_, _ = w.Write([]byte(categories))
 		case "coordinates|pageprops":
 			_, _ = w.Write([]byte(coords))
@@ -108,14 +108,18 @@ func TestShotIn(t *testing.T) {
 		WantResult []model.Location
 		Categories string
 		Coords     string
-	}{{ // Test 0: Shot-in places resolve in category order, through a
-		// redirect, with the state marked wide and the placeless one dropped.
-		Categories: `{"query":{"pages":[{"categories":[` +
-			`{"title":"Category:2024 films"},` +
-			`{"title":"Category:Films shot in London"},` +
-			`{"title":"Category:Films shot in the Philippines"},` +
-			`{"title":"Category:Films shot in Norfolk"},` +
-			`{"title":"Category:Films shot in California"}]}]}}`,
+	}{{ // Test 0: Backed shot-in places resolve in category order, through a
+		// redirect, with the state marked wide, the placeless one dropped, and
+		// the hidden one skipped.
+		Categories: `{"parse":{"categories":[` +
+			`{"category":"2024_films"},` +
+			`{"category":"Films_shot_in_London"},` +
+			`{"category":"Films_shot_in_the_Philippines"},` +
+			`{"category":"Films_shot_in_Norfolk"},` +
+			`{"category":"Films_shot_in_California"},` +
+			`{"category":"Films_shot_in_Peru","hidden":true}],` +
+			`"wikitext":"==Production==\nIt was filmed in [[London]], the Philippines, Norfolk, ` +
+			`and [[California]]. It was shot in Peru."}}`,
 		Coords: `{"query":{"redirects":[{"from":"Philippines","to":"The Philippines"}],"pages":[` +
 			`{"title":"California","coordinates":[{"lat":37,"lon":-120,"type":"adm1st","dim":"1000000"}]},` +
 			`{"title":"Norfolk"},` +
@@ -127,7 +131,14 @@ func TestShotIn(t *testing.T) {
 			wideLoc("California", 37, -120),
 		},
 	}, { // Test 1: No shot-in category asks for no coordinates.
-		Categories: `{"query":{"pages":[{"categories":[{"title":"Category:2024 films"}]}]}}`,
+		Categories: `{"parse":{"categories":[{"category":"2024_films"}],"wikitext":"It was filmed in Rome."}}`,
+		Coords:     `not json`,
+		WantResult: nil,
+	}, { // Test 2: A category the text does not back asks for no coordinates,
+		// even though its own tag says "shot in".
+		Categories: `{"parse":{"categories":[{"category":"Films_shot_in_Romania"}],` +
+			`"wikitext":"It is set in [[Romania]]. It was filmed on sound stages.\n` +
+			`[[Category:Films shot in Romania]]"}}`,
 		Coords:     `not json`,
 		WantResult: nil,
 	}}
@@ -181,5 +192,49 @@ func TestShotInBlankTitle(t *testing.T) {
 	got, err := c.ShotIn(context.Background(), " ")
 	if err != nil || got != nil {
 		t.Errorf("ShotIn(blank) = %v, %v, want nil, nil", got, err)
+	}
+}
+
+func TestFilmedNamed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantResult bool
+		Wikitext   string
+		Place      string
+	}{{ // Test 0: A production sentence puts the shoot there.
+		Wikitext: "==Production==\nThe film was shot on location in [[Kauai]], Hawaii.", Place: "Hawaii",
+		WantResult: true,
+	}, { // Test 1: The story's setting is not where it shot.
+		Wikitext: "The film is set in [[Tibet]] and was filmed in Argentina.", Place: "Tibet",
+		WantResult: false,
+	}, { // Test 2: A gunshot in the plot backs nothing.
+		Wikitext: "==Plot==\nHe is shot in Chicago.\n==Production==\nFilming took place in Toronto.",
+		Place:    "Chicago", WantResult: false,
+	}, { // Test 3: The section after the plot still counts.
+		Wikitext: "==Plot==\nHe is shot in Chicago.\n==Production==\nFilming took place in Toronto.",
+		Place:    "Toronto", WantResult: true,
+	}, { // Test 4: A qualified name counts by the part before its qualifier.
+		Wikitext: "Some scenes were filmed in Victoria.", Place: "Victoria (state)",
+		WantResult: true,
+	}, { // Test 5: A city and state name counts by the city.
+		Wikitext: "Filming took place in Durham.", Place: "Durham, North Carolina",
+		WantResult: true,
+	}, { // Test 6: Part of a longer word is not the place.
+		Wikitext: "It was filmed in Romeoville.", Place: "Rome",
+		WantResult: false,
+	}, { // Test 7: A category tag does not back itself.
+		Wikitext: "A film.\n[[Category:Films shot in Malta]]", Place: "Malta",
+		WantResult: false,
+	}, { // Test 8: A plan that fell through is not a shoot.
+		Wikitext: "Filming was planned in Ladakh, but production moved to Argentina.", Place: "Ladakh",
+		WantResult: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := filmedNamed(backingText(test.Wikitext), test.Place); got != test.WantResult {
+				t.Errorf("filmedNamed(%q) = %v, want %v", test.Place, got, test.WantResult)
+			}
+		})
 	}
 }
