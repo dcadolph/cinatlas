@@ -76,6 +76,9 @@ type Server struct {
 	pinsBudget time.Duration
 	// failed remembers titles whose location lookup just failed.
 	failed *failMemo
+	// titleLookups shares each title's place lookup among the globes asking
+	// for it at once.
+	titleLookups *flights[*locate.Located]
 }
 
 // New returns a Server. It panics on nil required dependencies, which are
@@ -112,16 +115,17 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		return nil, fmt.Errorf("web: parse templates: %w", err)
 	}
 	return &Server{
-		tmdb:       client,
-		locator:    locator,
-		triggers:   triggers,
-		finder:     fitfind.New(client, triggers, log),
-		sin:        sin.New(client, log),
-		tmpl:       tmpl,
-		assets:     assets,
-		log:        log,
-		pinsBudget: pinsBudget,
-		failed:     newFailMemo(failMemoTTL),
+		tmdb:         client,
+		locator:      locator,
+		triggers:     triggers,
+		finder:       fitfind.New(client, triggers, log),
+		sin:          sin.New(client, log),
+		tmpl:         tmpl,
+		assets:       assets,
+		log:          log,
+		pinsBudget:   pinsBudget,
+		failed:       newFailMemo(failMemoTTL),
+		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 	}, nil
 }
 
@@ -1056,8 +1060,12 @@ const (
 	// the page asks again for them.
 	pinsBudget = 3 * time.Second
 	// pinsWorkTimeout bounds the background lookups once the reader has the
-	// first answer.
-	pinsWorkTimeout = time.Minute
+	// first answer. Every Wikipedia call shares two slots, so a cold globe of
+	// thirty titles can take minutes on a slow link, and a lookup cut short
+	// is lost.
+	pinsWorkTimeout = 5 * time.Minute
+	// pinsMaxAge lets the browser and the edge keep a finished globe answer.
+	pinsMaxAge = "public, max-age=3600"
 	// failMemoTTL is how long a failed title lookup is left alone before it
 	// is tried again.
 	failMemoTTL = 15 * time.Minute
@@ -1308,6 +1316,14 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 
 	fetched := time.Now()
 	pins, resolved, pending := s.resolveCreditPins(ctx, credits)
+	// An answer with titles still pending must never be cached, by the
+	// browser or the edge, or the page's next ask gets the same partial
+	// answer back instead of the titles found since.
+	if pending > 0 {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", pinsMaxAge)
+	}
 	// Server-Timing splits the person fetch from the pin lookups, so a slow
 	// globe can be traced from the browser without server access.
 	w.Header().Set("Server-Timing", fmt.Sprintf("person;dur=%d, pins;dur=%d",
@@ -1356,7 +1372,8 @@ func personGlobeCredits(credits []model.Credit) []model.Credit {
 // pinsBudget, then returns the pins found so far, the count of titles that
 // produced at least one, and the count still being looked up. Lookups still
 // running carry on in the background, so their answers are cached for the
-// next request.
+// next request, and a title another globe is already looking up waits on
+// that lookup instead of starting its own.
 func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) ([]globePin, int, int) {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pinsWorkTimeout)
 	results := make([][]globePin, len(credits))
@@ -1378,7 +1395,10 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 			go func(idx int, c model.Credit) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				got := s.titlePins(work, c)
+				got, ok := s.titlePins(work, c)
+				if !ok {
+					return
+				}
 				mu.Lock()
 				results[idx], done[idx] = got, true
 				mu.Unlock()
@@ -1413,27 +1433,37 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 
 // titlePins resolves one film or series credit to its located filming pins,
 // tagged with the title, year, page link, and the person's role. It returns
-// nil when the title has no IMDB id or no resolved coordinates.
-func (s *Server) titlePins(ctx context.Context, c model.Credit) []globePin {
+// nil when the title has no IMDB id or no resolved coordinates, and reports
+// false when ctx ends while the title's place lookup is still running.
+func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, bool) {
 	fetch := s.tmdb.Movie
 	if c.Kind == model.MediaTV {
 		fetch = s.tmdb.Show
 	}
 	movie, err := fetch(ctx, c.TMDBID)
 	if err != nil || movie.IMDBID == "" {
-		return nil
+		return nil, true
 	}
 	if s.failed.Failed(movie.IMDBID) {
-		return nil
+		return nil, true
 	}
-	located, err := s.locator.Locate(ctx, movie.IMDBID)
-	if err != nil {
-		// A lookup cut off by its deadline is not the title's fault, so only
-		// an upstream failure is remembered.
-		if ctx.Err() == nil {
-			s.failed.Fail(movie.IMDBID)
+	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
+		located, err := s.locator.Locate(ctx, movie.IMDBID)
+		if err != nil {
+			// A lookup cut off by its deadline is not the title's fault, so
+			// only an upstream failure is remembered.
+			if ctx.Err() == nil {
+				s.failed.Fail(movie.IMDBID)
+			}
+			return nil
 		}
-		return nil
+		return located
+	})
+	if !ok {
+		return nil, false
+	}
+	if located == nil {
+		return nil, true
 	}
 	role := c.Character
 	if role == "" {
@@ -1452,7 +1482,7 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) []globePin {
 			Film: c.Title, Year: c.Year, MovieURL: movieURL, Role: role,
 		})
 	}
-	return pins
+	return pins, true
 }
 
 // writeJSON marshals a value as the JSON body of a successful response.

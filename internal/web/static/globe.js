@@ -36,6 +36,9 @@
   // pinsRetryMs is how long an actor globe waits before asking again for
   // titles the server was still looking up.
   var pinsRetryMs = 4000;
+  // pinsRetries is how many times an actor globe asks again for pins still
+  // being looked up, about two minutes at pinsRetryMs.
+  var pinsRetries = 30;
   // nearZoom is where pins grow to full size and story rings widen around
   // them. It must stay a whole number, because circle layers step on the
   // zoom of their tile.
@@ -560,7 +563,8 @@
         refresh();
         // The server answers after a few seconds with what it has, and keeps
         // looking up the rest. Asking again picks those up and adds their pins
-        // where they fall, leaving the camera alone.
+        // where they fall, leaving the camera alone. A cold globe can take
+        // a couple of minutes, so the page keeps asking that long.
         var again = function (tries) {
           if (!data.pending || tries === 0) {
             return;
@@ -577,7 +581,7 @@
             }).catch(function () {});
           }, pinsRetryMs);
         };
-        again(3);
+        again(pinsRetries);
       })
       .catch(function () {
         if (countEl) {

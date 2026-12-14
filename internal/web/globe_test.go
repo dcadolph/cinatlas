@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -186,5 +187,64 @@ func TestResolveCreditPinsRemembersFailures(t *testing.T) {
 	server.resolveCreditPins(t.Context(), testGlobeCredits())
 	if got := atlas.calls.Load(); got != first {
 		t.Errorf("lookups after a failure = %d, want %d", got, first)
+	}
+}
+
+func TestGlobePinsCacheControl(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Hold      bool
+		WantCache string
+	}{{ // Test 0: A finished answer may be kept.
+		Hold: false, WantCache: pinsMaxAge,
+	}, { // Test 1: An answer with titles still pending is never stored.
+		Hold: true, WantCache: "no-store",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			atlas := testAtlas{calls: new(atomic.Int32)}
+			if test.Hold {
+				atlas.release = make(chan struct{})
+				t.Cleanup(func() { close(atlas.release) })
+			}
+			server := newTestServer(t)
+			server.locator = atlas
+			server.pinsBudget = 2 * time.Second
+			if test.Hold {
+				server.pinsBudget = 50 * time.Millisecond
+			}
+			rec := httptest.NewRecorder()
+			server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/globe/pins?person=5", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != test.WantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, test.WantCache)
+			}
+		})
+	}
+}
+
+func TestResolveCreditPinsSharesLookups(t *testing.T) {
+	t.Parallel()
+	atlas := testAtlas{release: make(chan struct{}), calls: new(atomic.Int32)}
+	t.Cleanup(func() { close(atlas.release) })
+	server := newTestServer(t)
+	server.locator = atlas
+	server.pinsBudget = 50 * time.Millisecond
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			server.resolveCreditPins(t.Context(), testGlobeCredits())
+		}()
+	}
+	wg.Wait()
+	// The fake TMDB gives both test titles one IMDB id, so three globes at
+	// once share a single lookup, where each used to start its own.
+	if got := atlas.calls.Load(); got != 1 {
+		t.Errorf("lookups for three globes at once = %d, want 1", got)
 	}
 }
