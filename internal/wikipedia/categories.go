@@ -105,6 +105,14 @@ var (
 	// storySection matches the heading of a section that retells the story,
 	// where "shot" is more often a gunshot than a camera.
 	storySection = regexp.MustCompile(`(?i)^(plot|synopsis|premise|story|summary|plot summary|storyline|cast)$`)
+
+	// shootWord marks a sentence that speaks of the shoot at all. It is too
+	// loose to place a link on its own, but a place the categories already
+	// name as shot there needs only a sentence like this to agree.
+	shootWord = regexp.MustCompile(`(?i)\b(filmed|filming|shot|shoot|shooting|locations?|photography)\b`)
+
+	// storyLead, just before a place, makes it where the story happens.
+	storyLead = regexp.MustCompile(`(?i)\b(set|takes? place|took place|story|depict\w*|portray\w*|travel\w*)\b`)
 )
 
 // backingText returns the article as plain text, without its category tags
@@ -128,9 +136,11 @@ func backingText(wikitext string) string {
 	return text
 }
 
-// filmedNamed reports whether text names place in a sentence that puts
-// shooting there. A name with a qualifier, such as "Victoria (state)" or
-// "Durham, North Carolina", also counts by the part before it.
+// filmedNamed reports whether text names place in a sentence that agrees it
+// was shot there: one that puts shooting there, or one that speaks of the
+// shoot and does not make the place where the story happens. A name with a
+// qualifier, such as "Victoria (state)" or "Durham, North Carolina", also
+// counts by the part before it.
 func filmedNamed(text, place string) bool {
 	full, _, _ := strings.Cut(place, " (")
 	full = strings.TrimSpace(full)
@@ -149,13 +159,32 @@ func filmedNamed(text, place string) bool {
 			}
 			at += from
 			end := at + len(name)
-			if wordEdges(text, at, end) && filmedAt(text, at) && !undoneAfter(text[end:]) {
+			if wordEdges(text, at, end) &&
+				(filmedAt(text, at) && !undoneAfter(text[end:]) || shootNear(text, at, end)) {
 				return true
 			}
 			from = end
 		}
 	}
 	return false
+}
+
+// shootNear reports whether the sentence holding text[at:end] speaks of the
+// shoot, with nothing before the place saying the shoot did not happen and
+// nothing just before it making it the story's.
+func shootNear(text string, at, end int) bool {
+	start := 0
+	for _, m := range sentenceEnd.FindAllStringIndex(text[:at], -1) {
+		start = m[1]
+	}
+	stop := len(text)
+	if m := sentenceEnd.FindStringIndex(text[end:]); m != nil {
+		stop = end + m[0]
+	}
+	if notFilmed.MatchString(text[start:at]) || storyLead.MatchString(text[max(start, at-lookBack):at]) {
+		return false
+	}
+	return shootWord.MatchString(text[start:stop])
 }
 
 // wordEdges reports whether text[at:end] stands as whole words.

@@ -228,6 +228,12 @@ func TestFilmedNamed(t *testing.T) {
 	}, { // Test 8: A plan that fell through is not a shoot.
 		Wikitext: "Filming was planned in Ladakh, but production moved to Argentina.", Place: "Ladakh",
 		WantResult: false,
+	}, { // Test 9: A sentence about the shoot agrees, even without a filming verb.
+		Wikitext: "==Legacy==\nHe watched the shooting of the film at [[Kitulgala]], [[Sri Lanka]].",
+		Place:    "Sri Lanka", WantResult: true,
+	}, { // Test 10: A story place beside a word about the shoot does not agree.
+		Wikitext: "The film, shot in Spain, is set in Mexico.", Place: "Mexico",
+		WantResult: false,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
