@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/logutil"
@@ -26,6 +27,11 @@ import (
 // defaultMaxBytes caps the cache at 512 MB, comfortably under the small
 // ephemeral disks hosting platforms give containers.
 const defaultMaxBytes = 512 << 20
+
+// defaultSweepEvery spaces sweeps a minute apart. A sweep lists every file
+// in the cache, so sweeping after each store would slow every store as the
+// cache grows.
+const defaultSweepEvery = time.Minute
 
 // tmpMaxAge is how long an orphaned temp file may linger before a sweep
 // removes it. A healthy store renames its temp file within milliseconds.
@@ -49,6 +55,13 @@ func WithRefresh(refresh bool) Option {
 // first. Zero or negative disables the cap.
 func WithMaxBytes(n int64) Option {
 	return func(t *Transport) { t.maxBytes = n }
+}
+
+// WithSweepEvery spaces sweeps at least d apart and runs them in the
+// background. Zero or negative sweeps after every store before RoundTrip
+// returns.
+func WithSweepEvery(d time.Duration) Option {
+	return func(t *Transport) { t.sweepEvery = d }
 }
 
 // WithPathTTL gives requests whose URL path ends in suffix their own freshness
@@ -83,6 +96,13 @@ type Transport struct {
 	base http.RoundTripper
 	// now returns the current time, overridable in tests.
 	now func() time.Time
+	// sweepEvery is the least time between sweeps; zero or negative sweeps
+	// after every store, inline.
+	sweepEvery time.Duration
+	// nextSweep is the Unix nanosecond time before which stores skip sweeping.
+	nextSweep atomic.Int64
+	// sweeping tracks background sweeps so tests can wait for them.
+	sweeping sync.WaitGroup
 	// sweepMu lets one goroutine sweep while concurrent stores skip it.
 	sweepMu sync.Mutex
 }
@@ -92,11 +112,12 @@ type Transport struct {
 // never caches.
 func New(dir string, ttl time.Duration, opts ...Option) *Transport {
 	t := &Transport{
-		dir:      dir,
-		ttl:      ttl,
-		maxBytes: defaultMaxBytes,
-		base:     http.DefaultTransport,
-		now:      time.Now,
+		dir:        dir,
+		ttl:        ttl,
+		maxBytes:   defaultMaxBytes,
+		sweepEvery: defaultSweepEvery,
+		base:       http.DefaultTransport,
+		now:        time.Now,
 	}
 	for _, opt := range opts {
 		opt(t)
@@ -134,17 +155,39 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		log.Debug("cache store failed", "err", err)
 	} else {
 		log.Debug("cache store", "host", req.URL.Host, "path", req.URL.Path)
-		t.sweep()
+		t.maybeSweep()
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
 }
 
+// maybeSweep sweeps when the interval since the last sweep has passed. The
+// first store after start sweeps at once. The sweep runs in the background,
+// so a store never waits on a listing of the whole cache.
+func (t *Transport) maybeSweep() {
+	now := t.now()
+	if t.sweepEvery <= 0 {
+		t.sweep(now)
+		return
+	}
+	next := t.nextSweep.Load()
+	at := now.UnixNano()
+	if at < next || !t.nextSweep.CompareAndSwap(next, at+int64(t.sweepEvery)) {
+		return
+	}
+	t.sweeping.Add(1)
+	go func() {
+		defer t.sweeping.Done()
+		t.sweep(now)
+	}()
+}
+
 // sweep deletes expired entries, stale temp files, and then the oldest
 // entries until the directory fits the byte cap, so the cache can never grow
 // without bound and fill a host's disk. It runs after stores; when one sweep
-// is already running, concurrent callers skip theirs.
-func (t *Transport) sweep() {
+// is already running, concurrent callers skip theirs. now is the time the
+// store happened, which decides what has expired.
+func (t *Transport) sweep(now time.Time) {
 	if !t.sweepMu.TryLock() {
 		return
 	}
@@ -163,7 +206,6 @@ func (t *Transport) sweep() {
 	}
 	files := make([]cacheFile, 0, len(dirents))
 	var total int64
-	now := t.now()
 	for _, d := range dirents {
 		info, err := d.Info()
 		if err != nil {

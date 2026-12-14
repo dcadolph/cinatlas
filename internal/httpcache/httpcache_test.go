@@ -172,7 +172,7 @@ func TestSweepEvictsOldestOverCap(t *testing.T) {
 	srv, hits := newBackend(t, http.StatusOK, body)
 	dir := t.TempDir()
 	// Roughly 1.4 KB per stored entry; the cap fits two entries, not three.
-	tr := New(dir, time.Hour, WithMaxBytes(3000))
+	tr := New(dir, time.Hour, WithMaxBytes(3000), WithSweepEvery(0))
 
 	backdate := func(rawURL string, age time.Duration) {
 		parsed, err := url.Parse(rawURL)
@@ -208,7 +208,7 @@ func TestSweepRemovesExpiredAndTemps(t *testing.T) {
 	t.Parallel()
 	srv, _ := newBackend(t, http.StatusOK, "x")
 	dir := t.TempDir()
-	tr := New(dir, time.Hour)
+	tr := New(dir, time.Hour, WithSweepEvery(0))
 
 	get(t, tr, srv.URL+"/old")
 	parsed, err := url.Parse(srv.URL + "/old")
@@ -234,6 +234,41 @@ func TestSweepRemovesExpiredAndTemps(t *testing.T) {
 	}
 	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
 		t.Errorf("orphaned temp still on disk: %v", err)
+	}
+}
+
+// TestSweepThrottled checks stores inside the sweep interval skip the sweep,
+// so the cache may run over its cap briefly, and the first store after the
+// interval brings it back under.
+func TestSweepThrottled(t *testing.T) {
+	t.Parallel()
+	srv, _ := newBackend(t, http.StatusOK, strings.Repeat("a", 1000))
+	dir := t.TempDir()
+	// Roughly 1.4 KB per stored entry; the cap fits two entries, not three.
+	tr := New(dir, 24*time.Hour, WithMaxBytes(3000), WithSweepEvery(time.Minute))
+	var offset atomic.Int64
+	start := time.Now()
+	tr.now = func() time.Time { return start.Add(time.Duration(offset.Load())) }
+	count := func() int {
+		t.Helper()
+		tr.sweeping.Wait()
+		entries, err := filepath.Glob(filepath.Join(dir, "*.json"))
+		if err != nil {
+			t.Fatalf("glob: %v", err)
+		}
+		return len(entries)
+	}
+
+	for _, p := range []string{"/a", "/b", "/c"} {
+		get(t, tr, srv.URL+p)
+	}
+	if n := count(); n != 3 {
+		t.Errorf("entries inside the interval = %d, want 3", n)
+	}
+	offset.Store(int64(2 * time.Minute))
+	get(t, tr, srv.URL+"/d")
+	if n := count(); n != 2 {
+		t.Errorf("entries after the interval = %d, want 2", n)
 	}
 }
 
