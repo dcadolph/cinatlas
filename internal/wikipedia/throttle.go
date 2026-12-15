@@ -2,6 +2,7 @@ package wikipedia
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -13,6 +14,10 @@ import (
 
 // Host is the English Wikipedia host, the one production throttles.
 const Host = "en.wikipedia.org"
+
+// ErrBusy reports a request that waited maxQueueWait for a slot without one
+// coming free. The caller gets on with what it has instead of hanging.
+var ErrBusy = errors.New("wikipedia: too busy")
 
 // Wikipedia asks API clients to keep requests few and in series, and answers a
 // burst with too many requests. These bound the throttle's share and retries.
@@ -28,15 +33,20 @@ const (
 	// attemptTimeout bounds one request once it holds a slot, so time spent
 	// queued for a slot never counts against it.
 	attemptTimeout = 20 * time.Second
+	// maxQueueWait bounds the wait for a slot. When Wikipedia is turning
+	// requests away the line can run for many minutes, and a page is better
+	// served by the places other sources gave than by waiting on it.
+	maxQueueWait = 30 * time.Second
 )
 
 // Throttle is an http.RoundTripper that lets at most maxInFlight requests to
 // its hosts run at once and retries a request they turn away as too many or
 // unavailable, after the wait they ask for. The slot stays held through the
 // wait and until the response body is closed, so the whole client backs off
-// rather than one caller. It belongs under the response cache, so a cached
-// answer never queues behind live requests. Requests to other hosts pass
-// straight through. It is safe for concurrent use.
+// rather than one caller. A request that cannot get a slot within
+// maxQueueWait fails with ErrBusy. It belongs under the response cache, so a
+// cached answer never queues behind live requests. Requests to other hosts
+// pass straight through. It is safe for concurrent use.
 type Throttle struct {
 	// base performs the requests.
 	base http.RoundTripper
@@ -44,6 +54,8 @@ type Throttle struct {
 	hosts []string
 	// slots holds one token per request in flight to the throttled hosts.
 	slots chan struct{}
+	// queueWait bounds the wait for a slot.
+	queueWait time.Duration
 }
 
 // NewThrottle returns a Throttle over base that limits requests to hosts.
@@ -51,19 +63,26 @@ func NewThrottle(base http.RoundTripper, hosts ...string) *Throttle {
 	if base == nil {
 		panic("wikipedia: NewThrottle: base transport required")
 	}
-	return &Throttle{base: base, hosts: hosts, slots: make(chan struct{}, maxInFlight)}
+	return &Throttle{
+		base: base, hosts: hosts, slots: make(chan struct{}, maxInFlight), queueWait: maxQueueWait,
+	}
 }
 
-// RoundTrip waits for a slot, then performs the request, retrying refusals.
-// Each attempt runs for at most attemptTimeout.
+// RoundTrip waits up to queueWait for a slot, then performs the request,
+// retrying refusals. Each attempt runs for at most attemptTimeout.
 func (t *Throttle) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !slices.Contains(t.hosts, req.URL.Host) {
 		return t.base.RoundTrip(req)
 	}
 	ctx := req.Context()
+	queued := time.NewTimer(t.queueWait)
 	select {
 	case t.slots <- struct{}{}:
+		queued.Stop()
+	case <-queued.C:
+		return nil, ErrBusy
 	case <-ctx.Done():
+		queued.Stop()
 		return nil, ctx.Err()
 	}
 	release := func() { <-t.slots }

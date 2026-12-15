@@ -623,7 +623,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 		s.render(w, http.StatusBadGateway, "index.html", data)
 		return
 	}
-	s.attachPlaces(ctx, title)
+	partial := s.attachPlaces(ctx, title)
 	if len(title.Cast) > maxCast {
 		title.Cast = title.Cast[:maxCast]
 		data.MoreCast = true
@@ -642,26 +642,30 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	} else {
 		data.Regions = regions
 	}
-	if title.WatchUnknown {
+	// A page missing streaming facts or places a failed source left out is
+	// never stored, so the next visit can fill them in.
+	if title.WatchUnknown || partial {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	data.Movie = title
 	s.render(w, http.StatusOK, "index.html", data)
 }
 
-// attachPlaces fills filming and setting facts on the movie, best effort.
-func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) {
+// attachPlaces fills filming and setting facts on the movie, best effort. It
+// reports whether a failed source may have left the places short.
+func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	if movie.IMDBID == "" {
-		return
+		return false
 	}
 	located, err := s.locator.Locate(ctx, movie.IMDBID)
 	if err != nil {
 		s.log.Error("location lookup failed", "imdbId", movie.IMDBID, "err", err)
-		return
+		return true
 	}
 	movie.Locations = located.Filming
 	movie.SetIn = located.SetIn
 	movie.StandIns = located.StandIns
+	return located.Partial
 }
 
 // resolveShowID picks the series id from the id parameter or the top search
@@ -1184,7 +1188,7 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 		s.handleNotFound(w, r)
 		return
 	}
-	s.attachPlaces(ctx, movie)
+	_ = s.attachPlaces(ctx, movie)
 
 	played := make(map[string]string, len(movie.StandIns))
 	for _, st := range movie.StandIns {
@@ -1315,11 +1319,12 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fetched := time.Now()
-	pins, resolved, pending := s.resolveCreditPins(ctx, credits)
-	// An answer with titles still pending must never be cached, by the
-	// browser or the edge, or the page's next ask gets the same partial
-	// answer back instead of the titles found since.
-	if pending > 0 {
+	tally := s.resolveCreditPins(ctx, credits)
+	// An answer with titles still pending, or with titles a failed source
+	// left short, must never be cached, by the browser or the edge, or the
+	// next ask gets the same partial answer back instead of what was found
+	// since.
+	if tally.Pending > 0 || tally.Partial > 0 {
 		w.Header().Set("Cache-Control", "no-store")
 	} else {
 		w.Header().Set("Cache-Control", pinsMaxAge)
@@ -1329,11 +1334,11 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server-Timing", fmt.Sprintf("person;dur=%d, pins;dur=%d",
 		fetched.Sub(start).Milliseconds(), time.Since(fetched).Milliseconds()))
 	s.writeJSON(w, pinsResponse{
-		Pins:      pins,
+		Pins:      tally.Pins,
 		Titles:    len(credits),
-		Resolved:  resolved,
+		Resolved:  tally.Resolved,
 		Truncated: truncated,
-		Pending:   pending,
+		Pending:   tally.Pending,
 	})
 }
 
@@ -1367,17 +1372,30 @@ func personGlobeCredits(credits []model.Credit) []model.Credit {
 	return titles
 }
 
+// pinTally is what an actor globe's lookups found within the budget.
+type pinTally struct {
+	// Pins are the located pins, tagged with their titles.
+	Pins []globePin
+	// Resolved counts the titles that produced at least one pin.
+	Resolved int
+	// Pending counts the titles still being looked up.
+	Pending int
+	// Partial counts the finished titles a failed source may have left short.
+	Partial int
+}
+
 // resolveCreditPins looks up filming locations for each credit concurrently
 // and flattens them into globe pins tagged with their title. It waits at most
-// pinsBudget, then returns the pins found so far, the count of titles that
-// produced at least one, and the count still being looked up. Lookups still
+// pinsBudget, then tallies the pins found so far and the titles resolved,
+// still pending, and left partial. Lookups still
 // running carry on in the background, so their answers are cached for the
 // next request, and a title another globe is already looking up waits on
 // that lookup instead of starting its own.
-func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) ([]globePin, int, int) {
+func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) pinTally {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), pinsWorkTimeout)
 	results := make([][]globePin, len(credits))
 	done := make([]bool, len(credits))
+	partial := make([]bool, len(credits))
 	var mu sync.Mutex
 	finished := make(chan struct{})
 	go func() {
@@ -1395,12 +1413,12 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 			go func(idx int, c model.Credit) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				got, ok := s.titlePins(work, c)
+				got, short, ok := s.titlePins(work, c)
 				if !ok {
 					return
 				}
 				mu.Lock()
-				results[idx], done[idx] = got, true
+				results[idx], done[idx], partial[idx] = got, true, short
 				mu.Unlock()
 			}(i, credit)
 		}
@@ -1417,35 +1435,39 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 
 	mu.Lock()
 	defer mu.Unlock()
-	pins := make([]globePin, 0)
-	resolved, pending := 0, 0
+	tally := pinTally{Pins: make([]globePin, 0)}
 	for i, r := range results {
-		switch {
-		case !done[i]:
-			pending++
-		case len(r) > 0:
-			resolved++
-			pins = append(pins, r...)
+		if !done[i] {
+			tally.Pending++
+			continue
+		}
+		if partial[i] {
+			tally.Partial++
+		}
+		if len(r) > 0 {
+			tally.Resolved++
+			tally.Pins = append(tally.Pins, r...)
 		}
 	}
-	return pins, resolved, pending
+	return tally
 }
 
 // titlePins resolves one film or series credit to its located filming pins,
 // tagged with the title, year, page link, and the person's role. It returns
-// nil when the title has no IMDB id or no resolved coordinates, and reports
-// false when ctx ends while the title's place lookup is still running.
-func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, bool) {
+// nil when the title has no IMDB id or no resolved coordinates, reports
+// whether a failed source may have left the pins short, and reports false
+// when ctx ends while the title's place lookup is still running.
+func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, bool, bool) {
 	fetch := s.tmdb.Movie
 	if c.Kind == model.MediaTV {
 		fetch = s.tmdb.Show
 	}
 	movie, err := fetch(ctx, c.TMDBID)
 	if err != nil || movie.IMDBID == "" {
-		return nil, true
+		return nil, false, true
 	}
 	if s.failed.Failed(movie.IMDBID) {
-		return nil, true
+		return nil, false, true
 	}
 	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
 		located, err := s.locator.Locate(ctx, movie.IMDBID)
@@ -1460,10 +1482,10 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, boo
 		return located
 	})
 	if !ok {
-		return nil, false
+		return nil, false, false
 	}
 	if located == nil {
-		return nil, true
+		return nil, false, true
 	}
 	role := c.Character
 	if role == "" {
@@ -1482,7 +1504,7 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, boo
 			Film: c.Title, Year: c.Year, MovieURL: movieURL, Role: role,
 		})
 	}
-	return pins, true
+	return pins, located.Partial, true
 }
 
 // writeJSON marshals a value as the JSON body of a successful response.

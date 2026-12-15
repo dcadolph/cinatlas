@@ -100,14 +100,16 @@ func TestGlobePinsServerTiming(t *testing.T) {
 }
 
 // testAtlas answers like fakeAtlas, but holds each lookup until release
-// closes when release is set, fails every lookup when err is set, and counts
-// its lookups.
+// closes when release is set, fails every lookup when err is set, marks every
+// answer partial when partial is set, and counts its lookups.
 type testAtlas struct {
 	fakeAtlas
 	// release holds lookups until it closes; nil answers at once.
 	release chan struct{}
 	// err fails every lookup when set.
 	err error
+	// partial marks every answer as left short by a failed source.
+	partial bool
 	// calls counts lookups.
 	calls *atomic.Int32
 }
@@ -125,7 +127,12 @@ func (a testAtlas) Locate(ctx context.Context, imdbID string) (*locate.Located, 
 	if a.err != nil {
 		return nil, a.err
 	}
-	return a.fakeAtlas.Locate(ctx, imdbID)
+	located, err := a.fakeAtlas.Locate(ctx, imdbID)
+	if err != nil {
+		return nil, err
+	}
+	located.Partial = a.partial
+	return located, nil
 }
 
 // testGlobeCredits are two titles the fake TMDB answers for.
@@ -162,8 +169,8 @@ func TestResolveCreditPinsBudget(t *testing.T) {
 			if test.Hold {
 				server.pinsBudget = 50 * time.Millisecond
 			}
-			pins, resolved, pending := server.resolveCreditPins(t.Context(), testGlobeCredits())
-			got := []int{len(pins), resolved, pending}
+			tally := server.resolveCreditPins(t.Context(), testGlobeCredits())
+			got := []int{len(tally.Pins), tally.Resolved, tally.Pending}
 			want := []int{test.WantPins, test.WantResolved, test.WantPending}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("pins, resolved, pending mismatch (-want +got):\n%s", diff)
@@ -177,8 +184,8 @@ func TestResolveCreditPinsRemembersFailures(t *testing.T) {
 	atlas := testAtlas{err: errors.New("upstream down"), calls: new(atomic.Int32)}
 	server := newTestServer(t)
 	server.locator = atlas
-	if _, resolved, pending := server.resolveCreditPins(t.Context(), testGlobeCredits()); resolved != 0 || pending != 0 {
-		t.Fatalf("first pass resolved %d, pending %d, want 0 and 0", resolved, pending)
+	if tally := server.resolveCreditPins(t.Context(), testGlobeCredits()); tally.Resolved != 0 || tally.Pending != 0 {
+		t.Fatalf("first pass resolved %d, pending %d, want 0 and 0", tally.Resolved, tally.Pending)
 	}
 	first := atlas.calls.Load()
 	if first == 0 {
@@ -194,16 +201,19 @@ func TestGlobePinsCacheControl(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		Hold      bool
+		Partial   bool
 		WantCache string
 	}{{ // Test 0: A finished answer may be kept.
-		Hold: false, WantCache: pinsMaxAge,
+		Hold: false, Partial: false, WantCache: pinsMaxAge,
 	}, { // Test 1: An answer with titles still pending is never stored.
-		Hold: true, WantCache: "no-store",
+		Hold: true, Partial: false, WantCache: "no-store",
+	}, { // Test 2: An answer a failed source left short is never stored.
+		Hold: false, Partial: true, WantCache: "no-store",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			atlas := testAtlas{calls: new(atomic.Int32)}
+			atlas := testAtlas{calls: new(atomic.Int32), partial: test.Partial}
 			if test.Hold {
 				atlas.release = make(chan struct{})
 				t.Cleanup(func() { close(atlas.release) })
@@ -246,5 +256,35 @@ func TestResolveCreditPinsSharesLookups(t *testing.T) {
 	// once share a single lookup, where each used to start its own.
 	if got := atlas.calls.Load(); got != 1 {
 		t.Errorf("lookups for three globes at once = %d, want 1", got)
+	}
+}
+
+// TestMoviePageSkipsCacheWhenPartial checks a movie page whose places a
+// failed source left short is never stored, while a complete one keeps the
+// default caching.
+func TestMoviePageSkipsCacheWhenPartial(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Partial   bool
+		WantCache string
+	}{{ // Test 0: A complete page sets no store rule.
+		Partial: false, WantCache: "",
+	}, { // Test 1: A partial page is never stored.
+		Partial: true, WantCache: "no-store",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			server := newTestServer(t)
+			server.locator = testAtlas{calls: new(atomic.Int32), partial: test.Partial}
+			rec := httptest.NewRecorder()
+			server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/movie?id=1", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != test.WantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, test.WantCache)
+			}
+		})
 	}
 }

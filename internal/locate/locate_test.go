@@ -287,27 +287,50 @@ func TestAtSortsAndFilters(t *testing.T) {
 }
 
 // TestLocateToleratesMiningFailure checks a Wikipedia error never blocks the
-// structured answer.
+// structured answer, and that the answer says it is partial when either
+// Wikipedia source failed.
 func TestLocateToleratesMiningFailure(t *testing.T) {
 	t.Parallel()
-	svc := New(
-		fixedResolver(&wikidata.Result{
-			Filming:      []model.Location{model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24)},
-			ArticleTitle: "Heat_(1995_film)",
-		}),
-		fixedPlaces(nil),
-		fixedDoubles(nil),
-		fixedSections(nil, errors.New("api down")),
-		fixedShotIn(nil, errors.New("api down")),
-		fixedCompanies(nil, nil),
-		mapFinder{},
-	)
-	got, err := svc.Locate(context.Background(), "tt0113277")
-	if err != nil {
-		t.Fatalf("Locate: %v", err)
-	}
-	if len(got.Filming) != 1 || got.Filming[0].Name != "Los Angeles" {
-		t.Errorf("Locate under mining failure = %+v, want the wikidata pin", got.Filming)
+	down := errors.New("api down")
+	tests := []struct {
+		SectionsErr error
+		ShotInErr   error
+		WantPartial bool
+	}{{ // Test 0: Both sources answer.
+		SectionsErr: nil, ShotInErr: nil, WantPartial: false,
+	}, { // Test 1: Section mining fails.
+		SectionsErr: down, ShotInErr: nil, WantPartial: true,
+	}, { // Test 2: Shot-in categories fail.
+		SectionsErr: nil, ShotInErr: down, WantPartial: true,
+	}, { // Test 3: Both fail.
+		SectionsErr: down, ShotInErr: down, WantPartial: true,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			svc := New(
+				fixedResolver(&wikidata.Result{
+					Filming:      []model.Location{model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24)},
+					ArticleTitle: "Heat_(1995_film)",
+				}),
+				fixedPlaces(nil),
+				fixedDoubles(nil),
+				fixedSections(nil, test.SectionsErr),
+				fixedShotIn(nil, test.ShotInErr),
+				fixedCompanies(nil, nil),
+				mapFinder{},
+			)
+			got, err := svc.Locate(context.Background(), "tt0113277")
+			if err != nil {
+				t.Fatalf("Locate: %v", err)
+			}
+			if len(got.Filming) != 1 || got.Filming[0].Name != "Los Angeles" {
+				t.Errorf("Locate filming = %+v, want the wikidata pin", got.Filming)
+			}
+			if got.Partial != test.WantPartial {
+				t.Errorf("Partial = %v, want %v", got.Partial, test.WantPartial)
+			}
+		})
 	}
 }
 

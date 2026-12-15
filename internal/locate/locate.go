@@ -33,6 +33,9 @@ type Located struct {
 	SetIn []model.Location
 	// StandIns lists the filming places that played a different place in the story.
 	StandIns []model.StandIn
+	// Partial reports that a Wikipedia source failed, so the places may be
+	// missing some that a later lookup would find.
+	Partial bool
 }
 
 // Locator answers merged place facts for an IMDB title id.
@@ -287,6 +290,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		return nil, err
 	}
 	merged := facts.Filming
+	partial := false
 	if facts.ArticleTitle != "" {
 		log := logutil.FromContext(ctx)
 		var mined, shot []model.Location
@@ -302,6 +306,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 			shot, shotErr = s.categories.ShotIn(ctx, facts.ArticleTitle)
 		}()
 		wg.Wait()
+		partial = minedErr != nil || shotErr != nil
 		if minedErr != nil {
 			log.Error("wikipedia mining failed", "article", facts.ArticleTitle, "err", minedErr)
 		} else {
@@ -320,7 +325,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if len(merged) > maxLocations {
 		merged = merged[:maxLocations]
 	}
-	return &Located{Filming: merged, SetIn: facts.SetIn, StandIns: facts.StandIns}, nil
+	return &Located{Filming: merged, SetIn: facts.SetIn, StandIns: facts.StandIns, Partial: partial}, nil
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such

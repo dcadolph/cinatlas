@@ -169,6 +169,39 @@ func TestThrottleQueueEndsWithContext(t *testing.T) {
 	}
 }
 
+// TestThrottleQueueGivesUp checks that a caller who cannot get a slot within
+// the queue wait fails with ErrBusy instead of waiting on.
+func TestThrottleQueueGivesUp(t *testing.T) {
+	t.Parallel()
+	hold := make(chan struct{})
+	var started sync.WaitGroup
+	started.Add(maxInFlight)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		started.Done()
+		<-hold
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	throttle := NewThrottle(srv.Client().Transport, srv.Listener.Addr().String())
+	throttle.queueWait = 50 * time.Millisecond
+	client := &http.Client{Transport: throttle}
+	var wg sync.WaitGroup
+	for range maxInFlight {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = fetch(context.Background(), client, srv.URL)
+		}()
+	}
+	started.Wait()
+	_, err := fetch(context.Background(), client, srv.URL)
+	close(hold)
+	wg.Wait()
+	if !errors.Is(err, ErrBusy) {
+		t.Errorf("fetch() error = %v, want %v", err, ErrBusy)
+	}
+}
+
 // TestCacheHitSkipsThrottle checks that, with the throttle under the response
 // cache, a cached answer returns at once while every slot is busy with live
 // requests.
