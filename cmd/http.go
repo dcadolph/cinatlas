@@ -37,10 +37,13 @@ const triggerCacheMaxBytes = 64 << 20
 const defaultCacheMaxMB = 512
 
 // newHTTPClient returns the shared HTTP client with the disk cache installed.
+// Wikipedia's throttle sits under the cache, so only requests the cache cannot
+// answer wait for one of its slots.
 func newHTTPClient(opt options) *http.Client {
 	transport := httpcache.New(cacheDir(), cacheTTL(),
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
-		httpcache.WithPathTTL("/watch/providers", watchCacheTTL))
+		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
+		httpcache.WithBase(wikipedia.NewThrottle(http.DefaultTransport, wikipedia.Host)))
 	return &http.Client{Timeout: httpTimeout, Transport: transport}
 }
 
@@ -69,7 +72,10 @@ const atlasFile = "atlas.json.gz"
 // Wikidata live until a copy loads.
 func newLocator(h *http.Client, finder locate.IMDBFinder) (*locate.Service, *wikidata.Atlas) {
 	wd := wikidata.New(wikidata.WithHTTPClient(h))
-	wp := wikipedia.New(wikipedia.WithHTTPClient(h))
+	// Wikipedia gets a client over the same cache with no overall timeout: a
+	// request may queue for a throttle slot, and the throttle bounds each
+	// attempt once it has one.
+	wp := wikipedia.New(wikipedia.WithHTTPClient(&http.Client{Transport: h.Transport}))
 	var opts []wikidata.AtlasOption
 	if dir := cacheDir(); dir != "" {
 		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
