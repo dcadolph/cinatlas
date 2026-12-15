@@ -12,6 +12,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
+	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
 )
@@ -54,10 +55,11 @@ const defaultCacheMaxMB = 512
 // logged beneath it.
 func newHTTPClient(opt options) *http.Client {
 	refusals := refusalLog{base: http.DefaultTransport, log: logutil.New(opt.LogLevel)}
+	throttled := throttle.New(refusals, wikipedia.Host)
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
-		httpcache.WithBase(wikipedia.NewThrottle(refusals, wikipedia.Host)),
+		httpcache.WithBase(throttled),
 	}
 	for _, host := range wikimediaHosts {
 		opts = append(opts, httpcache.WithHostTTL(host, wikimediaCacheTTL))

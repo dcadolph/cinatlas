@@ -16,7 +16,11 @@ import (
 	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/throttle"
 )
+
+// Host is the English Wikipedia host, the one production throttles.
+const Host = "en.wikipedia.org"
 
 // ErrRequest reports a failed or non-success API request.
 var ErrRequest = errors.New("wikipedia: request failed")
@@ -71,7 +75,7 @@ type HTTPClient struct {
 func New(opts ...Option) *HTTPClient {
 	c := &HTTPClient{
 		endpoint:   defaultEndpoint,
-		httpClient: &http.Client{Transport: NewThrottle(http.DefaultTransport, Host)},
+		httpClient: &http.Client{Transport: throttle.New(http.DefaultTransport, Host)},
 	}
 	for _, opt := range opts {
 		opt(c)

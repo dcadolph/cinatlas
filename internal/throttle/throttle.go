@@ -1,0 +1,195 @@
+// Package throttle limits the requests an HTTP client sends to hosts that turn
+// bursts away, and honors the waits those hosts name.
+package throttle
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ErrBusy reports a request that could not be sent within its queue wait,
+// either because no slot came free or because its host asked for a pause
+// that outlasts the wait. The caller gets on with what it has instead of
+// hanging.
+var ErrBusy = errors.New("throttle: host too busy")
+
+// Wikimedia asks API clients to keep requests few and in series, and answers
+// a burst with too many requests and a wait. These bound the throttle.
+const (
+	// maxInFlight caps concurrent requests to the throttled hosts.
+	maxInFlight = 2
+	// maxRetries is how many times a turned-away request is tried again.
+	maxRetries = 2
+	// defaultPause is the pause after a refusal that names no wait.
+	defaultPause = time.Second
+	// maxPause caps the pause a host may ask for, so a bad header cannot
+	// stall the client for long.
+	maxPause = time.Minute
+	// attemptTimeout bounds one request once it holds a slot, so time spent
+	// queued never counts against it.
+	attemptTimeout = 20 * time.Second
+	// maxQueueWait bounds the time a request spends waiting for a slot and
+	// for its host's pauses. When a host is turning requests away a page is
+	// better served by what other sources gave than by waiting on it.
+	maxQueueWait = 30 * time.Second
+)
+
+// Throttle is an http.RoundTripper that lets at most maxInFlight requests to
+// its hosts run at once. When a host turns a request away as too many or
+// unavailable, every request to the throttle's hosts pauses for the wait the
+// host names, and the refused request is tried again after it. The slot stays
+// held until the response body is closed. A request that cannot be sent
+// within maxQueueWait fails with ErrBusy at once, without waiting the time
+// out. It belongs under the response cache, so a cached answer never queues
+// behind live requests. Requests to other hosts pass straight through. It is
+// safe for concurrent use.
+type Throttle struct {
+	// base performs the requests.
+	base http.RoundTripper
+	// hosts lists the hosts whose requests are throttled.
+	hosts []string
+	// slots holds one token per request in flight to the throttled hosts.
+	slots chan struct{}
+	// queueWait bounds the time a request waits before it is sent.
+	queueWait time.Duration
+	// mu guards resume.
+	mu sync.Mutex
+	// resume is the time the hosts last asked the client to wait until.
+	resume time.Time
+}
+
+// New returns a Throttle over base that limits requests to hosts.
+func New(base http.RoundTripper, hosts ...string) *Throttle {
+	if base == nil {
+		panic("throttle: New: base transport required")
+	}
+	return &Throttle{
+		base: base, hosts: hosts, slots: make(chan struct{}, maxInFlight), queueWait: maxQueueWait,
+	}
+}
+
+// RoundTrip waits for a slot and for any pause the hosts asked for, then
+// performs the request, retrying refusals. Each attempt runs for at most
+// attemptTimeout.
+func (t *Throttle) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !slices.Contains(t.hosts, req.URL.Host) {
+		return t.base.RoundTrip(req)
+	}
+	ctx := req.Context()
+	giveUp := time.Now().Add(t.queueWait)
+	if err := t.acquire(ctx, giveUp); err != nil {
+		return nil, err
+	}
+	release := func() { <-t.slots }
+	for attempt := 0; ; attempt++ {
+		if err := t.waitResume(ctx, giveUp); err != nil {
+			release()
+			return nil, err
+		}
+		actx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		resp, err := t.base.RoundTrip(req.WithContext(actx))
+		if err != nil {
+			cancel()
+			release()
+			return nil, err
+		}
+		if refused(resp.StatusCode) {
+			t.pause(pauseFor(resp.Header.Get("Retry-After")))
+		}
+		if !refused(resp.StatusCode) || attempt == maxRetries {
+			resp.Body = &slotBody{ReadCloser: resp.Body, done: func() { cancel(); release() }}
+			return resp, nil
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		cancel()
+	}
+}
+
+// acquire takes a slot, failing with ErrBusy when none comes free by giveUp.
+func (t *Throttle) acquire(ctx context.Context, giveUp time.Time) error {
+	queued := time.NewTimer(time.Until(giveUp))
+	defer queued.Stop()
+	select {
+	case t.slots <- struct{}{}:
+		return nil
+	case <-queued.C:
+		return ErrBusy
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// waitResume waits out the pause the hosts asked for. It fails with ErrBusy
+// at once when the pause ends after giveUp.
+func (t *Throttle) waitResume(ctx context.Context, giveUp time.Time) error {
+	t.mu.Lock()
+	resume := t.resume
+	t.mu.Unlock()
+	wait := time.Until(resume)
+	if wait <= 0 {
+		return nil
+	}
+	if resume.After(giveUp) {
+		return ErrBusy
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// pause holds every request to the hosts for d from now, keeping any longer
+// pause already asked for.
+func (t *Throttle) pause(d time.Duration) {
+	resume := time.Now().Add(d)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if resume.After(t.resume) {
+		t.resume = resume
+	}
+}
+
+// refused reports whether a status asks the client to back off and retry.
+func refused(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+}
+
+// slotBody is a response body that frees its request's slot and attempt
+// deadline when closed.
+type slotBody struct {
+	io.ReadCloser
+	// once makes done run a single time, however often Close is called.
+	once sync.Once
+	// done frees the slot and ends the attempt's context.
+	done func()
+}
+
+// Close closes the body and then frees the slot.
+func (b *slotBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.once.Do(b.done)
+	return err
+}
+
+// pauseFor reads a Retry-After header given in seconds, capped at maxPause,
+// and falls back to defaultPause when it is missing or not a number of
+// seconds.
+func pauseFor(header string) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || secs < 0 {
+		return defaultPause
+	}
+	return min(time.Duration(secs)*time.Second, maxPause)
+}

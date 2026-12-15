@@ -1,4 +1,4 @@
-package wikipedia
+package throttle
 
 import (
 	"context"
@@ -21,7 +21,7 @@ func newThrottled(t *testing.T, handler http.HandlerFunc) (*httptest.Server, *ht
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	throttle := NewThrottle(srv.Client().Transport, srv.Listener.Addr().String())
+	throttle := New(srv.Client().Transport, srv.Listener.Addr().String())
 	return srv, &http.Client{Transport: throttle}
 }
 
@@ -40,7 +40,7 @@ func fetch(ctx context.Context, client *http.Client, url string) (int, error) {
 	return resp.StatusCode, nil
 }
 
-// TestThrottleRetries checks that a request Wikipedia turns away is retried
+// TestThrottleRetries checks that a request a host turns away is retried
 // after the wait it names, and that a run of refusals returns the last one.
 func TestThrottleRetries(t *testing.T) {
 	t.Parallel()
@@ -119,7 +119,7 @@ func TestThrottleCapsInFlight(t *testing.T) {
 			if test.Throttled {
 				host = srv.Listener.Addr().String()
 			}
-			client := &http.Client{Transport: NewThrottle(srv.Client().Transport, host)}
+			client := &http.Client{Transport: New(srv.Client().Transport, host)}
 			var wg sync.WaitGroup
 			for range 8 {
 				wg.Add(1)
@@ -182,7 +182,7 @@ func TestThrottleQueueGivesUp(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
-	throttle := NewThrottle(srv.Client().Transport, srv.Listener.Addr().String())
+	throttle := New(srv.Client().Transport, srv.Listener.Addr().String())
 	throttle.queueWait = 50 * time.Millisecond
 	client := &http.Client{Transport: throttle}
 	var wg sync.WaitGroup
@@ -221,7 +221,7 @@ func TestCacheHitSkipsThrottle(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
-	throttle := NewThrottle(srv.Client().Transport, srv.Listener.Addr().String())
+	throttle := New(srv.Client().Transport, srv.Listener.Addr().String())
 	cache := httpcache.New(t.TempDir(), time.Hour, httpcache.WithBase(throttle))
 	client := &http.Client{Transport: cache}
 
@@ -253,28 +253,99 @@ func TestCacheHitSkipsThrottle(t *testing.T) {
 	}
 }
 
-// TestRetryWait checks Retry-After parsing, its cap, and the fallback.
-func TestRetryWait(t *testing.T) {
+// TestThrottleHonorsPause checks that a refusal holds the next attempt for
+// the wait the host names.
+func TestThrottleHonorsPause(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		RetryAfter  string
+		WantElapsed time.Duration
+	}{{ // Test 0: A named wait is honored.
+		RetryAfter: "1", WantElapsed: time.Second,
+	}, { // Test 1: A refusal that names no wait pauses for the default.
+		RetryAfter: "", WantElapsed: defaultPause,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			srv, client := newThrottled(t, func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 1 {
+					if test.RetryAfter != "" {
+						w.Header().Set("Retry-After", test.RetryAfter)
+					}
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			})
+			start := time.Now()
+			status, err := fetch(context.Background(), client, srv.URL)
+			if err != nil {
+				t.Fatalf("fetch(): %v", err)
+			}
+			if status != http.StatusOK {
+				t.Errorf("status = %d, want %d", status, http.StatusOK)
+			}
+			if got := time.Since(start); got < test.WantElapsed {
+				t.Errorf("elapsed = %v, want at least %v", got, test.WantElapsed)
+			}
+		})
+	}
+}
+
+// TestThrottlePauseHoldsOthers checks that a pause one request was given
+// holds every request to the host, and that a request whose queue wait the
+// pause outlasts fails with ErrBusy at once without reaching the host.
+func TestThrottlePauseHoldsOthers(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+	throttle := New(srv.Client().Transport, srv.Listener.Addr().String())
+	throttle.queueWait = 200 * time.Millisecond
+	client := &http.Client{Transport: throttle}
+	for i := range 2 {
+		start := time.Now()
+		_, err := fetch(context.Background(), client, srv.URL)
+		if !errors.Is(err, ErrBusy) {
+			t.Errorf("fetch %d error = %v, want %v", i, err, ErrBusy)
+		}
+		if got := time.Since(start); got > time.Second {
+			t.Errorf("fetch %d took %v, want an answer at once", i, got)
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("host saw %d requests, want 1", got)
+	}
+}
+
+// TestPauseFor checks Retry-After parsing, its cap, and the fallback.
+func TestPauseFor(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		In         string
 		WantResult time.Duration
 	}{{ // Test 0: Seconds are honored.
-		In: "2", WantResult: 2 * time.Second,
+		In: "27", WantResult: 27 * time.Second,
 	}, { // Test 1: A long wait is capped.
-		In: "120", WantResult: maxRetryWait,
+		In: "600", WantResult: maxPause,
 	}, { // Test 2: A missing header falls back.
-		In: "", WantResult: defaultRetryWait,
+		In: "", WantResult: defaultPause,
 	}, { // Test 3: A date form falls back.
-		In: "Wed, 21 Oct 2026 07:28:00 GMT", WantResult: defaultRetryWait,
+		In: "Wed, 21 Oct 2026 07:28:00 GMT", WantResult: defaultPause,
 	}, { // Test 4: A negative number falls back.
-		In: "-3", WantResult: defaultRetryWait,
+		In: "-3", WantResult: defaultPause,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			if got := retryWait(test.In); got != test.WantResult {
-				t.Errorf("retryWait(%q) = %v, want %v", test.In, got, test.WantResult)
+			if got := pauseFor(test.In); got != test.WantResult {
+				t.Errorf("pauseFor(%q) = %v, want %v", test.In, got, test.WantResult)
 			}
 		})
 	}
