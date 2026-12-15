@@ -197,48 +197,6 @@ func TestResolveCreditPinsRemembersFailures(t *testing.T) {
 	}
 }
 
-// TestLocateTitleRemembersPartial checks a short answer stands in for its
-// title until partialMemoTTL passes, while a complete one is asked for again.
-func TestLocateTitleRemembersPartial(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		Partial     bool
-		After       time.Duration
-		WantCalls   int32
-		WantPartial bool
-	}{{ // Test 0: A complete answer is looked up at every ask.
-		Partial: false, After: time.Minute, WantCalls: 2, WantPartial: false,
-	}, { // Test 1: A short answer is remembered and still marked short.
-		Partial: true, After: time.Minute, WantCalls: 1, WantPartial: true,
-	}, { // Test 2: A short answer is asked for again once its time is up.
-		Partial: true, After: partialMemoTTL, WantCalls: 2, WantPartial: true,
-	}}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			atlas := testAtlas{calls: new(atomic.Int32), partial: test.Partial}
-			server := newTestServer(t)
-			server.locator = atlas
-			start := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
-			server.partials.now = func() time.Time { return start }
-			if _, err := server.locateTitle(t.Context(), "tt0113277"); err != nil {
-				t.Fatalf("first lookup: %v", err)
-			}
-			server.partials.now = func() time.Time { return start.Add(test.After) }
-			located, err := server.locateTitle(t.Context(), "tt0113277")
-			if err != nil {
-				t.Fatalf("second lookup: %v", err)
-			}
-			if got := atlas.calls.Load(); got != test.WantCalls {
-				t.Errorf("lookups = %d, want %d", got, test.WantCalls)
-			}
-			if located.Partial != test.WantPartial {
-				t.Errorf("Partial = %v, want %v", located.Partial, test.WantPartial)
-			}
-		})
-	}
-}
-
 func TestGlobePinsCacheControl(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

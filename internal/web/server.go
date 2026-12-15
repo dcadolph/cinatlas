@@ -78,7 +78,12 @@ type Server struct {
 	failed *memo[struct{}]
 	// partials remembers titles whose places came back short, so a jammed
 	// source does not hold every visit up.
-	partials *memo[*locate.Located]
+	partials *memo[shortAnswer]
+	// refreshMu guards refreshing.
+	refreshMu sync.Mutex
+	// refreshing marks the titles whose short answer is being looked up
+	// again in the background.
+	refreshing map[string]bool
 	// titleLookups shares each title's place lookup among the globes asking
 	// for it at once.
 	titleLookups *flights[*locate.Located]
@@ -128,7 +133,8 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		log:          log,
 		pinsBudget:   pinsBudget,
 		failed:       newMemo[struct{}](failMemoTTL),
-		partials:     newMemo[*locate.Located](partialMemoTTL),
+		partials:     newMemo[shortAnswer](partialKeep),
+		refreshing:   make(map[string]bool),
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 	}, nil
 }
@@ -672,24 +678,6 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	return located.Partial
 }
 
-// locateTitle returns the places for imdbID. A short answer from the last
-// partialMemoTTL is returned without asking the sources again, and a new
-// short answer is remembered, so while a source is jammed each title shows
-// what the others found instead of waiting on it at every visit.
-func (s *Server) locateTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
-	if located, ok := s.partials.Get(imdbID); ok {
-		return located, nil
-	}
-	located, err := s.locator.Locate(ctx, imdbID)
-	if err != nil {
-		return nil, err
-	}
-	if located.Partial {
-		s.partials.Put(imdbID, located)
-	}
-	return located, nil
-}
-
 // resolveShowID picks the series id from the id parameter or the top search
 // match, filling alternates and the error message as it goes.
 func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
@@ -1095,9 +1083,12 @@ const (
 	// failMemoTTL is how long a failed title lookup is left alone before it
 	// is tried again.
 	failMemoTTL = 15 * time.Minute
-	// partialMemoTTL is how long a title's short answer stands in before its
-	// missing source is asked again.
-	partialMemoTTL = 10 * time.Minute
+	// partialRefresh is how old a title's short answer gets before its
+	// sources are asked again in the background.
+	partialRefresh = 10 * time.Minute
+	// partialKeep is how long a short answer stands in at most, refreshed or
+	// not.
+	partialKeep = 24 * time.Hour
 )
 
 // globeData is everything the movie globe page needs.

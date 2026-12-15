@@ -12,6 +12,7 @@ func TestMemo(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		Put       map[string]string
+		Delete    []string
 		After     time.Duration
 		Key       string
 		WantValue string
@@ -27,6 +28,9 @@ func TestMemo(t *testing.T) {
 	}, { // Test 3: One key's value says nothing about another.
 		Put: map[string]string{"tt1": "a"}, After: time.Minute, Key: "tt2",
 		WantValue: "", WantFound: false,
+	}, { // Test 4: A deleted value is forgotten before its ttl.
+		Put: map[string]string{"tt1": "a"}, Delete: []string{"tt1"}, After: time.Minute,
+		Key: "tt1", WantValue: "", WantFound: false,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -36,6 +40,9 @@ func TestMemo(t *testing.T) {
 			m.now = func() time.Time { return start }
 			for key, value := range test.Put {
 				m.Put(key, value)
+			}
+			for _, key := range test.Delete {
+				m.Delete(key)
 			}
 			m.now = func() time.Time { return start.Add(test.After) }
 			got, found := m.Get(test.Key)
