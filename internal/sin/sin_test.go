@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
 
 // TestScore checks the anchor and booster arithmetic, above all the guarantee
@@ -142,6 +145,23 @@ func TestPersonQuery(t *testing.T) {
 	}
 	if got.Discover.VoteCountGTE != 0 {
 		t.Errorf("vote floor = %d, want none", got.Discover.VoteCountGTE)
+	}
+}
+
+// TestRoomQuery checks the opening shelf carries the full anchor vocabulary,
+// the default bar, and a vote floor, with no cast or year pinned.
+func TestRoomQuery(t *testing.T) {
+	t.Parallel()
+	got := RoomQuery()
+	if diff := cmp.Diff(AnchorTerms(), got.Terms); diff != "" {
+		t.Errorf("terms mismatch (-want +got):\n%s", diff)
+	}
+	if got.MinScore != DefaultMinScore {
+		t.Errorf("min score = %d, want %d", got.MinScore, DefaultMinScore)
+	}
+	want := tmdb.DiscoverQuery{VoteCountGTE: roomMinVotes, SortBy: sortVoted}
+	if diff := cmp.Diff(want, got.Discover, cmpopts.EquateEmpty()); diff != "" {
+		t.Errorf("discover mismatch (-want +got):\n%s", diff)
 	}
 }
 

@@ -44,15 +44,13 @@ type sinData struct {
 	PersonLinks []sin.Link
 	// Results are the passing films, hottest first.
 	Results []sin.Result
-	// Searched reports that a query ran, distinguishing the landing view from
-	// a search that found nothing.
-	Searched bool
 	// Error is a human-readable failure to show instead of results.
 	Error string
 }
 
 // handleSin renders the adults-only lens: curated shelves behind the devil, or
-// a free-text mood read through the same keyword scoring. Certification never
+// a free-text mood read through the same keyword scoring. With neither, the
+// page opens on the general shelf, so a visitor never lands on an empty room. Certification never
 // selects here; sexual-theme tags do, so an R rating earned by violence alone
 // cannot reach the shelf.
 func (s *Server) handleSin(w http.ResponseWriter, r *http.Request) {
@@ -91,11 +89,8 @@ func (s *Server) handleSin(w http.ResponseWriter, r *http.Request) {
 	case data.Query != "":
 		query = s.sinQuery(ctx, &data)
 	default:
-		s.render(w, http.StatusOK, "sin.html", data)
-		return
+		query = sin.RoomQuery()
 	}
-	data.Searched = true
-
 	results, err := s.sin.Find(ctx, query)
 	if err != nil {
 		s.log.Error("sin find failed", "chip", slug, "query", data.Query, "err", err)

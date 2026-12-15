@@ -194,6 +194,24 @@ func PersonQuery(personID int) Query {
 	}
 }
 
+// roomMinVotes is the vote floor on the room's opening shelf, so a visitor
+// lands on films they may have heard of.
+const roomMinVotes = 300
+
+// RoomQuery builds the shelf the back room opens on before any search, and
+// the one an empty search returns: every anchor tag, gated at the default bar,
+// best known first.
+func RoomQuery() Query {
+	return Query{
+		Terms: AnchorTerms(),
+		Discover: tmdb.DiscoverQuery{
+			VoteCountGTE: roomMinVotes,
+			SortBy:       sortVoted,
+		},
+		MinScore: DefaultMinScore,
+	}
+}
+
 // Query converts the chip into a runnable sin query.
 func (c Chip) Query() Query {
 	q := Query{

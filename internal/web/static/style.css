@@ -1862,8 +1862,8 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
 }
 
 /* After dark: the back room behind the devil. Crimson swaps in for marquee
-   gold so every shared component re-skins, and the devil in the topbar only
-   wakes up in color when the cursor tempts it. */
+   gold so every shared component re-skins. The devil in the topbar wakes up
+   in color when the cursor tempts it, and stays lit inside the back room. */
 
 .devil-btn {
   font-size: 17px;
@@ -1877,6 +1877,10 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   opacity: 1;
   transform: translateY(-1px);
   text-decoration: none;
+}
+body.sin-mode .devil-btn {
+  filter: none;
+  opacity: 1;
 }
 
 body.sin-mode {

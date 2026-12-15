@@ -58,17 +58,27 @@ func newSinSite(t *testing.T) *httptest.Server {
 	return site
 }
 
-// TestSinLanding checks the landing view carries the age gate and the shelves.
+// TestSinLanding checks the landing view and an empty search both carry the
+// age gate and the shelves, and open on the general shelf with the anchored
+// film on it instead of an empty room.
 func TestSinLanding(t *testing.T) {
 	t.Parallel()
 	site := newSinSite(t)
-	status, body := fetch(t, site, "/sin")
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200", status)
-	}
-	for _, want := range []string{"The back room is 18+", "Erotic Thriller", "Forbidden Affairs", `name="robots"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("landing missing %q", want)
+	for _, path := range []string{"/sin", "/sin?q=", "/sin?q=+++"} {
+		status, body := fetch(t, site, path)
+		if status != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", path, status)
+		}
+		for _, want := range []string{
+			"The back room is 18+", "Erotic Thriller", "Forbidden Affairs", `name="robots"`,
+			"Ranked by heat", "Hot Film",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q", path, want)
+			}
+		}
+		if strings.Contains(body, "Cold Front") {
+			t.Errorf("%s: war film reached the opening shelf on its rating", path)
 		}
 	}
 }

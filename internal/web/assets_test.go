@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"testing"
 )
@@ -84,12 +85,22 @@ func TestStaticCaching(t *testing.T) {
 // version, which would let a deploy serve stale scripts for a day.
 func TestPagesUseVersionedAssets(t *testing.T) {
 	t.Parallel()
-	site := newSite(t)
+	// The back room searches on landing, so it needs the backend that answers
+	// keyword lookups.
+	site, sinSite := newSite(t), newSinSite(t)
 	bare := regexp.MustCompile(`(?:src|href)="/static/[^"?]+"`)
-	for _, path := range []string{"/", "/movie?id=1", "/find", "/fit", "/globe?id=1", "/doubles", "/sin"} {
-		t.Run(path, func(t *testing.T) {
+	pages := []struct {
+		Site *httptest.Server
+		Path string
+	}{
+		{Site: site, Path: "/"}, {Site: site, Path: "/movie?id=1"}, {Site: site, Path: "/find"},
+		{Site: site, Path: "/fit"}, {Site: site, Path: "/globe?id=1"}, {Site: site, Path: "/doubles"},
+		{Site: sinSite, Path: "/sin"},
+	}
+	for _, page := range pages {
+		t.Run(page.Path, func(t *testing.T) {
 			t.Parallel()
-			status, body := fetch(t, site, path)
+			status, body := fetch(t, page.Site, page.Path)
 			if status >= http.StatusInternalServerError {
 				t.Fatalf("status = %d", status)
 			}
