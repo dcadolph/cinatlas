@@ -75,7 +75,10 @@ type Server struct {
 	// it answers with the pins found so far.
 	pinsBudget time.Duration
 	// failed remembers titles whose location lookup just failed.
-	failed *failMemo
+	failed *memo[struct{}]
+	// partials remembers titles whose places came back short, so a jammed
+	// source does not hold every visit up.
+	partials *memo[*locate.Located]
 	// titleLookups shares each title's place lookup among the globes asking
 	// for it at once.
 	titleLookups *flights[*locate.Located]
@@ -124,7 +127,8 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		assets:       assets,
 		log:          log,
 		pinsBudget:   pinsBudget,
-		failed:       newFailMemo(failMemoTTL),
+		failed:       newMemo[struct{}](failMemoTTL),
+		partials:     newMemo[*locate.Located](partialMemoTTL),
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 	}, nil
 }
@@ -657,7 +661,7 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	if movie.IMDBID == "" {
 		return false
 	}
-	located, err := s.locator.Locate(ctx, movie.IMDBID)
+	located, err := s.locateTitle(ctx, movie.IMDBID)
 	if err != nil {
 		s.log.Error("location lookup failed", "imdbId", movie.IMDBID, "err", err)
 		return true
@@ -666,6 +670,24 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	movie.SetIn = located.SetIn
 	movie.StandIns = located.StandIns
 	return located.Partial
+}
+
+// locateTitle returns the places for imdbID. A short answer from the last
+// partialMemoTTL is returned without asking the sources again, and a new
+// short answer is remembered, so while a source is jammed each title shows
+// what the others found instead of waiting on it at every visit.
+func (s *Server) locateTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
+	if located, ok := s.partials.Get(imdbID); ok {
+		return located, nil
+	}
+	located, err := s.locator.Locate(ctx, imdbID)
+	if err != nil {
+		return nil, err
+	}
+	if located.Partial {
+		s.partials.Put(imdbID, located)
+	}
+	return located, nil
 }
 
 // resolveShowID picks the series id from the id parameter or the top search
@@ -1073,6 +1095,9 @@ const (
 	// failMemoTTL is how long a failed title lookup is left alone before it
 	// is tried again.
 	failMemoTTL = 15 * time.Minute
+	// partialMemoTTL is how long a title's short answer stands in before its
+	// missing source is asked again.
+	partialMemoTTL = 10 * time.Minute
 )
 
 // globeData is everything the movie globe page needs.
@@ -1466,16 +1491,16 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, boo
 	if err != nil || movie.IMDBID == "" {
 		return nil, false, true
 	}
-	if s.failed.Failed(movie.IMDBID) {
+	if _, failed := s.failed.Get(movie.IMDBID); failed {
 		return nil, false, true
 	}
 	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
-		located, err := s.locator.Locate(ctx, movie.IMDBID)
+		located, err := s.locateTitle(ctx, movie.IMDBID)
 		if err != nil {
 			// A lookup cut off by its deadline is not the title's fault, so
 			// only an upstream failure is remembered.
 			if ctx.Err() == nil {
-				s.failed.Fail(movie.IMDBID)
+				s.failed.Put(movie.IMDBID, struct{}{})
 			}
 			return nil
 		}
