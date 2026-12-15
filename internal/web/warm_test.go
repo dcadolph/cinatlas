@@ -2,12 +2,15 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dcadolph/cinatlas/internal/locate"
 )
 
 // TestWarmOnceBuildsEveryPage checks that a warm pass requests every warm page
@@ -80,5 +83,54 @@ func TestWarmPagesAnswer(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("GET %s = %d, want 200", path, rec.Code)
 		}
+	}
+}
+
+// TestWaitIdle checks a warm pass waits for running title lookups to end, and
+// gives up at its limit.
+func TestWaitIdle(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Busy        bool
+		ReleaseIn   time.Duration
+		Limit       time.Duration
+		WantAtLeast time.Duration
+		WantBelow   time.Duration
+	}{{ // Test 0: Nothing running returns at once.
+		Busy: false, Limit: time.Second, WantAtLeast: 0, WantBelow: 100 * time.Millisecond,
+	}, { // Test 1: A running lookup is waited out.
+		Busy: true, ReleaseIn: 150 * time.Millisecond, Limit: 5 * time.Second,
+		WantAtLeast: 150 * time.Millisecond, WantBelow: 2 * time.Second,
+	}, { // Test 2: A lookup that outlasts the limit is left running.
+		Busy: true, ReleaseIn: time.Hour, Limit: 100 * time.Millisecond,
+		WantAtLeast: 100 * time.Millisecond, WantBelow: time.Second,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			server := newTestServer(t)
+			if test.Busy {
+				release := make(chan struct{})
+				timer := time.AfterFunc(test.ReleaseIn, func() { close(release) })
+				t.Cleanup(func() {
+					if timer.Stop() {
+						close(release)
+					}
+				})
+				go server.titleLookups.Do(context.Background(), "tt1", func(context.Context) *locate.Located {
+					<-release
+					return nil
+				})
+				for server.titleLookups.inFlight() == 0 {
+					time.Sleep(time.Millisecond)
+				}
+			}
+			start := time.Now()
+			server.waitIdle(t.Context(), test.Limit, 10*time.Millisecond)
+			got := time.Since(start)
+			if got < test.WantAtLeast || got >= test.WantBelow {
+				t.Errorf("waited %v, want at least %v and below %v", got, test.WantAtLeast, test.WantBelow)
+			}
+		})
 	}
 }

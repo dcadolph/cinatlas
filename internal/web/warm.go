@@ -5,12 +5,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"time"
 )
 
-// warmPause spaces warm pages apart so a warm pass never bursts the sources
-// it reads, which turn a burst away. Nobody waits on it, so slow is fine.
-const warmPause = 2 * time.Second
+const (
+	// warmPause spaces warm pages apart so a warm pass never bursts the
+	// sources it reads, which turn a burst away. Nobody waits on it, so slow
+	// is fine.
+	warmPause = 2 * time.Second
+	// warmIdleCheck is how often a warm pass checks whether a globe's title
+	// lookups have finished.
+	warmIdleCheck = time.Second
+)
 
 // warmPages lists the pages a first-time visitor reaches in one click: the
 // home page, its question links, the place behind every pin the home globe
@@ -85,6 +92,9 @@ func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.D
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		routes.ServeHTTP(rec, req)
+		if strings.HasPrefix(path, "/globe/pins") {
+			s.waitIdle(ctx, pinsWorkTimeout, warmIdleCheck)
+		}
 		if rec.Code != http.StatusOK {
 			s.log.Warn("warm page failed", "path", path, "status", rec.Code)
 			continue
@@ -92,4 +102,21 @@ func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.D
 		built++
 	}
 	return built
+}
+
+// waitIdle waits until no title lookup or refresh is running, checking every
+// interval, so a warm pass lets one globe's lookups finish before the next
+// globe starts its own. It returns early when ctx ends or limit passes.
+func (s *Server) waitIdle(ctx context.Context, limit, every time.Duration) {
+	deadline := time.Now().Add(limit)
+	for s.titleLookups.inFlight() > 0 || s.refreshes() > 0 {
+		if !time.Now().Before(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
 }
