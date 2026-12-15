@@ -65,9 +65,9 @@ func WithSweepEvery(d time.Duration) Option {
 }
 
 // WithPathTTL gives requests whose URL path ends in suffix their own freshness
-// window, for data that goes stale faster than the rest. A window longer than
-// the transport's default is clamped to it, so the sweep never keeps an entry
-// past its own freshness. Later rules for the same suffix replace earlier ones.
+// window, for data that goes stale faster than the rest. A path rule only
+// shortens: a window longer than the one the URL's host has is clamped to it.
+// Later rules for the same suffix replace earlier ones.
 func WithPathTTL(suffix string, ttl time.Duration) Option {
 	return func(t *Transport) {
 		if suffix == "" || ttl <= 0 {
@@ -80,12 +80,30 @@ func WithPathTTL(suffix string, ttl time.Duration) Option {
 	}
 }
 
+// WithHostTTL gives requests to host their own freshness window in place of
+// the default, longer or shorter, for sources whose data changes at its own
+// pace. Later rules for the same host replace earlier ones.
+func WithHostTTL(host string, ttl time.Duration) Option {
+	return func(t *Transport) {
+		if host == "" || ttl <= 0 {
+			return
+		}
+		if t.hostTTL == nil {
+			t.hostTTL = make(map[string]time.Duration)
+		}
+		t.hostTTL[host] = ttl
+	}
+}
+
 // Transport is a caching HTTP round tripper backed by a directory of files.
 type Transport struct {
 	// dir is the cache directory. Empty disables caching entirely.
 	dir string
-	// ttl is how long entries stay fresh unless a path rule says otherwise.
+	// ttl is how long entries stay fresh unless a host or path rule says
+	// otherwise.
 	ttl time.Duration
+	// hostTTL maps a URL host to its own freshness window.
+	hostTTL map[string]time.Duration
 	// pathTTL maps a URL path suffix to its own, shorter freshness window.
 	pathTTL map[string]time.Duration
 	// maxBytes bounds the directory size; zero or negative means no cap.
@@ -196,6 +214,10 @@ func (t *Transport) sweep(now time.Time) {
 	if err != nil {
 		return
 	}
+	// A file name does not say which host it came from, so the sweep keeps
+	// every entry for the longest window any host has. Loads still enforce
+	// each entry's own window, and the byte cap evicts oldest first.
+	keep := t.longestTTL()
 	type cacheFile struct {
 		// path locates the file for removal.
 		path string
@@ -221,7 +243,7 @@ func (t *Transport) sweep(now time.Time) {
 		if !strings.HasSuffix(d.Name(), ".json") {
 			continue
 		}
-		if now.Sub(info.ModTime()) > t.ttl {
+		if now.Sub(info.ModTime()) > keep {
 			_ = os.Remove(path)
 			continue
 		}
@@ -273,16 +295,28 @@ func (t *Transport) load(path string, req *http.Request) (*http.Response, bool) 
 	}, true
 }
 
-// ttlFor returns the freshness window for the URL: the shortest matching path
-// rule, never longer than the default.
+// ttlFor returns the freshness window for the URL: the host's window, or the
+// default when the host has none, shortened by the shortest matching path rule.
 func (t *Transport) ttlFor(u *url.URL) time.Duration {
 	ttl := t.ttl
+	if d, ok := t.hostTTL[u.Host]; ok {
+		ttl = d
+	}
 	for suffix, d := range t.pathTTL {
 		if d < ttl && strings.HasSuffix(u.Path, suffix) {
 			ttl = d
 		}
 	}
 	return ttl
+}
+
+// longestTTL returns the longest freshness window any entry can have.
+func (t *Transport) longestTTL() time.Duration {
+	longest := t.ttl
+	for _, d := range t.hostTTL {
+		longest = max(longest, d)
+	}
+	return longest
 }
 
 // store writes a cache entry atomically via a temp file rename.

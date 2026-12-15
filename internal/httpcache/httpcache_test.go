@@ -304,3 +304,82 @@ func TestPathTTL(t *testing.T) {
 		})
 	}
 }
+
+// TestHostTTL checks a host rule replaces the default window in either
+// direction, only for its host, and that a path rule still shortens it.
+func TestHostTTL(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Path     string
+		HostRule bool
+		HostTTL  time.Duration
+		Age      time.Duration
+		WantHits int64
+	}{{ // Test 0: A longer host window keeps an entry past the default.
+		Path: "/w/api.php", HostRule: true, HostTTL: 7 * 24 * time.Hour, Age: 48 * time.Hour, WantHits: 1,
+	}, { // Test 1: The longer host window still ends.
+		Path: "/w/api.php", HostRule: true, HostTTL: 7 * 24 * time.Hour, Age: 8 * 24 * time.Hour, WantHits: 2,
+	}, { // Test 2: A shorter host window expires before the default.
+		Path: "/w/api.php", HostRule: true, HostTTL: time.Hour, Age: 2 * time.Hour, WantHits: 2,
+	}, { // Test 3: Another host keeps the default window.
+		Path: "/w/api.php", HostRule: false, HostTTL: 7 * 24 * time.Hour, Age: 48 * time.Hour, WantHits: 2,
+	}, { // Test 4: A path rule shortens the host window.
+		Path: "/movie/1/watch/providers", HostRule: true, HostTTL: 7 * 24 * time.Hour, Age: 2 * time.Hour,
+		WantHits: 2,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			srv, hits := newBackend(t, http.StatusOK, "x")
+			host := "other.example"
+			if test.HostRule {
+				host = srv.Listener.Addr().String()
+			}
+			tr := New(t.TempDir(), 24*time.Hour, WithHostTTL(host, test.HostTTL),
+				WithPathTTL("/watch/providers", time.Hour))
+			get(t, tr, srv.URL+test.Path)
+			tr.now = func() time.Time { return time.Now().Add(test.Age) }
+			get(t, tr, srv.URL+test.Path)
+			if n := hits.Load(); n != test.WantHits {
+				t.Errorf("backend hits = %d, want %d", n, test.WantHits)
+			}
+		})
+	}
+}
+
+// TestSweepKeepsLongestWindow checks the sweep keeps an entry past the
+// default window while a host rule allows longer, and removes it after.
+func TestSweepKeepsLongestWindow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Age      time.Duration
+		WantKept bool
+	}{{ // Test 0: Older than the default, inside the host window.
+		Age: 3 * time.Hour, WantKept: true,
+	}, { // Test 1: Older than every window.
+		Age: 6 * time.Hour, WantKept: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newBackend(t, http.StatusOK, "x")
+			dir := t.TempDir()
+			tr := New(dir, time.Hour, WithSweepEvery(0), WithHostTTL("other.example", 5*time.Hour))
+			get(t, tr, srv.URL+"/old")
+			parsed, err := url.Parse(srv.URL + "/old")
+			if err != nil {
+				t.Fatalf("parse url: %v", err)
+			}
+			oldPath := filepath.Join(dir, cacheKey(parsed)+".json")
+			stale := time.Now().Add(-test.Age)
+			if err := os.Chtimes(oldPath, stale, stale); err != nil {
+				t.Fatalf("backdate entry: %v", err)
+			}
+			get(t, tr, srv.URL+"/fresh")
+			_, err = os.Stat(oldPath)
+			if kept := err == nil; kept != test.WantKept {
+				t.Errorf("entry kept = %v, want %v (stat err %v)", kept, test.WantKept, err)
+			}
+		})
+	}
+}

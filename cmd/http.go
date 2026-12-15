@@ -20,6 +20,16 @@ const httpTimeout = 30 * time.Second
 // defaultCacheTTL is how long cached API responses stay fresh.
 const defaultCacheTTL = 24 * time.Hour
 
+// wikimediaCacheTTL is how long Wikipedia and Wikidata answers stay fresh.
+// Their articles and statements change slowly, and refetching them all every
+// day runs into Wikimedia's rate limits.
+const wikimediaCacheTTL = 7 * 24 * time.Hour
+
+// wikimediaHosts are the Wikimedia API hosts the app reads.
+var wikimediaHosts = []string{
+	wikipedia.Host, "query.wikidata.org", "www.wikidata.org", "commons.wikimedia.org",
+}
+
 // watchCacheTTL is how long cached streaming availability stays fresh. It is
 // the most perishable data the app reads, so it expires well before the rest.
 const watchCacheTTL = 6 * time.Hour
@@ -40,10 +50,15 @@ const defaultCacheMaxMB = 512
 // Wikipedia's throttle sits under the cache, so only requests the cache cannot
 // answer wait for one of its slots.
 func newHTTPClient(opt options) *http.Client {
-	transport := httpcache.New(cacheDir(), cacheTTL(),
+	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
-		httpcache.WithBase(wikipedia.NewThrottle(http.DefaultTransport, wikipedia.Host)))
+		httpcache.WithBase(wikipedia.NewThrottle(http.DefaultTransport, wikipedia.Host)),
+	}
+	for _, host := range wikimediaHosts {
+		opts = append(opts, httpcache.WithHostTTL(host, wikimediaCacheTTL))
+	}
+	transport := httpcache.New(cacheDir(), cacheTTL(), opts...)
 	return &http.Client{Timeout: httpTimeout, Transport: transport}
 }
 
