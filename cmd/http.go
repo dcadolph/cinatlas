@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
+	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
 )
@@ -48,12 +50,14 @@ const defaultCacheMaxMB = 512
 
 // newHTTPClient returns the shared HTTP client with the disk cache installed.
 // Wikipedia's throttle sits under the cache, so only requests the cache cannot
-// answer wait for one of its slots.
+// answer wait for one of its slots, and every refusal from any source is
+// logged beneath it.
 func newHTTPClient(opt options) *http.Client {
+	refusals := refusalLog{base: http.DefaultTransport, log: logutil.New(opt.LogLevel)}
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
-		httpcache.WithBase(wikipedia.NewThrottle(http.DefaultTransport, wikipedia.Host)),
+		httpcache.WithBase(wikipedia.NewThrottle(refusals, wikipedia.Host)),
 	}
 	for _, host := range wikimediaHosts {
 		opts = append(opts, httpcache.WithHostTTL(host, wikimediaCacheTTL))
@@ -131,4 +135,27 @@ func cacheMaxBytes() int64 {
 		}
 	}
 	return defaultCacheMaxMB << 20
+}
+
+// refusalLog is an http.RoundTripper that logs every answer asking the client
+// to back off, with the wait the source names, so each upstream's real limit
+// shows in the logs.
+type refusalLog struct {
+	// base performs the requests.
+	base http.RoundTripper
+	// log receives one line per refusal.
+	log *slog.Logger
+}
+
+// RoundTrip performs the request and logs it when the source refused it.
+func (r refusalLog) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		r.log.Warn("upstream refused request", "host", req.URL.Host, "path", req.URL.Path,
+			"status", resp.StatusCode, "retryAfter", resp.Header.Get("Retry-After"))
+	}
+	return resp, nil
 }
