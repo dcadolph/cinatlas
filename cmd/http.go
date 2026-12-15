@@ -28,9 +28,13 @@ const defaultCacheTTL = 24 * time.Hour
 // day runs into Wikimedia's rate limits.
 const wikimediaCacheTTL = 7 * 24 * time.Hour
 
+// wikidataHost is the Wikidata entity API host, which turns bursts away like
+// Wikipedia does.
+const wikidataHost = "www.wikidata.org"
+
 // wikimediaHosts are the Wikimedia API hosts the app reads.
 var wikimediaHosts = []string{
-	wikipedia.Host, "query.wikidata.org", "www.wikidata.org", "commons.wikimedia.org",
+	wikipedia.Host, "query.wikidata.org", wikidataHost, "commons.wikimedia.org",
 }
 
 // watchCacheTTL is how long cached streaming availability stays fresh. It is
@@ -50,12 +54,13 @@ const triggerCacheMaxBytes = 64 << 20
 const defaultCacheMaxMB = 512
 
 // newHTTPClient returns the shared HTTP client with the disk cache installed.
-// Wikipedia's throttle sits under the cache, so only requests the cache cannot
-// answer wait for one of its slots, and every refusal from any source is
-// logged beneath it.
+// Wikipedia and Wikidata each get their own throttle under the cache, so only
+// requests the cache cannot answer wait for a slot, and a pause one asks for
+// leaves the other alone. Every refusal from any source is logged beneath
+// them.
 func newHTTPClient(opt options) *http.Client {
 	refusals := refusalLog{base: http.DefaultTransport, log: logutil.New(opt.LogLevel)}
-	throttled := throttle.New(refusals, wikipedia.Host)
+	throttled := throttle.New(throttle.New(refusals, wikipedia.Host), wikidataHost)
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
