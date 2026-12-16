@@ -1905,7 +1905,24 @@ body.sin-mode {
 
 .sin-devil { font-size: 0.72em; vertical-align: 4px; }
 
-.sin-chips { margin-top: 16px; }
+/* The back room's chips sit in an equal-width grid spanning the search row:
+   four columns, two below 640px where the longest label no longer fits a
+   quarter. The chip count always divides by both, so no
+   row is ever short. */
+.sin-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.sin-chips .chip {
+  padding: 5px 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .sin-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 a.chip:hover { text-decoration: none; border-color: var(--gold-line); color: var(--gold-hi); }
 .chip-sin-active {
   color: var(--bg);
