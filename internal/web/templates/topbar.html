@@ -1,4 +1,5 @@
 {{define "topbar"}}
+{{template "backroom-leave"}}
 <header class="topbar">
   <a class="brand" href="/"><img class="brand-mark" src="{{asset "logo.png"}}" alt=""><span>cin<span class="brand-dot">•</span>atlas</span></a>
   <span class="tagline">{{.}}</span>
@@ -63,4 +64,21 @@
   </summary>
   {{template "sitenav"}}
 </details>
+{{end}}
+
+{{define "backroom-leave"}}
+<script>
+/* Any page outside the back room ends the age yes for this tab, so coming back
+   asks again. The old remembered-forever yes is deleted everywhere. */
+(function () {
+  function leave() {
+    try {
+      localStorage.removeItem("cinatlas.sin18");
+      if (!document.body.classList.contains("sin-mode")) { sessionStorage.removeItem("cinatlas.sin"); }
+    } catch (e) { /* storage blocked: nothing is kept anyway */ }
+  }
+  leave();
+  window.addEventListener("pageshow", leave);
+})();
+</script>
 {{end}}

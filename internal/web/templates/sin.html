@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="{{asset "style.css"}}">
 <link rel="icon" type="image/png" href="{{asset "logo.png"}}">
 </head>
-<body class="sin-mode">
+<body class="sin-mode sin-locked">
 
 {{template "topbar" "after dark"}}
 <div class="marquee-lights" aria-hidden="true"></div>
@@ -54,6 +54,93 @@
   </section>
   {{end}}
 
+  <div id="sin-shelf" data-src="{{.ShelfURL}}" aria-live="polite"></div>
+
+</main>
+
+<div class="sin-gate" id="sin-gate" role="dialog" aria-modal="true" aria-labelledby="sin-gate-title">
+  <div class="sin-gate-card">
+    <div class="sin-gate-devil" aria-hidden="true">😈</div>
+    <h2 id="sin-gate-title">The back room is for adults</h2>
+    <p>Posters and descriptions in here include sexual content. Confirm you're 18 or older to go in.</p>
+    <div class="sin-gate-actions">
+      <button class="btn-primary" id="sin-enter" type="button" hidden>I'm 18 or older, enter</button>
+      <a class="btn-ghost" id="sin-back" href="/">Take me back</a>
+    </div>
+  </div>
+</div>
+
+<script>
+/* The gate asks on every entry to the back room. A yes lives only in this
+   tab's session storage, and every page outside the back room clears it, so
+   leaving and coming back asks again. The shelf is fetched only after a yes. */
+(function () {
+  var key = "cinatlas.sin";
+  var gate = document.getElementById("sin-gate");
+  var enter = document.getElementById("sin-enter");
+  var back = document.getElementById("sin-back");
+  var shelf = document.getElementById("sin-shelf");
+  var loaded = false;
+
+  function confirmed() {
+    try { return sessionStorage.getItem(key) === "1"; } catch (e) { return false; }
+  }
+  function setInert(on) {
+    Array.prototype.forEach.call(document.body.children, function (el) {
+      if (el !== gate && el.tagName !== "SCRIPT") { el.inert = on; }
+    });
+  }
+  function load() {
+    loaded = true;
+    shelf.innerHTML = '<p class="find-empty">Opening the back room…</p>';
+    fetch(shelf.getAttribute("data-src"), { credentials: "same-origin" })
+      .then(function (r) { return r.text(); })
+      .then(function (html) { shelf.innerHTML = html; })
+      .catch(function () {
+        loaded = false;
+        shelf.innerHTML = '<section class="card notice"><p>The back room is jammed. Try again.</p></section>';
+      });
+  }
+  function unlock() {
+    gate.hidden = true;
+    setInert(false);
+    document.body.classList.remove("sin-locked");
+    if (!loaded) { load(); }
+  }
+  function lock() {
+    document.body.classList.add("sin-locked");
+    gate.hidden = false;
+    setInert(true);
+    back.focus();
+  }
+  function check() {
+    if (confirmed()) { unlock(); } else { lock(); }
+  }
+
+  enter.hidden = false;
+  enter.addEventListener("click", function () {
+    try { sessionStorage.setItem(key, "1"); } catch (e) { /* this page only */ }
+    unlock();
+  });
+  back.addEventListener("click", function (ev) {
+    ev.preventDefault();
+    var dest = "/";
+    try {
+      var from = new URL(document.referrer);
+      var room = from.pathname === "/sin" || from.pathname.indexOf("/sin/") === 0;
+      if (from.origin === location.origin && !room) { dest = from.pathname + from.search + from.hash; }
+    } catch (e) { /* no referrer: home */ }
+    location.replace(dest);
+  });
+  check();
+  window.addEventListener("pageshow", function (ev) { if (ev.persisted) { check(); } });
+})();
+</script>
+
+</body>
+</html>
+
+{{define "sin-shelf"}}
   {{if .Error}}
   <section class="card notice">
     <p>{{.Error}}</p>
@@ -94,37 +181,4 @@
     {{end}}
   </section>
   {{end}}
-
-</main>
-
-<div class="sin-gate" id="sin-gate">
-  <div class="sin-gate-card">
-    <div class="sin-gate-devil" aria-hidden="true">😈</div>
-    <h2>The back room is 18+</h2>
-    <p>Everything here is mainstream cinema, but the themes are adult and some outbound links lead to explicit sites. No pornography lives on cinatlas.</p>
-    <div class="sin-gate-actions">
-      <button class="btn-primary" id="sin-enter" type="button">I'm 18 or older</button>
-      <a class="btn-ghost" href="/">Take me back</a>
-    </div>
-  </div>
-</div>
-
-<script>
-(function () {
-  var key = "cinatlas.sin18";
-  var gate = document.getElementById("sin-gate");
-  try {
-    if (localStorage.getItem(key) === "1") {
-      gate.remove();
-      return;
-    }
-  } catch (e) { /* storage blocked: the gate stays and still works below */ }
-  document.getElementById("sin-enter").addEventListener("click", function () {
-    try { localStorage.setItem(key, "1"); } catch (e) { /* session-only consent */ }
-    gate.remove();
-  });
-})();
-</script>
-
-</body>
-</html>
+{{end}}

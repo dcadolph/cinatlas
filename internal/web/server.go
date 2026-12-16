@@ -175,6 +175,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /doubles", s.handleDoubles)
 	mux.HandleFunc("GET /find", s.handleFind)
 	mux.HandleFunc("GET /sin", s.handleSin)
+	mux.HandleFunc("GET /sin/shelf", s.handleSinShelf)
 	mux.HandleFunc("GET /globe", s.handleGlobe)
 	mux.HandleFunc("GET /globe/pins", s.handleGlobePins)
 	mux.HandleFunc("GET /fit", s.handleFit)

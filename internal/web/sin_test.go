@@ -58,104 +58,138 @@ func newSinSite(t *testing.T) *httptest.Server {
 	return site
 }
 
-// TestSinLanding checks the landing view and an empty search both carry the
-// age gate and the shelves, and open on the general shelf with the anchored
-// film on it instead of an empty room.
-func TestSinLanding(t *testing.T) {
+// TestSinShell checks every back room page arrives as a shell: the age gate
+// with its wording, the search box and shelves or a person's header, and a
+// pointer to its shelf, but no film titles or posters until the visitor says
+// yes.
+func TestSinShell(t *testing.T) {
 	t.Parallel()
 	site := newSinSite(t)
-	for _, path := range []string{"/sin", "/sin?q=", "/sin?q=+++"} {
-		status, body := fetch(t, site, path)
-		if status != http.StatusOK {
-			t.Fatalf("%s status = %d, want 200", path, status)
-		}
-		for _, want := range []string{
-			"The back room is 18+", "Erotic Thriller", "Forbidden Affairs", `name="robots"`,
-			"Ranked by heat", "Hot Film",
-		} {
+	tests := []struct {
+		Path      string
+		WantShelf string
+		WantText  []string
+	}{{ // Test 0: The landing points at the general shelf.
+		Path: "/sin", WantShelf: `data-src="/sin/shelf"`, WantText: []string{"Erotic Thriller", "Sex Comedy"},
+	}, { // Test 1: An empty search is the landing.
+		Path: "/sin?q=+++", WantShelf: `data-src="/sin/shelf"`, WantText: []string{"Forbidden Affairs"},
+	}, { // Test 2: A chip carries its slug to the shelf.
+		Path: "/sin?chip=steamy", WantShelf: `data-src="/sin/shelf?chip=steamy"`, WantText: []string{"chip-sin-active"},
+	}, { // Test 3: A free-text mood carries its words to the shelf.
+		Path: "/sin?q=something+steamy", WantShelf: `data-src="/sin/shelf?q=something&#43;steamy"`,
+		WantText: []string{"something steamy"},
+	}, { // Test 4: A person's page shows their header and carries their id.
+		Path: "/sin?person=55", WantShelf: `data-src="/sin/shelf?person=55"`,
+		WantText: []string{"Test Star, after dark", "Full filmography"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			status, body := fetch(t, site, test.Path)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			want := append([]string{
+				"The back room is for adults", "include sexual content", "I'm 18 or older, enter",
+				`id="sin-enter" type="button" hidden`, `id="sin-back" href="/"`, "Take me back",
+				`class="sin-mode sin-locked"`, `name="robots"`, test.WantShelf,
+			}, test.WantText...)
+			for _, w := range want {
+				if !strings.Contains(body, w) {
+					t.Errorf("shell missing %q", w)
+				}
+			}
+			for _, banned := range []string{"Hot Film", "Ranked by heat", "image.tmdb.org/t/p/w342", "localStorage.setItem"} {
+				if strings.Contains(body, banned) {
+					t.Errorf("shell carries %q before the yes", banned)
+				}
+			}
+		})
+	}
+}
+
+// TestSinLeaveClears checks every page outside the back room ends the tab's
+// age yes and deletes the old remembered-forever one, and the back room page
+// itself runs the same script without clearing its own yes.
+func TestSinLeaveClears(t *testing.T) {
+	t.Parallel()
+	site, sinSite := newSite(t), newSinSite(t)
+	for _, page := range []struct {
+		Site *httptest.Server
+		Path string
+	}{{Site: site, Path: "/"}, {Site: site, Path: "/movie?id=1"}, {Site: site, Path: "/globe?id=1"}, {Site: sinSite, Path: "/sin"}} {
+		_, body := fetch(t, page.Site, page.Path)
+		for _, want := range []string{`sessionStorage.removeItem("cinatlas.sin")`, `localStorage.removeItem("cinatlas.sin18")`} {
 			if !strings.Contains(body, want) {
-				t.Errorf("%s missing %q", path, want)
+				t.Errorf("%s missing %s", page.Path, want)
 			}
 		}
-		if strings.Contains(body, "Cold Front") {
-			t.Errorf("%s: war film reached the opening shelf on its rating", path)
-		}
 	}
 }
 
-// TestSinChipShelf checks a chip search keeps the anchored film with its
-// certification and link pack, and culls the war film its R rating alone
-// would have admitted.
-func TestSinChipShelf(t *testing.T) {
+// TestSinShelf checks the shelf behind the gate: the landing and an empty
+// search open on the general shelf with the anchored film on it, a chip
+// keeps the film with its certification and link pack, a person's shelf
+// carries the same film, and a free-text mood ranks it above the cold one.
+// Outside a free-text mood, which only ranks, the war film its R rating alone
+// would admit never appears.
+func TestSinShelf(t *testing.T) {
 	t.Parallel()
 	site := newSinSite(t)
-	status, body := fetch(t, site, "/sin?chip=steamy")
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200", status)
-	}
-	for _, want := range []string{"Hot Film", "NC-17", "parentalguide", "mrskin.com", "movie-censorship.com"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("shelf missing %q", want)
-		}
-	}
-	if strings.Contains(body, "Cold Front") {
-		t.Error("war film reached the shelf on its rating")
+	tests := []struct {
+		Path     string
+		WantText []string
+		RankOnly bool
+	}{{ // Test 0: The landing shelf.
+		Path: "/sin/shelf", WantText: []string{"Ranked by heat", "Hot Film"},
+	}, { // Test 1: An empty search is the landing shelf.
+		Path: "/sin/shelf?q=", WantText: []string{"Ranked by heat", "Hot Film"},
+	}, { // Test 2: A chip shelf with the film's certification and links.
+		Path:     "/sin/shelf?chip=steamy",
+		WantText: []string{"Steamy", "Hot Film", "NC-17", "parentalguide", "mrskin.com", "movie-censorship.com"},
+	}, { // Test 3: A person's shelf.
+		Path: "/sin/shelf?person=55", WantText: []string{"The sinful filmography", "Hot Film", "mrskin.com"},
+	}, { // Test 4: A free-text mood.
+		Path: "/sin/shelf?q=something+steamy", WantText: []string{"Hot Film"}, RankOnly: true,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			status, body := fetch(t, site, test.Path)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			for _, want := range test.WantText {
+				if !strings.Contains(body, want) {
+					t.Errorf("shelf missing %q", want)
+				}
+			}
+			cold := strings.Index(body, "Cold Front")
+			if test.RankOnly && cold >= 0 && cold < strings.Index(body, "Hot Film") {
+				t.Error("cold film ranked above the anchored one")
+			}
+			if !test.RankOnly && cold >= 0 {
+				t.Error("war film reached the shelf on its rating")
+			}
+			if strings.Contains(body, "<html") || strings.Contains(body, "sin-gate") {
+				t.Error("shelf is a whole page, want a fragment")
+			}
+		})
 	}
 }
 
-// TestSinUnknownChip checks a bad slug is a 404, not an empty shelf.
-func TestSinUnknownChip(t *testing.T) {
+// TestSinNotFound checks a bad chip slug or person id is a 404 on both the
+// page and its shelf, not an empty room.
+func TestSinNotFound(t *testing.T) {
 	t.Parallel()
 	site := newSinSite(t)
-	if status, _ := fetch(t, site, "/sin?chip=wholesome"); status != http.StatusNotFound {
-		t.Errorf("status = %d, want 404", status)
-	}
-}
-
-// TestSinPerson checks a person's devil filters their films through the same
-// gate, shows the per-celebrity links, and keeps the war film out.
-func TestSinPerson(t *testing.T) {
-	t.Parallel()
-	site := newSinSite(t)
-	status, body := fetch(t, site, "/sin?person=55")
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200", status)
-	}
-	for _, want := range []string{"Test Star, after dark", "Hot Film", "Full filmography", "mrskin.com"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("person lens missing %q", want)
-		}
-	}
-	if strings.Contains(body, "Cold Front") {
-		t.Error("war film reached the person shelf on its rating")
-	}
-}
-
-// TestSinPersonBadID checks malformed and unknown person ids both 404.
-func TestSinPersonBadID(t *testing.T) {
-	t.Parallel()
-	site := newSinSite(t)
-	for _, path := range []string{"/sin?person=abc", "/sin?person=777"} {
+	for _, path := range []string{
+		"/sin?chip=wholesome", "/sin/shelf?chip=wholesome",
+		"/sin?person=abc", "/sin/shelf?person=abc",
+		"/sin?person=777", "/sin/shelf?person=777",
+	} {
 		if status, _ := fetch(t, site, path); status != http.StatusNotFound {
 			t.Errorf("%s status = %d, want 404", path, status)
 		}
-	}
-}
-
-// TestSinFreeText checks a free-text mood ranks the anchored film above the
-// cold one instead of hiding what the lexicon asked for.
-func TestSinFreeText(t *testing.T) {
-	t.Parallel()
-	site := newSinSite(t)
-	status, body := fetch(t, site, "/sin?q=something+steamy")
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200", status)
-	}
-	hot := strings.Index(body, "Hot Film")
-	if hot < 0 {
-		t.Fatal("free text lost the anchored film")
-	}
-	if cold := strings.Index(body, "Cold Front"); cold >= 0 && cold < hot {
-		t.Error("cold film ranked above the anchored one")
 	}
 }

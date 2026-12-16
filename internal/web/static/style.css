@@ -1977,6 +1977,8 @@ a.chip-sin-active:hover { color: var(--bg); }
 
 /* The age gate: fail closed. Without the click, the room stays shut. */
 
+/* The age gate covers the page with plain background, and the room stays
+   hidden under it until a yes, so nothing behind it shows through. */
 .sin-gate {
   position: fixed;
   inset: 0;
@@ -1985,10 +1987,12 @@ a.chip-sin-active:hover { color: var(--bg); }
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--bg);
 }
+.sin-gate[hidden],
+.sin-gate-actions [hidden] { display: none; }
+.sin-locked main,
+.sin-locked .marquee-lights { visibility: hidden; }
 
 .sin-gate-card {
   max-width: 440px;
