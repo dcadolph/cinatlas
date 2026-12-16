@@ -118,6 +118,42 @@ func TestChipQuery(t *testing.T) {
 	}
 }
 
+// TestChipComedy checks comedies appear only on the Sex Comedy shelf: it pins
+// the Comedy genre and every other chip excludes it.
+func TestChipComedy(t *testing.T) {
+	t.Parallel()
+	for _, chip := range Chips() {
+		q := chip.Query()
+		if chip.Slug == "sex-comedy" {
+			if diff := cmp.Diff([]int{genreComedy}, q.Discover.WithGenres); diff != "" {
+				t.Errorf("sex comedy genres mismatch (-want +got):\n%s", diff)
+			}
+			if len(q.Discover.WithoutGenres) != 0 {
+				t.Errorf("sex comedy excludes %v", q.Discover.WithoutGenres)
+			}
+			continue
+		}
+		if diff := cmp.Diff([]int{genreComedy}, q.Discover.WithoutGenres); diff != "" {
+			t.Errorf("chip %s exclusions mismatch (-want +got):\n%s", chip.Slug, diff)
+		}
+		if len(q.Discover.WithGenres) != 0 {
+			t.Errorf("chip %s pins genres %v", chip.Slug, q.Discover.WithGenres)
+		}
+	}
+}
+
+// TestChipsFillRows checks the shelf count divides by both grid widths, four
+// columns on wide screens and two on a phone, so no row is ever short.
+func TestChipsFillRows(t *testing.T) {
+	t.Parallel()
+	if n := len(Chips()); n%4 != 0 || n%2 != 0 {
+		t.Errorf("%d chips leave a short row in a 4 or 2 column grid", n)
+	}
+	if last := Chips()[len(Chips())-1]; last.Slug != "sex-comedy" {
+		t.Errorf("last chip = %q, want sex-comedy", last.Slug)
+	}
+}
+
 // TestLinks checks the outbound pack: a deterministic parents guide when the
 // IMDB id is known, scoped searches always, and explicit flags on the nudity
 // databases.
@@ -178,7 +214,9 @@ func TestRoomQuery(t *testing.T) {
 	if got.MinScore != DefaultMinScore {
 		t.Errorf("min score = %d, want %d", got.MinScore, DefaultMinScore)
 	}
-	want := tmdb.DiscoverQuery{VoteCountGTE: roomMinVotes, SortBy: sortVoted}
+	want := tmdb.DiscoverQuery{
+		WithoutGenres: []int{genreComedy}, VoteCountGTE: roomMinVotes, SortBy: sortVoted,
+	}
 	if diff := cmp.Diff(want, got.Discover, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("discover mismatch (-want +got):\n%s", diff)
 	}

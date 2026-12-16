@@ -23,6 +23,10 @@ const sortVoted = "vote_count.desc"
 // genreFamily is the TMDB Family genre id, excluded from every sin query.
 const genreFamily = 10751
 
+// genreComedy is the TMDB Comedy genre id. Comedies live only on the Sex
+// Comedy shelf, so a teen romp never ranks beside erotic cinema.
+const genreComedy = 35
+
 // anchors are keyword tags allowed to select a film on their own, weighted by
 // how explicit and how central sex is in a film carrying the tag. Comedy and
 // voyeurism tags weigh least, since fans add them to films with little on
@@ -126,6 +130,8 @@ type Chip struct {
 	MinVotes int
 	// MinScore is the keep bar; zero trusts the chip's terms and only ranks.
 	MinScore int
+	// Comedy makes the shelf comedies only. Every other shelf leaves them out.
+	Comedy bool
 }
 
 // chips is the curated shelf list, in display order.
@@ -178,6 +184,13 @@ var chips = []Chip{{
 	Blurb:    "Desire across the spectrum, ranked by heat.",
 	Terms:    []string{"lgbt", "lesbian relationship", "gay relationship"},
 	MinVotes: 300,
+}, {
+	Slug:     "sex-comedy",
+	Label:    "Sex Comedy",
+	Blurb:    "Raunchy comedies where the joke is sex.",
+	Terms:    []string{"sex comedy"},
+	MinVotes: 300,
+	Comedy:   true,
 }}
 
 // Chips returns the curated shelves in display order.
@@ -215,13 +228,14 @@ const roomMinVotes = 300
 
 // RoomQuery builds the shelf the back room opens on before any search, and
 // the one an empty search returns: every anchor tag, gated at the default bar,
-// best known first.
+// comedies left to their own shelf, best known first.
 func RoomQuery() Query {
 	return Query{
 		Terms: AnchorTerms(),
 		Discover: tmdb.DiscoverQuery{
-			VoteCountGTE: roomMinVotes,
-			SortBy:       sortVoted,
+			WithoutGenres: []int{genreComedy},
+			VoteCountGTE:  roomMinVotes,
+			SortBy:        sortVoted,
 		},
 		MinScore: DefaultMinScore,
 	}
@@ -237,6 +251,11 @@ func (c Chip) Query() Query {
 			SortBy:           sortVoted,
 		},
 		MinScore: c.MinScore,
+	}
+	if c.Comedy {
+		q.Discover.WithGenres = []int{genreComedy}
+	} else {
+		q.Discover.WithoutGenres = []int{genreComedy}
 	}
 	if c.YearFrom > 0 {
 		q.Discover.ReleaseDateGTE = fmt.Sprintf("%04d-01-01", c.YearFrom)
