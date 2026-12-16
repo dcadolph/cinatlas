@@ -109,6 +109,9 @@ func TestWaitIdle(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			server := newTestServer(t)
+			// The clock starts before the release timer, so a lookup released
+			// after ReleaseIn is never measured as a shorter wait.
+			start := time.Now()
 			if test.Busy {
 				release := make(chan struct{})
 				timer := time.AfterFunc(test.ReleaseIn, func() { close(release) })
@@ -125,7 +128,6 @@ func TestWaitIdle(t *testing.T) {
 					time.Sleep(time.Millisecond)
 				}
 			}
-			start := time.Now()
 			server.waitIdle(t.Context(), test.Limit, 10*time.Millisecond)
 			got := time.Since(start)
 			if got < test.WantAtLeast || got >= test.WantBelow {
