@@ -7,42 +7,36 @@ import (
 	"github.com/dcadolph/cinatlas/internal/locate"
 )
 
-// shortAnswer is a title's places as found while a source failed, and when
-// they were found.
-type shortAnswer struct {
-	// located holds the places the working sources gave.
+// placeAnswer is a title's places and when the sources were asked for them.
+type placeAnswer struct {
+	// located holds the places found, marked partial when a source failed.
 	located *locate.Located
 	// at is when the sources were last asked.
 	at time.Time
 }
 
-// locateTitle returns the places for imdbID. A remembered short answer is
-// returned without waiting on the sources, so while one is jammed each title
-// shows what the others found. Once the answer is partialRefresh old, one
-// background lookup asks the sources again, and readers keep the old answer
-// until it ends.
+// locateTitle returns the places for imdbID. A remembered answer is returned
+// without asking the sources, so a globe asked again costs no decoding or
+// mining, and while a source is jammed each title shows what the others
+// found. Once a short answer is partialRefresh old, one background lookup
+// asks the sources again, and readers keep the old answer until it ends.
 func (s *Server) locateTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
-	if short, ok := s.partials.Get(imdbID); ok {
-		if s.partials.now().Sub(short.at) >= partialRefresh {
+	if answer, ok := s.answers.Get(imdbID); ok {
+		if answer.located.Partial && s.answers.now().Sub(answer.at) >= partialRefresh {
 			s.refreshTitle(imdbID)
 		}
-		return short.located, nil
+		return answer.located, nil
 	}
 	return s.lookupTitle(ctx, imdbID)
 }
 
-// lookupTitle asks the sources for imdbID's places, remembering a short
-// answer and forgetting any earlier one once the answer is complete.
+// lookupTitle asks the sources for imdbID's places and remembers the answer.
 func (s *Server) lookupTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
 	located, err := s.locator.Locate(ctx, imdbID)
 	if err != nil {
 		return nil, err
 	}
-	if located.Partial {
-		s.partials.Put(imdbID, shortAnswer{located: located, at: s.partials.now()})
-	} else {
-		s.partials.Delete(imdbID)
-	}
+	s.answers.Put(imdbID, placeAnswer{located: located, at: s.answers.now()})
 	return located, nil
 }
 
@@ -67,8 +61,8 @@ func (s *Server) refreshTitle(imdbID string) {
 		defer cancel()
 		if _, err := s.lookupTitle(ctx, imdbID); err != nil {
 			s.log.Warn("place refresh failed", "imdbId", imdbID, "err", err)
-			if short, ok := s.partials.Get(imdbID); ok {
-				s.partials.Put(imdbID, shortAnswer{located: short.located, at: s.partials.now()})
+			if answer, ok := s.answers.Get(imdbID); ok {
+				s.answers.Put(imdbID, placeAnswer{located: answer.located, at: s.answers.now()})
 			}
 		}
 	}()

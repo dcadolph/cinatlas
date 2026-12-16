@@ -76,9 +76,10 @@ type Server struct {
 	pinsBudget time.Duration
 	// failed remembers titles whose location lookup just failed.
 	failed *memo[struct{}]
-	// partials remembers titles whose places came back short, so a jammed
-	// source does not hold every visit up.
-	partials *memo[shortAnswer]
+	// answers remembers each title's places, so a globe asked again does not
+	// decode and mine every title anew, and a jammed source does not hold
+	// every visit up.
+	answers *memo[placeAnswer]
 	// refreshMu guards refreshing.
 	refreshMu sync.Mutex
 	// refreshing marks the titles whose short answer is being looked up
@@ -133,7 +134,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		log:          log,
 		pinsBudget:   pinsBudget,
 		failed:       newMemo[struct{}](failMemoTTL),
-		partials:     newMemo[shortAnswer](partialKeep),
+		answers:      newMemo[placeAnswer](answerKeep),
 		refreshing:   make(map[string]bool),
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 	}, nil
@@ -1086,9 +1087,9 @@ const (
 	// partialRefresh is how old a title's short answer gets before its
 	// sources are asked again in the background.
 	partialRefresh = 10 * time.Minute
-	// partialKeep is how long a short answer stands in at most, refreshed or
-	// not.
-	partialKeep = 24 * time.Hour
+	// answerKeep is how long a title's places are remembered at most,
+	// refreshed or not.
+	answerKeep = 24 * time.Hour
 )
 
 // globeData is everything the movie globe page needs.

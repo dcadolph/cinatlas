@@ -19,21 +19,23 @@ func waitRefreshes(t *testing.T, server *Server) {
 	}
 }
 
-// TestLocateTitleRemembersPartial checks a short answer stands in for its
-// title, and is refreshed in the background once partialRefresh passes, while
-// a complete one is asked for again at every visit.
-func TestLocateTitleRemembersPartial(t *testing.T) {
+// TestLocateTitleRemembers checks a title's answer is remembered, and that a
+// short one is refreshed in the background once partialRefresh passes while
+// a complete one is not.
+func TestLocateTitleRemembers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		Partial     bool
 		After       time.Duration
 		WantCalls   int32
 		WantPartial bool
-	}{{ // Test 0: A complete answer is looked up at every ask.
-		Partial: false, After: time.Minute, WantCalls: 2, WantPartial: false,
-	}, { // Test 1: A short answer is remembered and still marked short.
+	}{{ // Test 0: A complete answer is remembered.
+		Partial: false, After: time.Minute, WantCalls: 1, WantPartial: false,
+	}, { // Test 1: A complete answer is not refreshed once old.
+		Partial: false, After: partialRefresh, WantCalls: 1, WantPartial: false,
+	}, { // Test 2: A short answer is remembered and still marked short.
 		Partial: true, After: time.Minute, WantCalls: 1, WantPartial: true,
-	}, { // Test 2: An old short answer is still returned while a refresh runs.
+	}, { // Test 3: An old short answer is still returned while a refresh runs.
 		Partial: true, After: partialRefresh, WantCalls: 2, WantPartial: true,
 	}}
 	for testNum, test := range tests {
@@ -43,11 +45,11 @@ func TestLocateTitleRemembersPartial(t *testing.T) {
 			server := newTestServer(t)
 			server.locator = atlas
 			start := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
-			server.partials.now = func() time.Time { return start }
+			server.answers.now = func() time.Time { return start }
 			if _, err := server.locateTitle(t.Context(), "tt0113277"); err != nil {
 				t.Fatalf("first lookup: %v", err)
 			}
-			server.partials.now = func() time.Time { return start.Add(test.After) }
+			server.answers.now = func() time.Time { return start.Add(test.After) }
 			located, err := server.locateTitle(t.Context(), "tt0113277")
 			if err != nil {
 				t.Fatalf("second lookup: %v", err)
@@ -72,13 +74,13 @@ func TestLocateTitleRefreshCompletes(t *testing.T) {
 	server := newTestServer(t)
 	server.locator = testAtlas{calls: calls, partial: true}
 	start := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
-	server.partials.now = func() time.Time { return start }
+	server.answers.now = func() time.Time { return start }
 	if _, err := server.locateTitle(t.Context(), "tt0113277"); err != nil {
 		t.Fatalf("first lookup: %v", err)
 	}
 	release := make(chan struct{})
 	server.locator = testAtlas{calls: calls, release: release}
-	server.partials.now = func() time.Time { return start.Add(partialRefresh) }
+	server.answers.now = func() time.Time { return start.Add(partialRefresh) }
 	for range 3 {
 		located, err := server.locateTitle(t.Context(), "tt0113277")
 		if err != nil {
@@ -97,7 +99,7 @@ func TestLocateTitleRefreshCompletes(t *testing.T) {
 	if located.Partial {
 		t.Error("lookup after refresh Partial = true, want the complete answer")
 	}
-	if got := calls.Load(); got != 3 {
-		t.Errorf("lookups = %d, want 3: the first, one refresh, and the last", got)
+	if got := calls.Load(); got != 2 {
+		t.Errorf("lookups = %d, want 2: the first and one refresh", got)
 	}
 }

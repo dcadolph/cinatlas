@@ -5,9 +5,14 @@ import (
 	"time"
 )
 
-// memoPrune is the size past which a new entry first clears the expired
-// ones, so a memo cannot grow without bound.
-const memoPrune = 1024
+const (
+	// memoPrune is the size past which a new entry first clears the expired
+	// ones.
+	memoPrune = 1024
+	// memoMax caps the entries, so a memo cannot grow without bound. Past it
+	// a new entry drops arbitrary others.
+	memoMax = 8192
+)
 
 // memoEntry is one remembered value and the time it is forgotten.
 type memoEntry[T any] struct {
@@ -64,6 +69,12 @@ func (m *memo[T]) Put(key string, value T) {
 				delete(m.entries, k)
 			}
 		}
+	}
+	for k := range m.entries {
+		if len(m.entries) < memoMax {
+			break
+		}
+		delete(m.entries, k)
 	}
 	m.entries[key] = memoEntry[T]{value: value, until: now.Add(m.ttl)}
 }

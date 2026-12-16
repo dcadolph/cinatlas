@@ -70,3 +70,17 @@ func TestMemoPrunesExpired(t *testing.T) {
 		t.Errorf("entries = %d, want 1", got)
 	}
 }
+
+func TestMemoCapsEntries(t *testing.T) {
+	t.Parallel()
+	m := newMemo[struct{}](time.Hour)
+	for i := range memoMax + 10 {
+		m.Put(fmt.Sprintf("tt%d", i), struct{}{})
+	}
+	if got := len(m.entries); got > memoMax {
+		t.Errorf("entries = %d, want at most %d", got, memoMax)
+	}
+	if _, ok := m.Get(fmt.Sprintf("tt%d", memoMax+9)); !ok {
+		t.Error("newest entry was dropped, want it kept")
+	}
+}
