@@ -51,7 +51,7 @@ func TestScore(t *testing.T) {
 			if got := Score(test.In); got != test.WantScore {
 				t.Errorf("Score(%v) = %d, want %d", test.In, got, test.WantScore)
 			}
-			if _, peak := heat(test.In); peak != test.WantPeak {
+			if peak := heat(test.In).peak; peak != test.WantPeak {
 				t.Errorf("heat(%v) peak = %d, want %d", test.In, peak, test.WantPeak)
 			}
 		})
@@ -211,8 +211,8 @@ func TestRoomQuery(t *testing.T) {
 	if diff := cmp.Diff(AnchorTerms(), got.Terms); diff != "" {
 		t.Errorf("terms mismatch (-want +got):\n%s", diff)
 	}
-	if got.MinScore != DefaultMinScore {
-		t.Errorf("min score = %d, want %d", got.MinScore, DefaultMinScore)
+	if got.MinScore != roomMinScore || !got.Strong {
+		t.Errorf("min score = %d strong = %v, want %d and strong", got.MinScore, got.Strong, roomMinScore)
 	}
 	want := tmdb.DiscoverQuery{
 		WithoutGenres: []int{genreComedy}, VoteCountGTE: roomMinVotes, SortBy: sortVoted,

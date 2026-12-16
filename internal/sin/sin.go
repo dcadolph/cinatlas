@@ -82,31 +82,54 @@ func AnchorTerms() []string {
 	return terms
 }
 
+// strongAnchor is the weight at which one anchor alone carries a film onto
+// the opening shelf.
+const strongAnchor = 4
+
 // Score rates a film's keyword tags against the vocabulary. Boosters count
 // only when an anchor is present, so theme-adjacent dramas score zero and the
 // heat ordering stays honest.
 func Score(keywords []string) int {
-	score, _ := heat(keywords)
-	return score
+	return heat(keywords).score
 }
 
-// heat returns a film's score and its strongest single anchor weight, which
-// breaks score ties in favor of the more explicit film.
-func heat(keywords []string) (score, peak int) {
+// heatScore is a film's heat with the facts the shelf rules read from it.
+type heatScore struct {
+	// score is the anchor weights plus at most one booster point.
+	score int
+	// peak is the strongest single anchor weight, which breaks score ties in
+	// favor of the more explicit film.
+	peak int
+	// anchors counts the different anchor tags the film carries.
+	anchors int
+}
+
+// heat scores a film's keyword tags.
+func heat(keywords []string) heatScore {
+	var h heatScore
 	boosted := false
 	for _, k := range keywords {
 		weight := anchors[k]
-		score += weight
-		peak = max(peak, weight)
+		if weight > 0 {
+			h.anchors++
+		}
+		h.score += weight
+		h.peak = max(h.peak, weight)
 		boosted = boosted || boosters[k]
 	}
-	if score == 0 {
-		return 0, 0
+	if h.score == 0 {
+		return heatScore{}
 	}
 	if boosted {
-		score++
+		h.score++
 	}
-	return score, peak
+	return h
+}
+
+// strong reports whether the score rests on one anchor of weight
+// strongAnchor or more, or on two different anchors. Boosters never count.
+func (h heatScore) strong() bool {
+	return h.peak >= strongAnchor || h.anchors >= 2
 }
 
 // Chip is one curated shelf behind the devil: a label, the keyword terms its
@@ -226,9 +249,14 @@ func PersonQuery(personID int) Query {
 // lands on films they may have heard of.
 const roomMinVotes = 300
 
+// roomMinScore is the opening shelf's score bar, one above the default, so a
+// single mild tag never opens the room.
+const roomMinScore = 3
+
 // RoomQuery builds the shelf the back room opens on before any search, and
-// the one an empty search returns: every anchor tag, gated at the default bar,
-// comedies left to their own shelf, best known first.
+// the one an empty search returns: every anchor tag, a raised bar, strong
+// anchors required, comedies left to their own shelf, best known first. When
+// fewer than a full shelf qualify, it shows fewer.
 func RoomQuery() Query {
 	return Query{
 		Terms: AnchorTerms(),
@@ -237,7 +265,8 @@ func RoomQuery() Query {
 			VoteCountGTE:  roomMinVotes,
 			SortBy:        sortVoted,
 		},
-		MinScore: DefaultMinScore,
+		MinScore: roomMinScore,
+		Strong:   true,
 	}
 }
 

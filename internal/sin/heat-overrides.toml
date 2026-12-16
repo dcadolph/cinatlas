@@ -1,0 +1,8 @@
+# Hand-kept heat points for films TMDB under-tags. Each entry adds its points to the
+# film's score and counts as an anchor on the opening shelf. Only the owner adds entries.
+
+[[film]]
+tmdb_id = 152584
+title = "Blue Is the Warmest Color"
+points = 4
+reason = "explicit sex scenes, lightly tagged on TMDB"

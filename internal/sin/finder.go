@@ -33,6 +33,9 @@ type Query struct {
 	// MinScore culls films scoring below it; zero keeps every candidate and
 	// lets the score order the shelf instead of gating it.
 	MinScore int
+	// Strong also culls films whose score does not rest on one anchor of
+	// weight strongAnchor or more, two different anchors, or a hand list entry.
+	Strong bool
 }
 
 // Result is one passing film with its heat and outbound references.
@@ -98,7 +101,7 @@ func (f *Finder) Find(ctx context.Context, query Query) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	results := f.evaluate(ctx, candidates, query.MinScore)
+	results := f.evaluate(ctx, candidates, query)
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].Score != results[j].Score {
 			return results[i].Score > results[j].Score
@@ -184,9 +187,9 @@ func (f *Finder) candidates(ctx context.Context, query tmdb.DiscoverQuery) ([]mo
 	return unique, nil
 }
 
-// evaluate hydrates and scores every candidate concurrently, keeping films at
-// or above the bar with their links attached.
-func (f *Finder) evaluate(ctx context.Context, candidates []model.Movie, minScore int) []Result {
+// evaluate hydrates and scores every candidate concurrently, keeping films
+// that pass the query's bars with their links attached.
+func (f *Finder) evaluate(ctx context.Context, candidates []model.Movie, query Query) []Result {
 	var mu sync.Mutex
 	var results []Result
 
@@ -202,7 +205,7 @@ func (f *Finder) evaluate(ctx context.Context, candidates []model.Movie, minScor
 		go func(m model.Movie) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			result, ok := f.score(ctx, m, minScore)
+			result, ok := f.score(ctx, m, query)
 			if !ok {
 				return
 			}
@@ -215,15 +218,19 @@ func (f *Finder) evaluate(ctx context.Context, candidates []model.Movie, minScor
 	return results
 }
 
-// score hydrates one candidate's themes and returns it when it clears the bar.
-func (f *Finder) score(ctx context.Context, m model.Movie, minScore int) (Result, bool) {
+// score hydrates one candidate's themes, adds any hand list points, and
+// returns it when it clears the query's bars. A hand list entry stands in for
+// the strong anchor TMDB's tags lack.
+func (f *Finder) score(ctx context.Context, m model.Movie, query Query) (Result, bool) {
 	themes, err := f.tmdb.MovieThemes(ctx, m.TMDBID)
 	if err != nil {
 		f.log.Error("sin theme fetch failed", "id", m.TMDBID, "err", err)
 		return Result{}, false
 	}
-	score, peak := heat(themes.Keywords)
-	if score < minScore {
+	h := heat(themes.Keywords)
+	listed, ok := overrides[m.TMDBID]
+	score := h.score + listed.Points
+	if score < query.MinScore || (query.Strong && !h.strong() && !ok) {
 		return Result{}, false
 	}
 	m.Certification = themes.Certification
@@ -232,7 +239,7 @@ func (f *Finder) score(ctx context.Context, m model.Movie, minScore int) (Result
 	return Result{
 		Movie: m,
 		Score: score,
-		peak:  peak,
+		peak:  h.peak,
 		Links: Links(m.Title, m.Year, themes.IMDBID),
 		votes: themes.Votes,
 	}, true
