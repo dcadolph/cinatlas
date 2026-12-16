@@ -43,7 +43,10 @@ type Result struct {
 	Score int
 	// Links are the outbound references for the film.
 	Links []Link
-	// votes breaks score ties by fame without exposing a display field.
+	// peak is the film's strongest single anchor weight, the first score
+	// tiebreak.
+	peak int
+	// votes breaks remaining ties by fame without exposing a display field.
 	votes int
 }
 
@@ -80,7 +83,8 @@ func New(client *tmdb.HTTPClient, log *slog.Logger) *Finder {
 }
 
 // Find runs one sin query: discover candidates on the resolved terms, hydrate
-// each film's tags, score, cull, and rank hottest first.
+// each film's tags, score, cull, and rank hottest first, then by strongest
+// tag, then by votes.
 func (f *Finder) Find(ctx context.Context, query Query) ([]Result, error) {
 	discover := query.Discover
 	discover.WithKeywords = append(discover.WithKeywords, f.resolveTerms(ctx, query.Terms)...)
@@ -98,6 +102,9 @@ func (f *Finder) Find(ctx context.Context, query Query) ([]Result, error) {
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].Score != results[j].Score {
 			return results[i].Score > results[j].Score
+		}
+		if results[i].peak != results[j].peak {
+			return results[i].peak > results[j].peak
 		}
 		return results[i].votes > results[j].votes
 	})
@@ -215,8 +222,8 @@ func (f *Finder) score(ctx context.Context, m model.Movie, minScore int) (Result
 		f.log.Error("sin theme fetch failed", "id", m.TMDBID, "err", err)
 		return Result{}, false
 	}
-	heat := Score(themes.Keywords)
-	if heat < minScore {
+	score, peak := heat(themes.Keywords)
+	if score < minScore {
 		return Result{}, false
 	}
 	m.Certification = themes.Certification
@@ -224,7 +231,8 @@ func (f *Finder) score(ctx context.Context, m model.Movie, minScore int) (Result
 	m.IMDBURL = imdb.TitleURL(themes.IMDBID)
 	return Result{
 		Movie: m,
-		Score: heat,
+		Score: score,
+		peak:  peak,
 		Links: Links(m.Title, m.Year, themes.IMDBID),
 		votes: themes.Votes,
 	}, true

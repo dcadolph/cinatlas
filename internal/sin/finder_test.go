@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
@@ -129,6 +131,47 @@ func TestFindRankOnly(t *testing.T) {
 		if got[i].Movie.Title != title {
 			t.Errorf("rank %d = %q, want %q", i, got[i].Movie.Title, title)
 		}
+	}
+}
+
+// TestFindPeakBreaksTies checks films with equal scores rank by their
+// strongest tag before votes, so one explicit tag beats a stack of mild ones.
+func TestFindPeakBreaksTies(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/keyword", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[{"id":501,"name":"eroticism"}]}`))
+	})
+	mux.HandleFunc("/discover/movie", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") != "" {
+			_, _ = w.Write([]byte(`{"results":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[
+			{"id":41,"title":"Mild Stack","release_date":"2001-01-01"},
+			{"id":42,"title":"One Explicit","release_date":"2002-01-01"}]}`))
+	})
+	mux.HandleFunc("/movie/41", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":41,"vote_count":9000,
+			"keywords":{"keywords":[{"name":"Nudity"},{"name":"Sex Scene"},{"name":"Voyeurism"}]}}`))
+	})
+	mux.HandleFunc("/movie/42", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":42,"vote_count":100,
+			"keywords":{"keywords":[{"name":"Unsimulated Sex"}]}}`))
+	})
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+
+	got, err := newFinder(t, backend).Find(context.Background(), Query{Terms: []string{"eroticism"}})
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	var titles []string
+	for _, r := range got {
+		titles = append(titles, fmt.Sprintf("%s %d", r.Movie.Title, r.Score))
+	}
+	if diff := cmp.Diff([]string{"One Explicit 5", "Mild Stack 5"}, titles); diff != "" {
+		t.Errorf("order mismatch (-want +got):\n%s", diff)
 	}
 }
 

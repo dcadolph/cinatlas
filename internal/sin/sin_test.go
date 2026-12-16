@@ -12,28 +12,47 @@ import (
 )
 
 // TestScore checks the anchor and booster arithmetic, above all the guarantee
-// that violence-only R films and theme-adjacent dramas score zero.
+// that violence-only R films and theme-adjacent dramas score zero, and the
+// design's acceptance scores for films on the opening shelf.
 func TestScore(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		WantScore int
+		WantPeak  int
 		In        []string
 	}{{ // Test 0: A war film's tags carry nothing, whatever it is rated.
-		In: []string{"world war ii", "normandy", "omaha beach", "self sacrifice"}, WantScore: 0,
+		In: []string{"world war ii", "normandy", "omaha beach", "self sacrifice"}, WantScore: 0, WantPeak: 0,
 	}, { // Test 1: An erotic thriller stacks anchors and a booster.
-		In: []string{"eroticism", "female nudity", "sex scene", "seduction"}, WantScore: 8,
+		In: []string{"eroticism", "female nudity", "sex scene", "seduction"}, WantScore: 8, WantPeak: 3,
 	}, { // Test 2: Booster-only tags never qualify, so a divorce drama stays out.
-		In: []string{"adultery", "infidelity", "divorce"}, WantScore: 0,
+		In: []string{"adultery", "infidelity", "divorce"}, WantScore: 0, WantPeak: 0,
 	}, { // Test 3: One anchor unlocks the boosters.
-		In: []string{"nudity", "affair"}, WantScore: 3,
+		In: []string{"nudity", "affair"}, WantScore: 3, WantPeak: 2,
 	}, { // Test 4: No tags, no heat.
-		In: nil, WantScore: 0,
+		In: nil, WantScore: 0, WantPeak: 0,
+	}, { // Test 5: Boosters add one point in total, however many there are.
+		In:        []string{"nudity", "affair", "adultery", "seduction", "infidelity"},
+		WantScore: 3, WantPeak: 2,
+	}, { // Test 6: Nymphomaniac's explicit tags put it on top.
+		In: []string{"softcore", "unsimulated sex"}, WantScore: 10, WantPeak: 5,
+	}, { // Test 7: Basic Instinct.
+		In: []string{"eroticism", "striptease", "erotic thriller"}, WantScore: 9, WantPeak: 4,
+	}, { // Test 8: Knock Knock's five affair tags add one point, not five.
+		In: []string{
+			"adultery", "infidelity", "eroticism", "seduction", "extramarital affair", "erotic thriller",
+		},
+		WantScore: 8, WantPeak: 4,
+	}, { // Test 9: American Pie's comedy and voyeurism tags barely register.
+		In: []string{"sex comedy", "voyeurism"}, WantScore: 2, WantPeak: 1,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			if got := Score(test.In); got != test.WantScore {
 				t.Errorf("Score(%v) = %d, want %d", test.In, got, test.WantScore)
+			}
+			if _, peak := heat(test.In); peak != test.WantPeak {
+				t.Errorf("heat(%v) peak = %d, want %d", test.In, peak, test.WantPeak)
 			}
 		})
 	}
