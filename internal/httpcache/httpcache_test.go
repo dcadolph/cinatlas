@@ -1,8 +1,10 @@
 package httpcache
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 // newBackend returns a test server that counts hits and serves the given response.
@@ -41,6 +46,21 @@ func get(t *testing.T, rt http.RoundTripper, rawURL string) string {
 		t.Fatalf("read body: %v", err)
 	}
 	return string(b)
+}
+
+// entryCap returns a byte cap that fits two and a half cache entries of
+// roughly entryBytes each, as the sweep counts them: in whole disk blocks.
+func entryCap(t *testing.T, entryBytes int) int64 {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "probe")
+	if err := os.WriteFile(probe, []byte(strings.Repeat("a", entryBytes)), 0o644); err != nil {
+		t.Fatalf("write probe: %v", err)
+	}
+	info, err := os.Stat(probe)
+	if err != nil {
+		t.Fatalf("stat probe: %v", err)
+	}
+	return diskSize(info) * 5 / 2
 }
 
 // TestHitServesFromCache checks the second identical GET never reaches the backend.
@@ -172,7 +192,7 @@ func TestSweepEvictsOldestOverCap(t *testing.T) {
 	srv, hits := newBackend(t, http.StatusOK, body)
 	dir := t.TempDir()
 	// Roughly 1.4 KB per stored entry; the cap fits two entries, not three.
-	tr := New(dir, time.Hour, WithMaxBytes(3000), WithSweepEvery(0))
+	tr := New(dir, time.Hour, WithMaxBytes(entryCap(t, 1400)), WithSweepEvery(0))
 
 	backdate := func(rawURL string, age time.Duration) {
 		parsed, err := url.Parse(rawURL)
@@ -245,7 +265,7 @@ func TestSweepThrottled(t *testing.T) {
 	srv, _ := newBackend(t, http.StatusOK, strings.Repeat("a", 1000))
 	dir := t.TempDir()
 	// Roughly 1.4 KB per stored entry; the cap fits two entries, not three.
-	tr := New(dir, 24*time.Hour, WithMaxBytes(3000), WithSweepEvery(time.Minute))
+	tr := New(dir, 24*time.Hour, WithMaxBytes(entryCap(t, 1400)), WithSweepEvery(time.Minute))
 	var offset atomic.Int64
 	start := time.Now()
 	tr.now = func() time.Time { return start.Add(time.Duration(offset.Load())) }
@@ -382,4 +402,172 @@ func TestSweepKeepsLongestWindow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSweepCountsDiskBlocks checks the cap counts the blocks entries take on
+// disk, not their bytes: three tiny entries hold three blocks, so a cap of two
+// and a half blocks keeps only two of them.
+func TestSweepCountsDiskBlocks(t *testing.T) {
+	t.Parallel()
+	srv, hits := newBackend(t, http.StatusOK, "x")
+	dir := t.TempDir()
+	tr := New(dir, time.Hour, WithMaxBytes(entryCap(t, 1)), WithSweepEvery(0))
+	for _, p := range []string{"/a", "/b", "/c"} {
+		get(t, tr, srv.URL+p)
+	}
+	entries, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		t.Fatalf("glob: %v", err)
+	}
+	if diff := cmp.Diff(2, len(entries)); diff != "" {
+		t.Errorf("entries kept mismatch (-want +got):\n%s", diff)
+	}
+	if n := hits.Load(); n != 3 {
+		t.Errorf("backend hits = %d, want 3", n)
+	}
+}
+
+// TestSweepKeepsVolumeFree checks the sweep evicts the oldest entries until
+// the volume holds its free floor of space and file slots, and leaves the
+// cache alone when there is no floor or the volume cannot be measured.
+func TestSweepKeepsVolumeFree(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantKept []string
+		StatErr  error
+		Volume   volume
+		MinFree  float64
+	}{{ // Test 0: Room to spare keeps every entry.
+		Volume:   volume{freeBytes: 500, totalBytes: 1000, freeFiles: 50, totalFiles: 100},
+		MinFree:  0.1,
+		WantKept: []string{"/a", "/b", "/c"},
+	}, { // Test 1: Two slots short evicts the two oldest entries.
+		Volume:   volume{freeBytes: 500, totalBytes: 1000, freeFiles: 8, totalFiles: 100},
+		MinFree:  0.1,
+		WantKept: []string{"/c"},
+	}, { // Test 2: One byte short evicts only the oldest entry.
+		Volume:   volume{freeBytes: 99, totalBytes: 1000, freeFiles: 50, totalFiles: 100},
+		MinFree:  0.1,
+		WantKept: []string{"/b", "/c"},
+	}, { // Test 3: A full volume evicts every entry it can.
+		Volume:   volume{freeBytes: 0, totalBytes: 1 << 40, freeFiles: 0, totalFiles: 100},
+		MinFree:  0.1,
+		WantKept: nil,
+	}, { // Test 4: No floor ignores a full volume.
+		Volume:   volume{freeBytes: 0, totalBytes: 1000, freeFiles: 0, totalFiles: 100},
+		MinFree:  0,
+		WantKept: []string{"/a", "/b", "/c"},
+	}, { // Test 5: A volume that cannot be measured keeps every entry.
+		StatErr:  errors.ErrUnsupported,
+		MinFree:  0.1,
+		WantKept: []string{"/a", "/b", "/c"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newBackend(t, http.StatusOK, "x")
+			dir := t.TempDir()
+			tr := New(dir, time.Hour, WithMaxBytes(0), WithSweepEvery(0))
+			paths := []string{"/a", "/b", "/c"}
+			for i, p := range paths {
+				get(t, tr, srv.URL+p)
+				when := time.Now().Add(time.Duration(i-len(paths)) * time.Minute)
+				if err := os.Chtimes(entryPath(t, dir, srv.URL+p), when, when); err != nil {
+					t.Fatalf("backdate: %v", err)
+				}
+			}
+			tr.minFree = test.MinFree
+			tr.statVolume = func(string) (volume, error) { return test.Volume, test.StatErr }
+			tr.sweep(time.Now(), slog.New(slog.DiscardHandler))
+			var kept []string
+			for _, p := range paths {
+				if _, err := os.Stat(entryPath(t, dir, srv.URL+p)); err == nil {
+					kept = append(kept, p)
+				}
+			}
+			if diff := cmp.Diff(test.WantKept, kept, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("kept mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestFailedStoreStillSweeps checks a store that cannot write still runs the
+// sweep, since on a full disk every store fails and only a sweep makes room.
+func TestFailedStoreStillSweeps(t *testing.T) {
+	t.Parallel()
+	srv, _ := newBackend(t, http.StatusOK, "x")
+	dir := t.TempDir()
+	tr := New(dir, time.Hour, WithMinFree(0.1), WithSweepEvery(0))
+	var sweeps atomic.Int64
+	tr.statVolume = func(string) (volume, error) {
+		sweeps.Add(1)
+		return volume{freeBytes: 1, totalBytes: 1, freeFiles: 1, totalFiles: 1}, nil
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if got := get(t, tr, srv.URL+"/a"); got != "x" {
+		t.Errorf("body = %q, want %q", got, "x")
+	}
+	if diff := cmp.Diff(int64(1), sweeps.Load()); diff != "" {
+		t.Errorf("sweeps mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestVolumeShortfall checks the bytes and file slots a volume must free to
+// keep a fraction of each free.
+func TestVolumeShortfall(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Volume    volume
+		Fraction  float64
+		WantBytes int64
+		WantFiles int64
+	}{{ // Test 0: Enough room needs nothing.
+		Volume: volume{freeBytes: 300, totalBytes: 1000, freeFiles: 30, totalFiles: 100}, Fraction: 0.1,
+	}, { // Test 1: Exactly at the floor needs nothing.
+		Volume: volume{freeBytes: 100, totalBytes: 1000, freeFiles: 10, totalFiles: 100}, Fraction: 0.1,
+	}, { // Test 2: Below the floor needs the difference.
+		Volume: volume{freeBytes: 40, totalBytes: 1000, freeFiles: 3, totalFiles: 100}, Fraction: 0.1,
+		WantBytes: 60, WantFiles: 7,
+	}, { // Test 3: An empty volume report needs nothing.
+		Fraction: 0.1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			bytes, files := test.Volume.shortfall(test.Fraction)
+			if diff := cmp.Diff([2]int64{test.WantBytes, test.WantFiles}, [2]int64{bytes, files}); diff != "" {
+				t.Errorf("shortfall mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestStatVolume checks the live measure of a real directory reports a
+// filesystem with room in it.
+func TestStatVolume(t *testing.T) {
+	t.Parallel()
+	v, err := statVolume(t.TempDir())
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("platform cannot measure volumes")
+	}
+	if err != nil {
+		t.Fatalf("statVolume: %v", err)
+	}
+	if v.totalBytes == 0 || v.freeBytes > v.totalBytes || v.freeFiles > v.totalFiles {
+		t.Errorf("implausible volume: %+v", v)
+	}
+}
+
+// entryPath returns the cache file path for a URL in dir.
+func entryPath(t *testing.T, dir, rawURL string) string {
+	t.Helper()
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	return filepath.Join(dir, cacheKey(parsed)+".json")
 }

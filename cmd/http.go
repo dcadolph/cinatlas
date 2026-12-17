@@ -53,6 +53,11 @@ const triggerCacheMaxBytes = 64 << 20
 // well under the small ephemeral disks hosting platforms give containers.
 const defaultCacheMaxMB = 512
 
+// cacheMinFree is the share of the cache volume's space and file slots the
+// shared cache keeps free. A cap on the cache's own bytes did not stop the
+// 3 GB volume from filling.
+const cacheMinFree = 0.10
+
 // newHTTPClient returns the shared HTTP client with the disk cache installed.
 // Wikipedia and Wikidata each get their own throttle under the cache, so only
 // requests the cache cannot answer wait for a slot, and a pause one asks for
@@ -63,6 +68,7 @@ func newHTTPClient(opt options) *http.Client {
 	throttled := throttle.New(throttle.New(refusals, wikipedia.Host), wikidataHost)
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
+		httpcache.WithMinFree(cacheMinFree),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
 		httpcache.WithBase(throttled),
 	}

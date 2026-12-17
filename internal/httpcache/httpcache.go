@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -51,10 +52,21 @@ func WithRefresh(refresh bool) Option {
 	return func(t *Transport) { t.refresh = refresh }
 }
 
-// WithMaxBytes caps the cache directory at n bytes, evicting oldest entries
-// first. Zero or negative disables the cap.
+// WithMaxBytes caps the space the cache's entries take on disk at n bytes,
+// counting whole blocks, evicting oldest entries first. Zero or negative
+// disables the cap.
 func WithMaxBytes(n int64) Option {
 	return func(t *Transport) { t.maxBytes = n }
+}
+
+// WithMinFree makes each sweep keep fraction of the cache volume's space and
+// file slots free, evicting the oldest entries until it does. Counting the
+// cache's own bytes cannot see a disk filled by block rounding, by running
+// out of file slots, or by other files, so the volume itself is the measure.
+// Zero or negative turns the check off, and so does a platform that cannot
+// measure its volumes.
+func WithMinFree(fraction float64) Option {
+	return func(t *Transport) { t.minFree = fraction }
 }
 
 // WithSweepEvery spaces sweeps at least d apart and runs them in the
@@ -106,8 +118,15 @@ type Transport struct {
 	hostTTL map[string]time.Duration
 	// pathTTL maps a URL path suffix to its own, shorter freshness window.
 	pathTTL map[string]time.Duration
-	// maxBytes bounds the directory size; zero or negative means no cap.
+	// maxBytes bounds the space the directory's entries take on disk; zero or
+	// negative means no cap.
 	maxBytes int64
+	// minFree is the fraction of the volume's space and file slots a sweep
+	// keeps free; zero or negative means no floor.
+	minFree float64
+	// statVolume measures the volume holding the directory, overridable in
+	// tests.
+	statVolume func(dir string) (volume, error)
 	// refresh bypasses cache reads while still storing fresh responses.
 	refresh bool
 	// base performs the real requests.
@@ -136,6 +155,7 @@ func New(dir string, ttl time.Duration, opts ...Option) *Transport {
 		sweepEvery: defaultSweepEvery,
 		base:       http.DefaultTransport,
 		now:        time.Now,
+		statVolume: statVolume,
 	}
 	for _, opt := range opts {
 		opt(t)
@@ -173,8 +193,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		log.Debug("cache store failed", "err", err)
 	} else {
 		log.Debug("cache store", "host", req.URL.Host, "path", req.URL.Path)
-		t.maybeSweep()
 	}
+	// A failed store sweeps too: a full disk fails every store, and only a
+	// sweep can make room again.
+	t.maybeSweep(log)
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
 }
@@ -182,10 +204,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 // maybeSweep sweeps when the interval since the last sweep has passed. The
 // first store after start sweeps at once. The sweep runs in the background,
 // so a store never waits on a listing of the whole cache.
-func (t *Transport) maybeSweep() {
+func (t *Transport) maybeSweep(log *slog.Logger) {
 	now := t.now()
 	if t.sweepEvery <= 0 {
-		t.sweep(now)
+		t.sweep(now, log)
 		return
 	}
 	next := t.nextSweep.Load()
@@ -196,16 +218,17 @@ func (t *Transport) maybeSweep() {
 	t.sweeping.Add(1)
 	go func() {
 		defer t.sweeping.Done()
-		t.sweep(now)
+		t.sweep(now, log)
 	}()
 }
 
 // sweep deletes expired entries, stale temp files, and then the oldest
-// entries until the directory fits the byte cap, so the cache can never grow
-// without bound and fill a host's disk. It runs after stores; when one sweep
-// is already running, concurrent callers skip theirs. now is the time the
-// store happened, which decides what has expired.
-func (t *Transport) sweep(now time.Time) {
+// entries until the directory fits the byte cap and the volume keeps its free
+// floor, so the cache can never grow without bound and fill a host's disk. It
+// runs after stores; when one sweep is already running, concurrent callers
+// skip theirs. now is the time the store happened, which decides what has
+// expired.
+func (t *Transport) sweep(now time.Time, log *slog.Logger) {
 	if !t.sweepMu.TryLock() {
 		return
 	}
@@ -247,21 +270,50 @@ func (t *Transport) sweep(now time.Time) {
 			_ = os.Remove(path)
 			continue
 		}
-		files = append(files, cacheFile{path: path, size: info.Size(), mod: info.ModTime()})
-		total += info.Size()
+		size := diskSize(info)
+		files = append(files, cacheFile{path: path, size: size, mod: info.ModTime()})
+		total += size
 	}
-	if t.maxBytes <= 0 || total <= t.maxBytes {
+	needBytes, needFiles := t.shortfall(log)
+	over := func() bool {
+		return (t.maxBytes > 0 && total > t.maxBytes) || needBytes > 0 || needFiles > 0
+	}
+	if !over() {
 		return
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
+	short := needBytes > 0 || needFiles > 0
+	evicted := 0
 	for _, f := range files {
-		if total <= t.maxBytes {
+		if !over() {
 			break
 		}
 		if os.Remove(f.path) == nil {
 			total -= f.size
+			needBytes -= f.size
+			needFiles--
+			evicted++
 		}
 	}
+	if short {
+		log.Warn("cache volume low on room: evicted oldest entries", "evicted", evicted,
+			"still_short_bytes", max(needBytes, 0), "still_short_files", max(needFiles, 0))
+	}
+}
+
+// shortfall returns how many bytes and file slots the sweep must free to keep
+// the volume's free floor, zero for both when there is no floor or the volume
+// cannot be measured.
+func (t *Transport) shortfall(log *slog.Logger) (bytes, files int64) {
+	if t.minFree <= 0 {
+		return 0, 0
+	}
+	v, err := t.statVolume(t.dir)
+	if err != nil {
+		log.Debug("cache volume not measured: keeping to the byte cap", "err", err)
+		return 0, 0
+	}
+	return v.shortfall(t.minFree)
 }
 
 // load reads a cache file and rebuilds the response. It reports false for
