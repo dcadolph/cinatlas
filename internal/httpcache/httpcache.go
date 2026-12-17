@@ -69,6 +69,17 @@ func WithMinFree(fraction float64) Option {
 	return func(t *Transport) { t.minFree = fraction }
 }
 
+// WithLogger sets the logger sweeps report to. Sweeps run in the background
+// for whichever request happened to trigger them, so they log here and not
+// to that request's logger. The default discards output.
+func WithLogger(log *slog.Logger) Option {
+	return func(t *Transport) {
+		if log != nil {
+			t.log = log
+		}
+	}
+}
+
 // WithSweepEvery spaces sweeps at least d apart and runs them in the
 // background. Zero or negative sweeps after every store before RoundTrip
 // returns.
@@ -127,6 +138,8 @@ type Transport struct {
 	// statVolume measures the volume holding the directory, overridable in
 	// tests.
 	statVolume func(dir string) (volume, error)
+	// log receives what sweeps report.
+	log *slog.Logger
 	// refresh bypasses cache reads while still storing fresh responses.
 	refresh bool
 	// base performs the real requests.
@@ -156,6 +169,7 @@ func New(dir string, ttl time.Duration, opts ...Option) *Transport {
 		base:       http.DefaultTransport,
 		now:        time.Now,
 		statVolume: statVolume,
+		log:        slog.New(slog.DiscardHandler),
 	}
 	for _, opt := range opts {
 		opt(t)
@@ -196,7 +210,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	// A failed store sweeps too: a full disk fails every store, and only a
 	// sweep can make room again.
-	t.maybeSweep(log)
+	t.maybeSweep()
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
 }
@@ -204,10 +218,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 // maybeSweep sweeps when the interval since the last sweep has passed. The
 // first store after start sweeps at once. The sweep runs in the background,
 // so a store never waits on a listing of the whole cache.
-func (t *Transport) maybeSweep(log *slog.Logger) {
+func (t *Transport) maybeSweep() {
 	now := t.now()
 	if t.sweepEvery <= 0 {
-		t.sweep(now, log)
+		t.sweep(now)
 		return
 	}
 	next := t.nextSweep.Load()
@@ -218,7 +232,7 @@ func (t *Transport) maybeSweep(log *slog.Logger) {
 	t.sweeping.Add(1)
 	go func() {
 		defer t.sweeping.Done()
-		t.sweep(now, log)
+		t.sweep(now)
 	}()
 }
 
@@ -228,7 +242,7 @@ func (t *Transport) maybeSweep(log *slog.Logger) {
 // runs after stores; when one sweep is already running, concurrent callers
 // skip theirs. now is the time the store happened, which decides what has
 // expired.
-func (t *Transport) sweep(now time.Time, log *slog.Logger) {
+func (t *Transport) sweep(now time.Time) {
 	if !t.sweepMu.TryLock() {
 		return
 	}
@@ -274,7 +288,7 @@ func (t *Transport) sweep(now time.Time, log *slog.Logger) {
 		files = append(files, cacheFile{path: path, size: size, mod: info.ModTime()})
 		total += size
 	}
-	needBytes, needFiles := t.shortfall(log)
+	needBytes, needFiles := t.shortfall()
 	over := func() bool {
 		return (t.maxBytes > 0 && total > t.maxBytes) || needBytes > 0 || needFiles > 0
 	}
@@ -296,7 +310,7 @@ func (t *Transport) sweep(now time.Time, log *slog.Logger) {
 		}
 	}
 	if short {
-		log.Warn("cache volume low on room: evicted oldest entries", "evicted", evicted,
+		t.log.Warn("cache volume low on room: evicted oldest entries", "evicted", evicted,
 			"still_short_bytes", max(needBytes, 0), "still_short_files", max(needFiles, 0))
 	}
 }
@@ -304,13 +318,13 @@ func (t *Transport) sweep(now time.Time, log *slog.Logger) {
 // shortfall returns how many bytes and file slots the sweep must free to keep
 // the volume's free floor, zero for both when there is no floor or the volume
 // cannot be measured.
-func (t *Transport) shortfall(log *slog.Logger) (bytes, files int64) {
+func (t *Transport) shortfall() (bytes, files int64) {
 	if t.minFree <= 0 {
 		return 0, 0
 	}
 	v, err := t.statVolume(t.dir)
 	if err != nil {
-		log.Debug("cache volume not measured: keeping to the byte cap", "err", err)
+		t.log.Debug("cache volume not measured: keeping to the byte cap", "err", err)
 		return 0, 0
 	}
 	return v.shortfall(t.minFree)

@@ -1,6 +1,7 @@
 package httpcache
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -478,7 +479,7 @@ func TestSweepKeepsVolumeFree(t *testing.T) {
 			}
 			tr.minFree = test.MinFree
 			tr.statVolume = func(string) (volume, error) { return test.Volume, test.StatErr }
-			tr.sweep(time.Now(), slog.New(slog.DiscardHandler))
+			tr.sweep(time.Now())
 			var kept []string
 			for _, p := range paths {
 				if _, err := os.Stat(entryPath(t, dir, srv.URL+p)); err == nil {
@@ -570,4 +571,25 @@ func entryPath(t *testing.T, dir, rawURL string) string {
 		t.Fatalf("parse url: %v", err)
 	}
 	return filepath.Join(dir, cacheKey(parsed)+".json")
+}
+
+// TestSweepWarnsOnTransportLogger checks an eviction for the free floor is
+// reported to the transport's own logger, since the request that triggered
+// the sweep often carries none.
+func TestSweepWarnsOnTransportLogger(t *testing.T) {
+	t.Parallel()
+	srv, _ := newBackend(t, http.StatusOK, "x")
+	var out bytes.Buffer
+	tr := New(t.TempDir(), time.Hour, WithMinFree(0.1), WithSweepEvery(0),
+		WithLogger(slog.New(slog.NewTextHandler(&out, nil))))
+	tr.statVolume = func(string) (volume, error) {
+		return volume{freeBytes: 500, totalBytes: 1000, freeFiles: 0, totalFiles: 100}, nil
+	}
+	get(t, tr, srv.URL+"/a")
+	got := out.String()
+	for _, want := range []string{"level=WARN", "cache volume low on room", "evicted=1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log missing %q:\n%s", want, got)
+		}
+	}
 }

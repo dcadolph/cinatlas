@@ -64,11 +64,12 @@ const cacheMinFree = 0.10
 // leaves the other alone. Every refusal from any source is logged beneath
 // them.
 func newHTTPClient(opt options) *http.Client {
-	refusals := refusalLog{base: http.DefaultTransport, log: logutil.New(opt.LogLevel)}
+	log := logutil.New(opt.LogLevel)
+	refusals := refusalLog{base: http.DefaultTransport, log: log}
 	throttled := throttle.New(throttle.New(refusals, wikipedia.Host), wikidataHost)
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
-		httpcache.WithMinFree(cacheMinFree),
+		httpcache.WithMinFree(cacheMinFree), httpcache.WithLogger(log),
 		httpcache.WithPathTTL("/watch/providers", watchCacheTTL),
 		httpcache.WithBase(throttled),
 	}
