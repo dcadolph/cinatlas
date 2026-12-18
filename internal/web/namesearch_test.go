@@ -81,8 +81,9 @@ func TestNamedPeople(t *testing.T) {
 	}
 }
 
-// TestFilmRow checks a person's film row keeps films only, one card each,
-// best known first then newest, and names roles only for people who do both.
+// TestFilmRow checks a person's row keeps films and shows, one card each,
+// best known first then newest, drops appearances as themselves and talk,
+// news, and reality shows, and names roles only for people who act and direct.
 func TestFilmRow(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -90,16 +91,34 @@ func TestFilmRow(t *testing.T) {
 		WantTitles   []string
 		WantRoles    []string
 		WantDoesBoth bool
-	}{{ // Test 0: Most votes first, a tie goes to the newer film, series drop.
+	}{{ // Test 0: Most votes first, a tie goes to the newer title, shows stay.
 		Credits: []model.Credit{
 			{TMDBID: 1, Kind: "movie", Title: "Old Hit", Year: 2000, Votes: 900, Acting: true},
 			{TMDBID: 2, Kind: "movie", Title: "Small", Year: 2010, Votes: 10, Acting: true},
-			{TMDBID: 3, Kind: "tv", Title: "Show", Year: 2008, Votes: 5000, Acting: true},
+			{TMDBID: 3, Kind: "tv", Title: "Show", Year: 2008, Votes: 5000, Acting: true, Genres: []string{"Drama"}},
 			{TMDBID: 4, Kind: "movie", Title: "New Hit", Year: 2020, Votes: 900, Acting: true},
 		},
-		WantTitles: []string{"New Hit", "Old Hit", "Small"},
-		WantRoles:  []string{"Actor", "Actor", "Actor"},
-	}, { // Test 1: Acting and directing the same film is one card naming both.
+		WantTitles: []string{"Show", "New Hit", "Old Hit", "Small"},
+		WantRoles:  []string{"Actor", "Actor", "Actor", "Actor"},
+	}, { // Test 1: Appearances as themselves and talk, news, and reality shows drop.
+		Credits: []model.Credit{
+			{TMDBID: 1, Kind: "movie", Title: "Real Role", Year: 2010, Votes: 100, Acting: true},
+			{TMDBID: 2, Kind: "tv", Title: "Late Show", Votes: 9000, Acting: true, Character: "Guest", Genres: []string{"Talk"}},
+			{TMDBID: 3, Kind: "tv", Title: "Nightly News", Votes: 8000, Acting: true, Genres: []string{"News"}},
+			{TMDBID: 4, Kind: "tv", Title: "Island Love", Votes: 7000, Acting: true, Genres: []string{"Reality"}},
+			{TMDBID: 5, Kind: "movie", Title: "The Doc", Votes: 6000, Acting: true, Character: "Herself"},
+			{TMDBID: 6, Kind: "tv", Title: "Awards Night", Votes: 5000, Acting: true, Character: "Self - Presenter"},
+		},
+		WantTitles: []string{"Real Role"},
+		WantRoles:  []string{"Actor"},
+	}, { // Test 2: A film and a show sharing an id stay two cards.
+		Credits: []model.Credit{
+			{TMDBID: 7, Kind: "movie", Title: "Seven Film", Votes: 20, Acting: true},
+			{TMDBID: 7, Kind: "tv", Title: "Seven Show", Votes: 10, Acting: true},
+		},
+		WantTitles: []string{"Seven Film", "Seven Show"},
+		WantRoles:  []string{"Actor", "Actor"},
+	}, { // Test 3: Acting and directing the same film is one card naming both.
 		Credits: []model.Credit{
 			{TMDBID: 1, Kind: "movie", Title: "Both", Year: 2015, Votes: 50, Acting: true},
 			{TMDBID: 1, Kind: "movie", Title: "Both", Year: 2015, Votes: 50, Crew: true, Job: "Director"},
@@ -108,15 +127,15 @@ func TestFilmRow(t *testing.T) {
 		WantTitles:   []string{"Both", "Behind"},
 		WantRoles:    []string{"Actor, director", "Director"},
 		WantDoesBoth: true,
-	}, { // Test 2: An actor who only produces does not get role labels.
+	}, { // Test 4: An actor who only produces does not get role labels.
 		Credits: []model.Credit{
 			{TMDBID: 1, Kind: "movie", Title: "Starred", Year: 2015, Votes: 50, Acting: true},
 			{TMDBID: 2, Kind: "movie", Title: "Produced", Year: 2024, Votes: 40, Crew: true, Job: "Producer"},
 		},
 		WantTitles: []string{"Starred", "Produced"},
 		WantRoles:  []string{"Actor", "Producer"},
-	}, { // Test 3: No films gives an empty row.
-		Credits: []model.Credit{{TMDBID: 3, Kind: "tv", Title: "Show", Acting: true}},
+	}, { // Test 5: Only appearances gives an empty row.
+		Credits: []model.Credit{{TMDBID: 3, Kind: "tv", Title: "Show", Acting: true, Character: "Himself"}},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -162,15 +181,15 @@ func TestSearchShowsPersonFilms(t *testing.T) {
 		Path        string
 		WantPresent []string
 		WantAbsent  []string
-		WantRowOut  []string
+		WantRowIn   []string
 	}{{ // Test 0: A name search shows the person's film row.
 		Path: "/search?q=michael+mann",
 		WantPresent: []string{
 			`class="search-section person-hit"`, `class="rail"`, `href="/movie?id=1"`,
-			"All of Michael Mann’s films", `data-section="Titles with Michael Mann"`,
+			"All Michael Mann films", `data-section="Titles with Michael Mann"`,
 		},
-		WantAbsent: []string{`data-section="people"`},
-		WantRowOut: []string{"/tv?id=77"},
+		WantAbsent: []string{`data-section="people"`, "’s films"},
+		WantRowIn:  []string{"/movie?id=1", "/tv?id=77"},
 	}, { // Test 1: A title search keeps the plain shelves.
 		Path:        "/search?q=heat",
 		WantPresent: []string{`data-section="Movies"`, `data-section="people"`},
@@ -197,9 +216,9 @@ func TestSearchShowsPersonFilms(t *testing.T) {
 			}
 			_, row, _ := strings.Cut(body, `class="rail"`)
 			row, _, _ = strings.Cut(row, "</section>")
-			for _, out := range test.WantRowOut {
-				if strings.Contains(row, out) {
-					t.Errorf("film row has %s", out)
+			for _, in := range test.WantRowIn {
+				if !strings.Contains(row, in) {
+					t.Errorf("row missing %s", in)
 				}
 			}
 		})

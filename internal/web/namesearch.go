@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -14,25 +15,26 @@ import (
 // maxNamedPeople caps the people a name search gives their own film row.
 const maxNamedPeople = 3
 
-// maxPersonFilms caps one person's film row on the search page.
+// maxPersonFilms caps one person's row of films and shows on the search page.
 const maxPersonFilms = 20
 
-// personFilms is a person a search named, with their best-known films.
+// personFilms is a person a search named, with their best-known films and
+// shows.
 type personFilms struct {
 	// Person is the matched person, as the search found them.
 	Person model.Person
-	// Films are the person's films, best known first.
+	// Films are the person's films and shows, best known first.
 	Films []filmCard
 	// DoesBoth reports that the person both acts and directs in these films,
 	// so each card names the role.
 	DoesBoth bool
 }
 
-// filmCard is one poster in a person's film row.
+// filmCard is one poster in a person's row of films and shows.
 type filmCard struct {
-	// Path is the film's page on the site.
+	// Path is the title's page on the site.
 	Path string
-	// Title is the film's title.
+	// Title is the film or show's title.
 	Title string
 	// Year is the release year, zero when unknown.
 	Year int
@@ -90,8 +92,27 @@ func namedPeople(query string, people []model.Person) []model.Person {
 	return exact[:min(len(exact), maxNamedPeople)]
 }
 
-// filmRow turns a person's credits into their film row: films only, one card
-// per film, best known first and then newest, capped at maxPersonFilms.
+// offWork lists the TV genres whose credits are appearances, not a person's
+// work.
+var offWork = []string{"Talk", "News", "Reality"}
+
+// isWork reports whether a credit is a film or show the person made, leaving
+// out appearances as themselves and talk, news, and reality shows, whose huge
+// vote counts would otherwise crowd out their films.
+func isWork(c model.Credit) bool {
+	if c.TMDBID == 0 || (c.Kind != "movie" && c.Kind != model.MediaTV) {
+		return false
+	}
+	if c.Acting && strings.Contains(strings.ToLower(c.Character), "self") {
+		return false
+	}
+	return c.Kind != model.MediaTV || !slices.ContainsFunc(c.Genres, func(g string) bool {
+		return slices.Contains(offWork, g)
+	})
+}
+
+// filmRow turns a person's credits into their row of films and shows: one card
+// per title, best known first and then newest, capped at maxPersonFilms.
 func filmRow(credits []model.Credit) ([]filmCard, bool) {
 	type film struct {
 		// credit is the first credit seen for the film.
@@ -103,16 +124,17 @@ func filmRow(credits []model.Credit) ([]filmCard, bool) {
 		// directed reports a directing credit on the film.
 		directed bool
 	}
-	byID := make(map[int]*film)
+	byID := make(map[string]*film)
 	var order []*film
 	for _, c := range credits {
-		if c.Kind != "movie" || c.TMDBID == 0 {
+		if !isWork(c) {
 			continue
 		}
-		f, ok := byID[c.TMDBID]
+		key := c.Kind + strconv.Itoa(c.TMDBID)
+		f, ok := byID[key]
 		if !ok {
 			f = &film{credit: c}
-			byID[c.TMDBID] = f
+			byID[key] = f
 			order = append(order, f)
 		}
 		f.credit.Votes = max(f.credit.Votes, c.Votes)

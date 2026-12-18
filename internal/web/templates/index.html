@@ -176,7 +176,7 @@
         {{if or .Person.KnownFor .Person.KnownTitle}}<span class="shelf-sub">{{.Person.KnownFor}}{{if and .Person.KnownFor .Person.KnownTitle}} · {{end}}{{.Person.KnownTitle}}</span>{{end}}
       </a>
     </div>
-    <div class="rail" aria-label="Films with {{.Person.Name}}">
+    <div class="rail" aria-label="Films and shows with {{.Person.Name}}">
       {{range .Films}}
       <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
         <div class="shelf-art">
@@ -192,7 +192,7 @@
       </a>
       {{end}}
       <a class="shelf-card rail-more" href="/person?id={{.Person.TMDBID}}">
-        <div class="shelf-art"><div class="art-empty art-title">All of {{.Person.Name}}’s films →</div></div>
+        <div class="shelf-art"><div class="art-empty art-title">All {{.Person.Name}} films →</div></div>
       </a>
     </div>
   </section>
