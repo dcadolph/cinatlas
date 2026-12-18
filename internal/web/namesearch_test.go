@@ -10,7 +10,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
 
 // TestFoldName checks names fold to lowercase, accent-free words.
@@ -48,30 +50,33 @@ func TestNamedPeople(t *testing.T) {
 		{TMDBID: 7, Name: "Penélope Cruz"}, {TMDBID: 8, Name: "Robyn Lively"},
 	}
 	tests := []struct {
-		Query   string
-		WantIDs []int
+		Query       string
+		PeopleFirst bool
+		WantIDs     []int
 	}{{ // Test 0: A full name names one person.
 		Query: "blake lively", WantIDs: []int{1},
 	}, { // Test 1: A full name beats people who share a word with it.
-		Query: "Blake Lively", WantIDs: []int{1},
-	}, { // Test 2: A surname alone names everyone who carries it.
-		Query: "lively", WantIDs: []int{1, 8},
+		Query: "Blake Lively", PeopleFirst: true, WantIDs: []int{1},
+	}, { // Test 2: A surname alone names everyone who carries it when people lead.
+		Query: "lively", PeopleFirst: true, WantIDs: []int{1, 8},
 	}, { // Test 3: A shared first name stops at three people.
-		Query: "chris", WantIDs: []int{3, 4, 5},
+		Query: "chris", PeopleFirst: true, WantIDs: []int{3, 4, 5},
 	}, { // Test 4: Accents typed or not still match.
 		Query: "penelope cruz", WantIDs: []int{7},
 	}, { // Test 5: A title names nobody.
-		Query: "heat", WantIDs: nil,
+		Query: "heat", PeopleFirst: true, WantIDs: nil,
 	}, { // Test 6: Part of a word is not a name.
-		Query: "bla", WantIDs: nil,
+		Query: "bla", PeopleFirst: true, WantIDs: nil,
 	}, { // Test 7: Blank names nobody.
-		Query: "  ", WantIDs: nil,
+		Query: "  ", PeopleFirst: true, WantIDs: nil,
+	}, { // Test 8: A partial name names nobody when a title led the search.
+		Query: "lively", WantIDs: nil,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			var got []int
-			for _, p := range namedPeople(test.Query, people) {
+			for _, p := range namedPeople(test.Query, people, test.PeopleFirst) {
 				got = append(got, p.TMDBID)
 			}
 			if diff := cmp.Diff(test.WantIDs, got, cmpopts.EquateEmpty()); diff != "" {
@@ -222,5 +227,41 @@ func TestSearchShowsPersonFilms(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSearchPersonOnly checks a name search whose only result is that person
+// still renders their row instead of reporting nothing found.
+func TestSearchPersonOnly(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/multi", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[{"media_type":"person","id":5,"name":"Michael Mann"}]}`))
+	})
+	mux.HandleFunc("/person/5", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":5,"name":"Michael Mann","combined_credits":{"cast":[],` +
+			`"crew":[{"id":1,"media_type":"movie","title":"Heat","job":"Director",` +
+			`"release_date":"1995-12-15","vote_count":7000}]}}`))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	})
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+	client, err := tmdb.New("testkey", tmdb.WithBaseURL(backend.URL), tmdb.WithHTTPClient(backend.Client()))
+	if err != nil {
+		t.Fatalf("tmdb.New: %v", err)
+	}
+	server, err := New(client, fakeAtlas{}, nil, logutil.New("error"))
+	if err != nil {
+		t.Fatalf("web.New: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/search?q=michael+mann", nil))
+	if diff := cmp.Diff(http.StatusOK, rec.Code); diff != "" {
+		t.Fatalf("status mismatch (-want +got):\n%s", diff)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "All Michael Mann films") {
+		t.Errorf("body missing the person's row")
 	}
 }

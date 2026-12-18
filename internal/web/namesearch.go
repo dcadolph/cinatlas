@@ -65,10 +65,11 @@ func foldName(s string) string {
 }
 
 // namedPeople returns the people a query names, at most maxNamedPeople, in
-// search order. A full-name match wins outright; without one, people whose
-// names hold every word of the query count, so a surname alone still finds
-// its people.
-func namedPeople(query string, people []model.Person) []model.Person {
+// search order. A full-name match wins outright. Without one, and only when a
+// person outranked every title (peopleFirst), people whose names hold every
+// word of the query count, so a surname alone still finds its people while a
+// one-word title such as "Oppenheimer" keeps its film on top.
+func namedPeople(query string, people []model.Person, peopleFirst bool) []model.Person {
 	q := foldName(query)
 	if q == "" {
 		return nil
@@ -86,7 +87,7 @@ func namedPeople(query string, people []model.Person) []model.Person {
 			partial = append(partial, p)
 		}
 	}
-	if len(exact) == 0 {
+	if len(exact) == 0 && peopleFirst {
 		exact = partial
 	}
 	return exact[:min(len(exact), maxNamedPeople)]
@@ -176,8 +177,9 @@ func filmRow(credits []model.Credit) ([]filmCard, bool) {
 // attachPersonFilms gives each person the query names a row of their films,
 // fetching their credits at once, and takes them out of the plain people
 // shelf. A person whose credits fail to load stays on the people shelf.
-func (s *Server) attachPersonFilms(ctx context.Context, query string, data *pageData) {
-	named := namedPeople(query, data.SearchPeople)
+// peopleFirst reports that a person outranked every title in the search.
+func (s *Server) attachPersonFilms(ctx context.Context, query string, peopleFirst bool, data *pageData) {
+	named := namedPeople(query, data.SearchPeople, peopleFirst)
 	if len(named) == 0 {
 		return
 	}

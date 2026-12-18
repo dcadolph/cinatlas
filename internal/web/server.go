@@ -309,7 +309,7 @@ func (d *pageData) applyMulti(m tmdb.Multi) {
 // hasSearchResults reports whether any unified-search shelf has an entry.
 func (d *pageData) hasSearchResults() bool {
 	return len(d.SearchMovies) > 0 || len(d.SearchShows) > 0 ||
-		len(d.SearchPeople) > 0 || len(d.AtMovies) > 0
+		len(d.SearchPeople) > 0 || len(d.AtMovies) > 0 || len(d.NamedPeople) > 0
 }
 
 // shelf is one titled row of posters, for templates that render films and
@@ -371,7 +371,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.fuzzyFallback(ctx, query, &data)
 	}
 	if data.Corrected == "" {
-		s.attachPersonFilms(ctx, query, &data)
+		s.attachPersonFilms(ctx, query, data.PeopleFirst, &data)
 	}
 	if !data.hasSearchResults() {
 		data.Error = fmt.Sprintf("Nothing found for %q. Try another film, name, or place.", query)
