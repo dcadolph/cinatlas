@@ -1537,14 +1537,29 @@ func (s *Server) writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(raw)
 }
 
+// pageMaxAge keeps a rendered page for a minute in the browser and ten at the
+// edge. Without it the edge kept pages four hours, so a release took that
+// long to reach anyone who had loaded the site.
+const pageMaxAge = "public, max-age=60, s-maxage=600"
+
 // render executes a page template into a buffer so a failure can become a
-// clean 500 instead of a half-written page.
+// clean 500 instead of a half-written page. A page with no cache header of
+// its own gets pageMaxAge when it rendered fine and no-store when it did not,
+// so an error page is never kept.
 func (s *Server) render(w http.ResponseWriter, status int, name string, data any) {
 	var buf bytes.Buffer
 	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
 		s.log.Error("template render failed", "template", name, "err", err)
+		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
+	}
+	if w.Header().Get("Cache-Control") == "" {
+		cache := pageMaxAge
+		if status != http.StatusOK {
+			cache = "no-store"
+		}
+		w.Header().Set("Cache-Control", cache)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

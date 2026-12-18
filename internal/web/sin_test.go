@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
@@ -191,5 +193,40 @@ func TestSinNotFound(t *testing.T) {
 		if status, _ := fetch(t, site, path); status != http.StatusNotFound {
 			t.Errorf("%s status = %d, want 404", path, status)
 		}
+	}
+}
+
+// TestPageCacheHeader checks rendered pages carry the short page cache window
+// and a not-found page is never kept.
+func TestPageCacheHeader(t *testing.T) {
+	t.Parallel()
+	site := newSinSite(t)
+	tests := []struct {
+		Path       string
+		WantStatus int
+		WantCache  string
+	}{{ // Test 0: The home page.
+		Path: "/", WantStatus: http.StatusOK, WantCache: pageMaxAge,
+	}, { // Test 1: The back room shell.
+		Path: "/sin", WantStatus: http.StatusOK, WantCache: pageMaxAge,
+	}, { // Test 2: The back room shelf fragment.
+		Path: "/sin/shelf", WantStatus: http.StatusOK, WantCache: pageMaxAge,
+	}, { // Test 3: A chip that does not exist.
+		Path: "/sin?chip=wholesome", WantStatus: http.StatusNotFound, WantCache: "no-store",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			resp, err := http.Get(site.URL + test.Path)
+			if err != nil {
+				t.Fatalf("get %s: %v", test.Path, err)
+			}
+			_ = resp.Body.Close()
+			got := [2]string{fmt.Sprint(resp.StatusCode), resp.Header.Get("Cache-Control")}
+			want := [2]string{fmt.Sprint(test.WantStatus), test.WantCache}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("%s mismatch (-want +got):\n%s", test.Path, diff)
+			}
+		})
 	}
 }
