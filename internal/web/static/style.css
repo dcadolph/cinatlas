@@ -1096,6 +1096,25 @@ a.loc-src:hover { color: var(--gold); border-color: var(--gold-line); text-decor
   gap: 16px;
 }
 
+/* A person's film row: one line of posters that scrolls sideways. */
+.rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 148px;
+  gap: 16px;
+  margin-top: 16px;
+  padding-bottom: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+.rail > .shelf-card { scroll-snap-align: start; }
+.rail-more .art-empty {
+  border: 1px dashed var(--gold-line);
+  color: var(--gold-hi);
+  font-weight: 600;
+}
+
 .shelf-card {
   display: flex;
   flex-direction: column;
@@ -1419,6 +1438,7 @@ a.shelf-card:hover .shelf-art {
   .search-box { flex-basis: 100%; }
   .search-form .btn-primary { width: 100%; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px; }
+  .rail { grid-auto-columns: 108px; gap: 12px; }
   .brand { font-size: 26px; }
   .tagline { display: none; }
 }

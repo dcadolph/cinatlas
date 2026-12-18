@@ -1,0 +1,207 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/dcadolph/cinatlas/internal/model"
+)
+
+// TestFoldName checks names fold to lowercase, accent-free words.
+func TestFoldName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult string
+	}{{ // Test 0: Case and spacing.
+		In: "  Blake   LIVELY ", WantResult: "blake lively",
+	}, { // Test 1: Accents drop.
+		In: "Penélope Cruz", WantResult: "penelope cruz",
+	}, { // Test 2: Hyphens and periods read as spaces.
+		In: "Jean-Claude Van Damme Jr.", WantResult: "jean claude van damme jr",
+	}, { // Test 3: Empty stays empty.
+		In: "", WantResult: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, foldName(test.In)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestNamedPeople checks which search people a query names outright.
+func TestNamedPeople(t *testing.T) {
+	t.Parallel()
+	people := []model.Person{
+		{TMDBID: 1, Name: "Blake Lively"}, {TMDBID: 2, Name: "Ryan Reynolds"},
+		{TMDBID: 3, Name: "Chris Evans"}, {TMDBID: 4, Name: "Chris Pratt"},
+		{TMDBID: 5, Name: "Chris Hemsworth"}, {TMDBID: 6, Name: "Chris Pine"},
+		{TMDBID: 7, Name: "Penélope Cruz"}, {TMDBID: 8, Name: "Robyn Lively"},
+	}
+	tests := []struct {
+		Query   string
+		WantIDs []int
+	}{{ // Test 0: A full name names one person.
+		Query: "blake lively", WantIDs: []int{1},
+	}, { // Test 1: A full name beats people who share a word with it.
+		Query: "Blake Lively", WantIDs: []int{1},
+	}, { // Test 2: A surname alone names everyone who carries it.
+		Query: "lively", WantIDs: []int{1, 8},
+	}, { // Test 3: A shared first name stops at three people.
+		Query: "chris", WantIDs: []int{3, 4, 5},
+	}, { // Test 4: Accents typed or not still match.
+		Query: "penelope cruz", WantIDs: []int{7},
+	}, { // Test 5: A title names nobody.
+		Query: "heat", WantIDs: nil,
+	}, { // Test 6: Part of a word is not a name.
+		Query: "bla", WantIDs: nil,
+	}, { // Test 7: Blank names nobody.
+		Query: "  ", WantIDs: nil,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var got []int
+			for _, p := range namedPeople(test.Query, people) {
+				got = append(got, p.TMDBID)
+			}
+			if diff := cmp.Diff(test.WantIDs, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestFilmRow checks a person's film row keeps films only, one card each,
+// best known first then newest, and names roles only for people who do both.
+func TestFilmRow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Credits      []model.Credit
+		WantTitles   []string
+		WantRoles    []string
+		WantDoesBoth bool
+	}{{ // Test 0: Most votes first, a tie goes to the newer film, series drop.
+		Credits: []model.Credit{
+			{TMDBID: 1, Kind: "movie", Title: "Old Hit", Year: 2000, Votes: 900, Acting: true},
+			{TMDBID: 2, Kind: "movie", Title: "Small", Year: 2010, Votes: 10, Acting: true},
+			{TMDBID: 3, Kind: "tv", Title: "Show", Year: 2008, Votes: 5000, Acting: true},
+			{TMDBID: 4, Kind: "movie", Title: "New Hit", Year: 2020, Votes: 900, Acting: true},
+		},
+		WantTitles: []string{"New Hit", "Old Hit", "Small"},
+		WantRoles:  []string{"Actor", "Actor", "Actor"},
+	}, { // Test 1: Acting and directing the same film is one card naming both.
+		Credits: []model.Credit{
+			{TMDBID: 1, Kind: "movie", Title: "Both", Year: 2015, Votes: 50, Acting: true},
+			{TMDBID: 1, Kind: "movie", Title: "Both", Year: 2015, Votes: 50, Crew: true, Job: "Director"},
+			{TMDBID: 2, Kind: "movie", Title: "Behind", Year: 2018, Votes: 40, Crew: true, Job: "Director"},
+		},
+		WantTitles:   []string{"Both", "Behind"},
+		WantRoles:    []string{"Actor, director", "Director"},
+		WantDoesBoth: true,
+	}, { // Test 2: An actor who only produces does not get role labels.
+		Credits: []model.Credit{
+			{TMDBID: 1, Kind: "movie", Title: "Starred", Year: 2015, Votes: 50, Acting: true},
+			{TMDBID: 2, Kind: "movie", Title: "Produced", Year: 2024, Votes: 40, Crew: true, Job: "Producer"},
+		},
+		WantTitles: []string{"Starred", "Produced"},
+		WantRoles:  []string{"Actor", "Producer"},
+	}, { // Test 3: No films gives an empty row.
+		Credits: []model.Credit{{TMDBID: 3, Kind: "tv", Title: "Show", Acting: true}},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			cards, both := filmRow(test.Credits)
+			var titles, roles []string
+			for _, c := range cards {
+				titles = append(titles, c.Title)
+				roles = append(roles, c.Role)
+			}
+			if diff := cmp.Diff(test.WantTitles, titles, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("titles mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(test.WantRoles, roles, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("roles mismatch (-want +got):\n%s", diff)
+			}
+			if both != test.WantDoesBoth {
+				t.Errorf("does both = %v, want %v", both, test.WantDoesBoth)
+			}
+		})
+	}
+}
+
+// TestFilmRowCaps checks a long filmography stops at maxPersonFilms.
+func TestFilmRowCaps(t *testing.T) {
+	t.Parallel()
+	credits := make([]model.Credit, maxPersonFilms+5)
+	for i := range credits {
+		credits[i] = model.Credit{TMDBID: i + 1, Kind: "movie", Title: fmt.Sprint(i), Votes: i, Acting: true}
+	}
+	cards, _ := filmRow(credits)
+	if diff := cmp.Diff(maxPersonFilms, len(cards)); diff != "" {
+		t.Errorf("row length mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestSearchShowsPersonFilms checks a search for a person's name puts their
+// films under their card and the title matches below under their name, and a
+// title search keeps the old layout.
+func TestSearchShowsPersonFilms(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Path        string
+		WantPresent []string
+		WantAbsent  []string
+		WantRowOut  []string
+	}{{ // Test 0: A name search shows the person's film row.
+		Path: "/search?q=michael+mann",
+		WantPresent: []string{
+			`class="search-section person-hit"`, `class="rail"`, `href="/movie?id=1"`,
+			"All of Michael Mann’s films", `data-section="Titles with Michael Mann"`,
+		},
+		WantAbsent: []string{`data-section="people"`},
+		WantRowOut: []string{"/tv?id=77"},
+	}, { // Test 1: A title search keeps the plain shelves.
+		Path:        "/search?q=heat",
+		WantPresent: []string{`data-section="Movies"`, `data-section="people"`},
+		WantAbsent:  []string{`class="rail"`, "Titles with"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			newTestServer(t).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, test.Path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+			}
+			body := rec.Body.String()
+			for _, want := range test.WantPresent {
+				if !strings.Contains(body, want) {
+					t.Errorf("body missing %s", want)
+				}
+			}
+			for _, absent := range test.WantAbsent {
+				if strings.Contains(body, absent) {
+					t.Errorf("body has %s", absent)
+				}
+			}
+			_, row, _ := strings.Cut(body, `class="rail"`)
+			row, _, _ = strings.Cut(row, "</section>")
+			for _, out := range test.WantRowOut {
+				if strings.Contains(row, out) {
+					t.Errorf("film row has %s", out)
+				}
+			}
+		})
+	}
+}

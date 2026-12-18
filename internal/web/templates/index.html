@@ -160,11 +160,54 @@
   </section>
   {{end}}
 
-  {{if or .SearchMovies .SearchShows .SearchPeople .AtMovies}}
+  {{define "personFilms"}}
+  <section class="search-section person-hit" data-section="person">
+    <h2>{{.Person.Name}}</h2>
+    <div class="shelf">
+      <a class="shelf-card" href="/person?id={{.Person.TMDBID}}" title="{{.Person.Name}}">
+        <div class="shelf-art">
+          {{if .Person.PhotoURL}}
+          <img src="{{.Person.PhotoURL}}" alt="{{.Person.Name}}" loading="lazy">
+          {{else}}
+          <div class="art-empty">{{printf "%.1s" .Person.Name}}</div>
+          {{end}}
+        </div>
+        <span class="shelf-title">{{.Person.Name}}</span>
+        {{if or .Person.KnownFor .Person.KnownTitle}}<span class="shelf-sub">{{.Person.KnownFor}}{{if and .Person.KnownFor .Person.KnownTitle}} · {{end}}{{.Person.KnownTitle}}</span>{{end}}
+      </a>
+    </div>
+    <div class="rail" aria-label="Films with {{.Person.Name}}">
+      {{range .Films}}
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        <div class="shelf-art">
+          {{if .PosterURL}}
+          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
+          {{else}}
+          <div class="art-empty art-title">{{.Title}}</div>
+          {{end}}
+          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+        </div>
+        <span class="shelf-title">{{.Title}}</span>
+        {{if $.DoesBoth}}<span class="shelf-sub">{{.Role}}</span>{{end}}
+      </a>
+      {{end}}
+      <a class="shelf-card rail-more" href="/person?id={{.Person.TMDBID}}">
+        <div class="shelf-art"><div class="art-empty art-title">All of {{.Person.Name}}’s films →</div></div>
+      </a>
+    </div>
+  </section>
+  {{end}}
+
+  {{if or .SearchMovies .SearchShows .SearchPeople .AtMovies .NamedPeople}}
   {{if .Corrected}}
   <p class="did-you-mean">Nothing matched “{{.Query}}”, so these are results for <strong>{{.Corrected}}</strong>.</p>
   {{end}}
-  {{if .PeopleFirst}}
+  {{if .NamedPeople}}
+    {{range .NamedPeople}}{{template "personFilms" .}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf .TitlesHeading .SearchMovies)}}{{end}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
+  {{else if .PeopleFirst}}
     {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
     {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
     {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}

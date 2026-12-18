@@ -272,6 +272,12 @@ type pageData struct {
 	SearchMovies []model.Movie
 	// SearchPeople are unified-search person matches in relevance order.
 	SearchPeople []model.Person
+	// NamedPeople are the people a search named outright, each with a row of
+	// their films shown above the title matches.
+	NamedPeople []personFilms
+	// TitlesHeading names the title-match row when NamedPeople is set, so
+	// titles that only mention a person sit clearly below their own work.
+	TitlesHeading string
 	// AtMovies are unified-search films shot at the query as a place.
 	AtMovies []model.Movie
 	// SearchShows are unified-search series matches in relevance order.
@@ -363,6 +369,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	data.ShowsFirst = first == model.MediaTV
 	if !data.hasSearchResults() {
 		s.fuzzyFallback(ctx, query, &data)
+	}
+	if data.Corrected == "" {
+		s.attachPersonFilms(ctx, query, &data)
 	}
 	if !data.hasSearchResults() {
 		data.Error = fmt.Sprintf("Nothing found for %q. Try another film, name, or place.", query)
