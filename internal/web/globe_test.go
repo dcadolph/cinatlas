@@ -261,14 +261,14 @@ func TestResolveCreditPinsSharesLookups(t *testing.T) {
 
 // TestMoviePageSkipsCacheWhenPartial checks a movie page whose places a
 // failed source left short is never stored, while a complete one keeps the
-// default caching.
+// page cache window.
 func TestMoviePageSkipsCacheWhenPartial(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		Partial   bool
 		WantCache string
-	}{{ // Test 0: A complete page sets no store rule.
-		Partial: false, WantCache: "",
+	}{{ // Test 0: A complete page keeps the page cache window.
+		Partial: false, WantCache: pageMaxAge,
 	}, { // Test 1: A partial page is never stored.
 		Partial: true, WantCache: "no-store",
 	}}
