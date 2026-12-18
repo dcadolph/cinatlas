@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
@@ -252,7 +254,7 @@ func TestSearchPersonOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tmdb.New: %v", err)
 	}
-	server, err := New(client, fakeAtlas{}, nil, logutil.New("error"))
+	server, err := New(client, noPlaces{}, nil, logutil.New("error"))
 	if err != nil {
 		t.Fatalf("web.New: %v", err)
 	}
@@ -264,4 +266,15 @@ func TestSearchPersonOnly(t *testing.T) {
 	if body := rec.Body.String(); !strings.Contains(body, "All Michael Mann films") {
 		t.Errorf("body missing the person's row")
 	}
+}
+
+// noPlaces is a test atlas that finds no films shot anywhere, so a search
+// page holds only what the title and name search found.
+type noPlaces struct {
+	fakeAtlas
+}
+
+// At reports no films shot at any place.
+func (noPlaces) At(context.Context, string, locate.AtQuery) (*locate.AtResult, error) {
+	return &locate.AtResult{}, nil
 }
