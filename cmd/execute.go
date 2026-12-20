@@ -32,6 +32,8 @@ func Execute(ctx context.Context, args []string) int {
 		return runFit(ctx, rest)
 	case "serve":
 		return runServe(ctx, rest)
+	case "prompts":
+		return runPrompts(ctx, rest)
 	case "version":
 		return runVersion()
 	case "help", "-h", "--help":

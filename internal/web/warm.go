@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,17 +21,17 @@ const (
 )
 
 // warmPages lists the pages a first-time visitor reaches in one click: the
-// home page, its question links, the place behind every pin the home globe
+// home page, the day's prompts, the place behind every pin the home globe
 // carries as of now, and the stand-ins examples. None of them asks the
 // content warning service, whose monthly quota is small.
-func warmPages(now time.Time) []string {
+func warmPages(now time.Time, prompts []homePrompt) []string {
 	pages := []string{
 		"/",
-		"/movie?q=Fargo",
-		"/doubles?q=Vancouver",
 		"/doubles?q=Malta",
 		"/doubles?q=Toronto",
-		"/doubles?q=New+York+City&reverse=1",
+	}
+	for _, p := range prompts {
+		pages = append(pages, p.URL)
 	}
 	for _, spot := range buildHomePins(now).Spots {
 		pages = append(pages, spot.Place)
@@ -65,11 +66,20 @@ func (s *Server) Warm(ctx context.Context, interval time.Duration) {
 	}
 }
 
+// promptPersonSlot is the home prompt slot that names a person, whose globe
+// is warmed with the suggested people's.
+const promptPersonSlot = 3
+
 // warmOnce builds every warm page once, waiting pause between pages, and
 // returns how many answered OK.
 func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.Duration) int {
-	paths := warmPages(time.Now())
-	for _, name := range warmPeople() {
+	prompts := s.prompts.today(time.Now())
+	paths := warmPages(time.Now(), prompts)
+	names := warmPeople()
+	if person := prompts[promptPersonSlot].Subject; !slices.Contains(names, person) {
+		names = append(names, person)
+	}
+	for _, name := range names {
 		people, err := s.tmdb.SearchPerson(ctx, name)
 		if err != nil || len(people) == 0 {
 			s.log.Warn("warm person search failed", "name", name, "err", err)

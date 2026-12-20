@@ -1,0 +1,327 @@
+package web
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+	_ "time/tzdata"
+
+	"github.com/BurntSushi/toml"
+)
+
+//go:embed prompts.toml
+var promptsTOML []byte
+
+const (
+	// promptSlots is how many prompts the home page shows, one per slot.
+	promptSlots = 5
+	// promptGapDays is how many days must pass before a slot shows the same
+	// subject again.
+	promptGapDays = 14
+	// promptKeepDays is how many days of picks the history keeps.
+	promptKeepDays = 30
+	// promptZone is the time zone whose midnight turns the prompts over.
+	promptZone = "America/Chicago"
+)
+
+// promptEntry is one subject a home prompt can ask about.
+type promptEntry struct {
+	// Name is the subject as the prompt shows it.
+	Name string `toml:"name"`
+	// Query is what the prompt's page searches for, Name when empty.
+	Query string `toml:"q,omitempty"`
+}
+
+// query returns what the prompt's page searches for.
+func (e promptEntry) query() string {
+	if e.Query != "" {
+		return e.Query
+	}
+	return e.Name
+}
+
+// promptPools holds the subjects each home prompt slot draws from, in the
+// shape of prompts.toml.
+type promptPools struct {
+	// Place feeds "What was shot in <place>?".
+	Place []promptEntry `toml:"place"`
+	// StoodIn feeds "What has <city> pretended to be?".
+	StoodIn []promptEntry `toml:"stood_in"`
+	// PlayedBy feeds "Which cities have played <city>?".
+	PlayedBy []promptEntry `toml:"played_by"`
+	// Person feeds "Everywhere <person> has filmed".
+	Person []promptEntry `toml:"person"`
+	// Title feeds "Where was <title> really filmed?".
+	Title []promptEntry `toml:"title"`
+}
+
+// bySlot returns the pools in slot order.
+func (p promptPools) bySlot() [promptSlots][]promptEntry {
+	return [promptSlots][]promptEntry{p.Place, p.StoodIn, p.PlayedBy, p.Person, p.Title}
+}
+
+// parsePromptPools reads prompts.toml, refusing unknown keys and nameless
+// entries so a hand edit with a typo fails the build instead of a slot.
+func parsePromptPools(raw []byte) (promptPools, error) {
+	var pools promptPools
+	meta, err := toml.Decode(string(raw), &pools)
+	if err != nil {
+		return promptPools{}, fmt.Errorf("prompt pools parse failed: %w", err)
+	}
+	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+		return promptPools{}, fmt.Errorf("prompt pools have unknown key %q", undecoded[0].String())
+	}
+	for slot, entries := range pools.bySlot() {
+		for _, e := range entries {
+			if e.Name == "" {
+				return promptPools{}, fmt.Errorf("prompt pools: slot %s has an entry with no name",
+					homePromptSlots[slot].Key)
+			}
+		}
+	}
+	return pools, nil
+}
+
+// promptSlot is one line of the home prompts: its wording around the
+// subject, the page it opens, and the subject it shows when nothing passes.
+type promptSlot struct {
+	// Key names the slot in prompts.toml and in logs.
+	Key string
+	// Before is the wording ahead of the subject.
+	Before string
+	// After is the wording behind the subject.
+	After string
+	// Path is the page the prompt opens, before its query.
+	Path string
+	// Suffix follows the query in the link, such as a reverse flag.
+	Suffix string
+	// Fixed is the slot's original subject, shown when no subject passes.
+	Fixed promptEntry
+}
+
+// homePromptSlots lists the slots in the order the home page shows them.
+var homePromptSlots = [promptSlots]promptSlot{
+	{Key: "place", Before: "What was shot in ", After: "?", Path: "/place",
+		Fixed: promptEntry{Name: "Wadi Rum"}},
+	{Key: "stood_in", Before: "What has ", After: " pretended to be?", Path: "/doubles",
+		Fixed: promptEntry{Name: "Vancouver"}},
+	{Key: "played_by", Before: "Which cities have played ", After: "?", Path: "/doubles",
+		Suffix: "&reverse=1", Fixed: promptEntry{Name: "New York", Query: "New York City"}},
+	{Key: "person", Before: "Everywhere ", After: " has filmed", Path: "/globe",
+		Fixed: promptEntry{Name: "Bryan Cranston"}},
+	{Key: "title", Before: "Where was ", After: " really filmed?", Path: "/movie",
+		Fixed: promptEntry{Name: "Fargo"}},
+}
+
+// homePrompt is one prompt as the home page renders it.
+type homePrompt struct {
+	// Before is the wording ahead of the subject.
+	Before string
+	// Subject is the place, person, or title, shown in bold.
+	Subject string
+	// After is the wording behind the subject.
+	After string
+	// URL opens the prompt's answer page.
+	URL string
+}
+
+// render fills the slot's wording and link with one subject.
+func (sl promptSlot) render(e promptEntry) homePrompt {
+	return homePrompt{
+		Before:  sl.Before,
+		Subject: e.Name,
+		After:   sl.After,
+		URL:     sl.Path + "?q=" + url.QueryEscape(e.query()) + sl.Suffix,
+	}
+}
+
+// fixedPrompts returns every slot's original prompt.
+func fixedPrompts() []homePrompt {
+	out := make([]homePrompt, 0, promptSlots)
+	for _, sl := range homePromptSlots {
+		out = append(out, sl.render(sl.Fixed))
+	}
+	return out
+}
+
+// promptBoard picks each day's home prompts and remembers past picks, so a
+// day keeps its prompts across restarts and a slot never repeats a subject
+// within promptGapDays.
+type promptBoard struct {
+	// pools are the subjects each slot draws from.
+	pools [promptSlots][]promptEntry
+	// zone is the time zone whose midnight turns the prompts over.
+	zone *time.Location
+	// log receives history write failures.
+	log *slog.Logger
+	// mu guards the fields below.
+	mu sync.Mutex
+	// file is where the history is saved, empty to keep it in memory only.
+	file string
+	// passed holds, per slot, the subjects whose pages met their minimum on
+	// the latest check. It is nil until the first check finishes.
+	passed *[promptSlots]map[string]bool
+	// history maps each day to the subject name each slot showed.
+	history map[string][promptSlots]string
+}
+
+// newPromptBoard returns a board over the given pools with an empty history.
+func newPromptBoard(pools promptPools, log *slog.Logger) (*promptBoard, error) {
+	zone, err := time.LoadLocation(promptZone)
+	if err != nil {
+		return nil, fmt.Errorf("prompt zone load failed: %w", err)
+	}
+	return &promptBoard{
+		pools:   pools.bySlot(),
+		zone:    zone,
+		log:     log,
+		history: make(map[string][promptSlots]string),
+	}, nil
+}
+
+// useFile loads the saved history from path, if any, and saves there from
+// now on. A missing file starts an empty history.
+func (b *promptBoard) useFile(path string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.file = path
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("prompt history read failed: %w", err)
+	}
+	var history map[string][promptSlots]string
+	if err := json.Unmarshal(raw, &history); err != nil {
+		return fmt.Errorf("prompt history parse failed: %w", err)
+	}
+	for day, names := range history {
+		b.history[day] = names
+	}
+	return nil
+}
+
+// setPassed records the subjects that met their minimum on the latest check.
+func (b *promptBoard) setPassed(passed [promptSlots]map[string]bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.passed = &passed
+}
+
+// day returns the prompt day now falls in.
+func (b *promptBoard) day(now time.Time) string {
+	return now.In(b.zone).Format(time.DateOnly)
+}
+
+// today returns the prompts for now's day. The first call on a day picks
+// them and saves the pick, and later calls repeat it. Before the first check
+// has finished nothing is picked, and every slot shows its original prompt.
+func (b *promptBoard) today(now time.Time) []homePrompt {
+	day := b.day(now)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	names, ok := b.history[day]
+	if !ok {
+		if b.passed == nil {
+			return fixedPrompts()
+		}
+		names = b.pick(now)
+		b.history[day] = names
+		b.prune(now)
+		if err := b.save(); err != nil {
+			b.log.Error("prompt history save failed", "err", err)
+		}
+	}
+	out := make([]homePrompt, 0, promptSlots)
+	for slot, sl := range homePromptSlots {
+		entry := sl.Fixed
+		for _, e := range b.pools[slot] {
+			if e.Name == names[slot] {
+				entry = e
+				break
+			}
+		}
+		out = append(out, sl.render(entry))
+	}
+	return out
+}
+
+// pick chooses now's subject for every slot from the subjects that passed
+// the latest check and have not shown in the slot within promptGapDays. The
+// order is a hash of the day, slot, and name, so a day's pick depends only
+// on the date and what came before it. A slot with no such subject takes
+// its original one. The caller holds mu.
+func (b *promptBoard) pick(now time.Time) [promptSlots]string {
+	day := b.day(now)
+	var names [promptSlots]string
+	for slot, sl := range homePromptSlots {
+		recent := make(map[string]bool)
+		for d := 1; d < promptGapDays; d++ {
+			if past, ok := b.history[b.day(now.AddDate(0, 0, -d))]; ok {
+				recent[past[slot]] = true
+			}
+		}
+		names[slot] = sl.Fixed.Name
+		var best uint64
+		found := false
+		for _, e := range b.pools[slot] {
+			if !b.passed[slot][e.Name] || recent[e.Name] {
+				continue
+			}
+			h := fnv.New64a()
+			h.Write([]byte(day + "|" + strconv.Itoa(slot) + "|" + e.Name))
+			if rank := h.Sum64(); !found || rank < best {
+				best, found, names[slot] = rank, true, e.Name
+			}
+		}
+	}
+	return names
+}
+
+// prune drops days older than promptKeepDays. The caller holds mu.
+func (b *promptBoard) prune(now time.Time) {
+	oldest := b.day(now.AddDate(0, 0, -promptKeepDays))
+	for day := range b.history {
+		if day < oldest {
+			delete(b.history, day)
+		}
+	}
+}
+
+// save writes the history to the board's file through a temporary file, so
+// a crash never leaves half a history. The caller holds mu.
+func (b *promptBoard) save() error {
+	if b.file == "" {
+		return nil
+	}
+	raw, err := json.Marshal(b.history)
+	if err != nil {
+		return fmt.Errorf("prompt history marshal failed: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(b.file), ".prompts-*")
+	if err != nil {
+		return fmt.Errorf("prompt history temp file failed: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("prompt history write failed: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("prompt history close failed: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), b.file); err != nil {
+		return fmt.Errorf("prompt history rename failed: %w", err)
+	}
+	return nil
+}

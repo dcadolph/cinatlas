@@ -88,6 +88,11 @@ type Server struct {
 	// titleLookups shares each title's place lookup among the globes asking
 	// for it at once.
 	titleLookups *flights[*locate.Located]
+	// prompts picks the home page's daily prompts.
+	prompts *promptBoard
+	// countries maps places to countries for the person prompt check, nil
+	// until UseCountries sets it.
+	countries CountryFinder
 }
 
 // New returns a Server. It panics on nil required dependencies, which are
@@ -123,6 +128,14 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 	if err != nil {
 		return nil, fmt.Errorf("web: parse templates: %w", err)
 	}
+	pools, err := parsePromptPools(promptsTOML)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
+	prompts, err := newPromptBoard(pools, log)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
 	return &Server{
 		tmdb:         client,
 		locator:      locator,
@@ -137,6 +150,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		answers:      newMemo[placeAnswer](answerKeep),
 		refreshing:   make(map[string]bool),
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
+		prompts:      prompts,
 	}, nil
 }
 
@@ -294,6 +308,8 @@ type pageData struct {
 	// HomePins is the home globe's famous filming places as a JSON array, set
 	// only on the home page.
 	HomePins template.JS
+	// HomePrompts are the day's example questions under the home intro.
+	HomePrompts []homePrompt
 	// Error is a human-readable failure to show instead of a result.
 	Error string
 }
@@ -538,7 +554,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("home pins failed", "err", err)
 	}
-	data := pageData{HomePins: pins}
+	data := pageData{HomePins: pins, HomePrompts: s.prompts.today(time.Now())}
 
 	var wg sync.WaitGroup
 	fetch := func(dst *[]model.Movie, name string, f func(context.Context) ([]model.Movie, error)) {
@@ -1485,29 +1501,7 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 // whether a failed source may have left the pins short, and reports false
 // when ctx ends while the title's place lookup is still running.
 func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, bool, bool) {
-	fetch := s.tmdb.Movie
-	if c.Kind == model.MediaTV {
-		fetch = s.tmdb.Show
-	}
-	movie, err := fetch(ctx, c.TMDBID)
-	if err != nil || movie.IMDBID == "" {
-		return nil, false, true
-	}
-	if _, failed := s.failed.Get(movie.IMDBID); failed {
-		return nil, false, true
-	}
-	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
-		located, err := s.locateTitle(ctx, movie.IMDBID)
-		if err != nil {
-			// A lookup cut off by its deadline is not the title's fault, so
-			// only an upstream failure is remembered.
-			if ctx.Err() == nil {
-				s.failed.Put(movie.IMDBID, struct{}{})
-			}
-			return nil
-		}
-		return located
-	})
+	located, _, ok := s.creditLocated(ctx, c)
 	if !ok {
 		return nil, false, false
 	}
@@ -1532,6 +1526,38 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, boo
 		})
 	}
 	return pins, located.Partial, true
+}
+
+// creditLocated looks up the places of one film or series credit, sharing
+// the lookup with any globe already asking for the same title, and returns
+// them with the title's IMDB id. It returns nil places when the title has no
+// IMDB id or its lookup failed, and reports false when ctx ends while the
+// lookup is still running.
+func (s *Server) creditLocated(ctx context.Context, c model.Credit) (*locate.Located, string, bool) {
+	fetch := s.tmdb.Movie
+	if c.Kind == model.MediaTV {
+		fetch = s.tmdb.Show
+	}
+	movie, err := fetch(ctx, c.TMDBID)
+	if err != nil || movie.IMDBID == "" {
+		return nil, "", true
+	}
+	if _, failed := s.failed.Get(movie.IMDBID); failed {
+		return nil, movie.IMDBID, true
+	}
+	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
+		located, err := s.locateTitle(ctx, movie.IMDBID)
+		if err != nil {
+			// A lookup cut off by its deadline is not the title's fault, so
+			// only an upstream failure is remembered.
+			if ctx.Err() == nil {
+				s.failed.Put(movie.IMDBID, struct{}{})
+			}
+			return nil
+		}
+		return located
+	})
+	return located, movie.IMDBID, ok
 }
 
 // writeJSON marshals a value as the JSON body of a successful response.

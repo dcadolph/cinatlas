@@ -111,6 +111,13 @@ where-to-watch heading has a country menu, and your pick and your services stay
 in your browser. Once you name your services, poster cards everywhere show a
 badge for films they already include.
 
+The questions under the home page intro change at midnight Chicago time, the
+same five for everyone that day, and no question's subject returns within two
+weeks. Each one is drawn from the lists in `internal/web/prompts.toml`, which
+`cinatlas prompts` fills from live data and which take hand edits freely. Every
+night the site checks each subject's page, and a subject whose page has gone
+thin sits out until it passes again.
+
 Output is human-readable text by default. Add `--json` for machine output, and
 `--pretty` to indent that JSON. Logs go to stderr, so data and diagnostics never mix.
 

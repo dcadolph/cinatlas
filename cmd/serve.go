@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 	"github.com/dcadolph/cinatlas/internal/web"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
+
+// promptHistoryFile names the record of each day's home prompts in the cache
+// directory. Its extension keeps the response cache's sweep away from it.
+const promptHistoryFile = "prompts.history"
 
 // runServe starts the cinatlas website and opens it in the browser when
 // running locally. A PORT environment variable, the convention on hosting
@@ -64,7 +69,14 @@ func runServe(ctx context.Context, args []string) int {
 	if hosted && secret == "" {
 		log.Warn("origin secret not set: the host answers direct requests")
 	}
+	server.UseCountries(wikidata.New(wikidata.WithHTTPClient(httpClient)))
+	if dir := cacheDir(); dir != "" {
+		if err := server.UsePromptHistory(filepath.Join(dir, promptHistoryFile)); err != nil {
+			log.Warn("prompt history load failed", "err", err)
+		}
+	}
 	if hosted {
+		go server.RunPrompts(ctx)
 		go server.Warm(ctx, cacheTTL()/2)
 	}
 	handler := web.RequireOrigin(secret, server.Routes())
