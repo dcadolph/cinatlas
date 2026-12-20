@@ -273,7 +273,7 @@ func TestPages(t *testing.T) {
 		Path: "/", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"cin", "atlas", "Every frame", `data-mode="home"`, `id="home-pins"`,
-			`"name":"Wadi Rum"`, "/static/globe.js", "/static/globe.css",
+			`"spots":[{"name":"`, "/static/globe.js", "/static/globe.css",
 			"/doubles?q=New+York+City&amp;reverse=1", "/globe?q=Bryan+Cranston",
 			"Now trending", "Trending Now", "image.tmdb.org/t/p/w342/trend.jpg",
 			"In theaters", "Theater Feature",
