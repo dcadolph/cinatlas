@@ -150,7 +150,7 @@ func homePool() []homeSpot {
 		{Name: "Monument Valley", Lat: 36.98, Lon: -110.11, Region: "north-america", Country: "US",
 			Films: []string{"2001: A Space Odyssey", "Back to the Future Part III"}},
 		{Name: "Albuquerque", Lat: 35.08, Lon: -106.65, Region: "north-america", Country: "US",
-			Films: []string{"Breaking Bad", "Better Call Saul", "High School Musical"}},
+			Films: []string{"Breaking Bad", "Better Call Saul"}},
 		{Name: "Vancouver", Lat: 49.28, Lon: -123.12, Region: "north-america", Country: "CA",
 			Films: []string{"The X-Files", "First Blood", "Deadpool"}},
 		{Name: "Toronto", Lat: 43.65, Lon: -79.38, Region: "north-america", Country: "CA",
@@ -172,7 +172,7 @@ func homePool() []homeSpot {
 		{Name: "Boston", Lat: 42.36, Lon: -71.06, Region: "north-america", Country: "US",
 			Films: []string{"The Departed", "Spotlight", "Mystic River"}},
 		{Name: "Seattle", Lat: 47.61, Lon: -122.33, Region: "north-america", Country: "US",
-			Films: []string{"10 Things I Hate About You", "iCarly"}},
+			Films: []string{"10 Things I Hate About You"}},
 		{Name: "Pittsburgh", Lat: 40.44, Lon: -80.0, Region: "north-america", Country: "US",
 			Films: []string{"The Silence of the Lambs", "The Deer Hunter", "Night of the Living Dead"}},
 		{Name: "Baltimore", Lat: 39.29, Lon: -76.61, Region: "north-america", Country: "US",
@@ -328,7 +328,7 @@ func homePool() []homeSpot {
 		{Name: "Svalbard", Lat: 78.22, Lon: 15.65, Region: "polar", Country: "NO",
 			Films: []string{"The North Water"}},
 		{Name: "Antarctica", Lat: -77.85, Lon: 166.67, Region: "polar", Country: "AQ",
-			Films: []string{"Happy Feet", "March of the Penguins 2: The Next Step"}},
+			Films: []string{"March of the Penguins 2: The Next Step"}},
 	}
 	for i := range spots {
 		spots[i].Place = "/place?q=" + url.QueryEscape(spots[i].Name)
