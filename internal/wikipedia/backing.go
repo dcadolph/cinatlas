@@ -81,7 +81,7 @@ const (
 	backingReadBatch = 10
 	// backingRules versions how verdicts are reached. Saved verdicts from
 	// another version are read again.
-	backingRules = 5
+	backingRules = 6
 )
 
 // wikiCode matches a Wikipedia language code.
@@ -477,9 +477,10 @@ func (b *Backing) patiently(ctx context.Context, read func() error) error {
 // link to the place's own article in a sentence about the shoot, or its name
 // or title in such a sentence. shotIn holds the places the article's shot-in
 // categories name. A category may add a disambiguator the place's own title
-// lacks, as "Rio de Janeiro (city)" does for Rio de Janeiro.
+// lacks, as "Rio de Janeiro (city)" does for Rio de Janeiro. A leading "The"
+// is dropped from the claim as shotInPlace drops it from the category.
 func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Claim) bool {
-	if shotIn[c.Place] || shotIn[c.Label] {
+	if shotIn[strings.TrimPrefix(c.Place, "The ")] || shotIn[strings.TrimPrefix(c.Label, "The ")] {
 		return true
 	}
 	if c.Place != "" && !strings.HasSuffix(c.Place, ")") {

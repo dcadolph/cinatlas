@@ -581,3 +581,28 @@ func BenchmarkMentions(b *testing.B) {
 		mentions(text, nil)
 	}
 }
+
+// TestPlaceBackedArticle checks a shot-in category confirms a place whose own
+// title keeps the "The" the category's name drops.
+func TestPlaceBackedArticle(t *testing.T) {
+	t.Parallel()
+	shotIn := shotInCategories("[[Category:Films shot in the Bahamas]]")
+	tests := []struct {
+		In         Claim
+		WantResult bool
+	}{{ // Test 0: The title and label keep it.
+		In: Claim{Place: "The Bahamas", Label: "The Bahamas"}, WantResult: true,
+	}, { // Test 1: Neither has it.
+		In: Claim{Place: "Bahamas", Label: "Bahamas"}, WantResult: true,
+	}, { // Test 2: Another place.
+		In: Claim{Place: "The Hague", Label: "The Hague"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := placeBacked("", nil, shotIn, test.In); got != test.WantResult {
+				t.Errorf("placeBacked = %v, want %v", got, test.WantResult)
+			}
+		})
+	}
+}
