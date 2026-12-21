@@ -702,23 +702,27 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	if movie.IMDBID == "" {
 		return false
 	}
-	located, err := s.locateTitle(ctx, movie.IMDBID)
+	located, err := s.locateTitle(ctx, movie.IMDBID, movie.Genres)
 	if err != nil {
 		s.log.Error("location lookup failed", "imdbId", movie.IMDBID, "err", err)
 		return true
 	}
 	movie.SetIn = located.SetIn
-	if !animated(movie.Genres) {
-		movie.Locations = located.Filming
-		movie.StandIns = located.StandIns
-	}
+	movie.Locations = located.Filming
+	movie.StandIns = located.StandIns
 	return located.Partial
 }
 
-// animated reports whether a title's genres make it animated. Nothing in an
-// animated title is shot on location, so it shows no filming places.
+// animated reports whether a title's genres make it animated. Most of an
+// animated title is drawn, so a filming place counts only when its article
+// confirms it.
 func animated(genres []string) bool {
 	return slices.Contains(genres, "Animation")
+}
+
+// documentary reports whether a title's genres make it a documentary.
+func documentary(genres []string) bool {
+	return slices.Contains(genres, "Documentary")
 }
 
 // resolveShowID picks the series id from the id parameter or the top search
@@ -1558,14 +1562,11 @@ func (s *Server) creditLocated(ctx context.Context, c model.Credit) (*locate.Loc
 	if err != nil || movie.IMDBID == "" {
 		return nil, "", true
 	}
-	if animated(movie.Genres) {
-		return nil, movie.IMDBID, true
-	}
 	if _, failed := s.failed.Get(movie.IMDBID); failed {
 		return nil, movie.IMDBID, true
 	}
 	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
-		located, err := s.locateTitle(ctx, movie.IMDBID)
+		located, err := s.locateTitle(ctx, movie.IMDBID, movie.Genres)
 		if err != nil {
 			// A lookup cut off by its deadline is not the title's fault, so
 			// only an upstream failure is remembered.

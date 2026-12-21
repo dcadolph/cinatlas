@@ -306,10 +306,7 @@ func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, e
 	if movie.ReleaseDate == "" || movie.ReleaseDate > today {
 		return promptVerdict{Detail: "not released"}, nil
 	}
-	if animated(movie.Genres) {
-		return promptVerdict{Detail: "animated"}, nil
-	}
-	located, err := s.locateTitle(ctx, movie.IMDBID)
+	located, err := s.locateTitle(ctx, movie.IMDBID, movie.Genres)
 	if err != nil {
 		return promptVerdict{}, fmt.Errorf("title places lookup failed: %w", err)
 	}

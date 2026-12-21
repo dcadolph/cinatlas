@@ -440,6 +440,31 @@ func locationKey(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
+// ArticleConfirmed returns located with only the filming places the title's
+// Wikipedia article confirms, and the stand-ins shot at one of them. An
+// animated title keeps those: a real place its article names was shot.
+func ArticleConfirmed(located *Located) *Located {
+	if located == nil {
+		return nil
+	}
+	out := *located
+	out.Filming = nil
+	kept := map[string]bool{}
+	for _, loc := range located.Filming {
+		if loc.Source == "wikipedia" {
+			out.Filming = append(out.Filming, loc)
+			kept[locationKey(loc.Name)] = true
+		}
+	}
+	out.StandIns = nil
+	for _, st := range located.StandIns {
+		if kept[locationKey(st.Shot.Name)] {
+			out.StandIns = append(out.StandIns, st)
+		}
+	}
+	return &out
+}
+
 // WithoutDropped returns a copy of located with the filming places the atlas
 // left out taken away, matched by name, along with any stand-in shot at one.
 // A place left out as only the story's setting moves to the settings when

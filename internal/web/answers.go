@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/locate"
@@ -22,19 +23,20 @@ type placeAnswer struct {
 // found. Once a short answer is partialRefresh old, one background lookup
 // asks the sources again, and readers keep the old answer until it ends.
 // The places the atlas left out of the title are taken away on every read,
-// so a remembered answer follows the atlas's latest copy.
-func (s *Server) locateTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
+// so a remembered answer follows the atlas's latest copy. Genres are the
+// title's TMDB genres, which decide the animated and documentary rules.
+func (s *Server) locateTitle(ctx context.Context, imdbID string, genres []string) (*locate.Located, error) {
 	if answer, ok := s.answers.Get(imdbID); ok {
 		if answer.located.Partial && s.answers.now().Sub(answer.at) >= partialRefresh {
 			s.refreshTitle(imdbID)
 		}
-		return s.withoutDropped(imdbID, answer.located), nil
+		return s.cleaned(imdbID, genres, answer.located), nil
 	}
 	located, err := s.lookupTitle(ctx, imdbID)
 	if err != nil {
 		return nil, err
 	}
-	return s.withoutDropped(imdbID, located), nil
+	return s.cleaned(imdbID, genres, located), nil
 }
 
 // DropFinder names the filming places the atlas left out of a title.
@@ -48,13 +50,25 @@ func (s *Server) UseDrops(drops DropFinder) {
 	s.drops = drops
 }
 
-// withoutDropped returns located without the places the atlas left out of
-// imdbID.
-func (s *Server) withoutDropped(imdbID string, located *locate.Located) *locate.Located {
-	if s.drops == nil {
-		return located
+// cleaned returns located without the places the atlas left out of imdbID.
+// A documentary is shot where its subject is, so it loses only the places on
+// the wrong-pairs list. An animated title that is not one keeps only the
+// filming places its own article confirms.
+func (s *Server) cleaned(imdbID string, genres []string, located *locate.Located) *locate.Located {
+	nonfiction := documentary(genres)
+	if s.drops != nil {
+		drops := s.drops.DroppedFor(imdbID)
+		if nonfiction {
+			drops = slices.DeleteFunc(slices.Clone(drops), func(d wikidata.Dropped) bool {
+				return d.Why != wikidata.DropWrong
+			})
+		}
+		located = locate.WithoutDropped(located, drops)
 	}
-	return locate.WithoutDropped(located, s.drops.DroppedFor(imdbID))
+	if animated(genres) && !nonfiction {
+		located = locate.ArticleConfirmed(located)
+	}
+	return located
 }
 
 // lookupTitle asks the sources for imdbID's places and remembers the answer.

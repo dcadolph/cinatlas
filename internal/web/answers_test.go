@@ -46,11 +46,11 @@ func TestLocateTitleRemembers(t *testing.T) {
 			server.locator = atlas
 			start := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
 			server.answers.now = func() time.Time { return start }
-			if _, err := server.locateTitle(t.Context(), "tt0113277"); err != nil {
+			if _, err := server.locateTitle(t.Context(), "tt0113277", nil); err != nil {
 				t.Fatalf("first lookup: %v", err)
 			}
 			server.answers.now = func() time.Time { return start.Add(test.After) }
-			located, err := server.locateTitle(t.Context(), "tt0113277")
+			located, err := server.locateTitle(t.Context(), "tt0113277", nil)
 			if err != nil {
 				t.Fatalf("second lookup: %v", err)
 			}
@@ -75,14 +75,14 @@ func TestLocateTitleRefreshCompletes(t *testing.T) {
 	server.locator = testAtlas{calls: calls, partial: true}
 	start := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
 	server.answers.now = func() time.Time { return start }
-	if _, err := server.locateTitle(t.Context(), "tt0113277"); err != nil {
+	if _, err := server.locateTitle(t.Context(), "tt0113277", nil); err != nil {
 		t.Fatalf("first lookup: %v", err)
 	}
 	release := make(chan struct{})
 	server.locator = testAtlas{calls: calls, release: release}
 	server.answers.now = func() time.Time { return start.Add(partialRefresh) }
 	for range 3 {
-		located, err := server.locateTitle(t.Context(), "tt0113277")
+		located, err := server.locateTitle(t.Context(), "tt0113277", nil)
 		if err != nil {
 			t.Fatalf("stale lookup: %v", err)
 		}
@@ -92,7 +92,7 @@ func TestLocateTitleRefreshCompletes(t *testing.T) {
 	}
 	close(release)
 	waitRefreshes(t, server)
-	located, err := server.locateTitle(t.Context(), "tt0113277")
+	located, err := server.locateTitle(t.Context(), "tt0113277", nil)
 	if err != nil {
 		t.Fatalf("lookup after refresh: %v", err)
 	}

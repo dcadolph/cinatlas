@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -579,7 +580,7 @@ func TestLocateTitleDrops(t *testing.T) {
 		return []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropSet}}
 	}))
 	for read := range 2 {
-		located, err := s.locateTitle(t.Context(), "tt0113277")
+		located, err := s.locateTitle(t.Context(), "tt0113277", nil)
 		if err != nil {
 			t.Fatalf("read %d: %v", read, err)
 		}
@@ -594,16 +595,46 @@ func TestLocateTitleDrops(t *testing.T) {
 	}
 }
 
-// TestAttachPlacesAnimated checks an animated title shows no filming places
-// or stand-ins but keeps where its story is set.
+// TestLocateTitleDocumentary checks a documentary keeps the places the atlas
+// left out as set only and loses those on the wrong-pairs list.
+func TestLocateTitleDocumentary(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	s.UseDrops(dropsFunc(func(string) []wikidata.Dropped {
+		return []wikidata.Dropped{
+			{Label: "Toronto", Why: wikidata.DropSet}, {Label: "Los Angeles", Why: wikidata.DropWrong},
+		}
+	}))
+	located, err := s.locateTitle(t.Context(), "tt0113277", []string{"Documentary"})
+	if err != nil {
+		t.Fatalf("locateTitle: %v", err)
+	}
+	var names []string
+	for _, loc := range located.Filming {
+		names = append(names, loc.Name)
+	}
+	if !slices.Contains(names, "Toronto") {
+		t.Errorf("documentary lost Toronto, a set-only drop: %v", names)
+	}
+	if slices.Contains(names, "Los Angeles") {
+		t.Errorf("documentary kept Los Angeles, a wrong pair: %v", names)
+	}
+}
+
+// TestAttachPlacesAnimated checks an animated title shows only the filming
+// places its article confirms, and keeps where its story is set.
 func TestAttachPlacesAnimated(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)
 	movie := &model.Movie{IMDBID: "tt0113277", Genres: []string{"Family", "Animation"}}
 	s.attachPlaces(t.Context(), movie)
-	if len(movie.Locations) != 0 || len(movie.StandIns) != 0 {
-		t.Errorf("animated title shows %d places and %d stand-ins, want none",
-			len(movie.Locations), len(movie.StandIns))
+	if len(movie.Locations) == 0 {
+		t.Error("animated title lost the places its article confirms")
+	}
+	for _, loc := range movie.Locations {
+		if loc.Source != "wikipedia" {
+			t.Errorf("animated title shows %s from %s, want only article places", loc.Name, loc.Source)
+		}
 	}
 	if len(movie.SetIn) == 0 {
 		t.Error("animated title lost where its story is set")
