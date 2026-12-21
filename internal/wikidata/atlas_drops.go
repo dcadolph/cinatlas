@@ -28,9 +28,6 @@ type dropCheck struct {
 	spot string
 	// animated reports whether the title is animated.
 	animated bool
-	// exact reports whether the spot is itself one of the story's settings,
-	// not only a place that contains one.
-	exact bool
 }
 
 // dropTally counts how the checked pairs came out, for the log.
@@ -43,9 +40,12 @@ type dropTally struct {
 	noArticle int
 	// inside counts pairs kept because the article names a place inside them.
 	inside int
-	// around counts pairs kept because the article names only a place around
-	// them.
+	// around counts pairs kept because the article names a place around them
+	// and none inside.
 	around int
+	// unnamed counts pairs kept because the article names no filming place
+	// it can place.
+	unnamed int
 	// unknown counts pairs kept because their article could not be read.
 	unknown int
 }
@@ -54,12 +54,12 @@ type dropTally struct {
 // item is left out, keyed by pairKey. A place of an animated title, and a
 // place that is the story's setting or contains it, is checked against the
 // title's article: its English one, or else its one in the title's own
-// language. The pair stays when the article puts the shoot there or at a
-// place inside it. A documentary skips the check. With no article to read,
-// or with an article that names only a place around the spot, a set-only
-// pair stays unless the spot is itself the setting. A pair whose article
-// could not be read stays, since nothing was learned about it, unless the
-// title is animated.
+// language. A documentary skips the check. An animated title keeps only a
+// place the article puts the shoot at or names a place inside. A set-only
+// pair of a live-action title drops only on positive evidence: the article
+// names filming places, and none of them is the spot, inside it, or around
+// it. It stays with no article to read, with an article that could not be
+// read, and with one that names no filming place it can place.
 func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]string {
 	log := logutil.FromContext(ctx)
 	animated := itemSet(p.animated, "film")
@@ -113,18 +113,18 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 		if !anim {
 			tally.doubtful++
 		}
-		check := dropCheck{key: key, spot: spot, animated: anim, exact: slices.Contains(settings[film], spot)}
 		claim, ok := articles[film]
 		if !ok {
-			tally.noArticle++
-			if why := check.unbacked(true); why != "" {
-				drops[key] = why
+			if anim {
+				drops[key] = DropAnimated
+			} else {
+				tally.noArticle++
 			}
 			continue
 		}
 		claim.Place, claim.Label = spotArticles[spot], readableLabel(spotLabels[spot])
 		claims = append(claims, claim)
-		checks = append(checks, check)
+		checks = append(checks, dropCheck{key: key, spot: spot, animated: anim})
 	}
 
 	verdicts := make([]SetVerdict, len(claims))
@@ -151,7 +151,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 		if v.Backed {
 			continue
 		}
-		inside, around := false, false
+		inside, around, elsewhere := false, false, false
 		for _, title := range v.Named {
 			place, ok := named[normalTitle(title)]
 			switch {
@@ -160,45 +160,29 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 				inside = true
 			case slices.Contains(spotWithin[check.spot], place.item):
 				around = true
+			default:
+				elsewhere = true
 			}
 		}
 		switch {
 		case inside:
 			tally.inside++
+		case check.animated:
+			drops[check.key] = DropAnimated
 		case !v.Known || err != nil && len(v.Named) > 0:
-			if check.animated {
-				drops[check.key] = DropAnimated
-			} else {
-				tally.unknown++
-			}
+			tally.unknown++
+		case around:
+			tally.around++
+		case !elsewhere:
+			tally.unnamed++
 		default:
-			if around && !check.animated {
-				tally.around++
-			}
-			if why := check.unbacked(around); why != "" {
-				drops[check.key] = why
-			}
+			drops[check.key] = DropSet
 		}
 	}
 	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
 		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
-		"around", tally.around, "unread_kept", tally.unknown, "dropped", len(drops))
+		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "unread_kept", tally.unknown, "dropped", len(drops))
 	return drops
-}
-
-// unbacked returns why a pair no source confirms is left out, or nothing
-// when it stays. A place of an animated title is left out. A set-only place
-// is left out, except that when lenient, because nothing was there to read
-// or the article names only a place around it, it stays unless it is itself
-// the story's setting.
-func (c dropCheck) unbacked(lenient bool) string {
-	switch {
-	case c.animated:
-		return DropAnimated
-	case c.exact, !lenient:
-		return DropSet
-	}
-	return ""
 }
 
 // namedPlace is a place an article names, as Wikidata knows it.

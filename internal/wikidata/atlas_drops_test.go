@@ -96,7 +96,8 @@ func TestDecideDrops(t *testing.T) {
 		Backer     func(claims []SetClaim) ([]SetVerdict, error)
 		WantDrops  map[string]string
 		WantClaims []SetClaim
-	}{{ // Test 0: The article backs neither doubtful place, so both drop.
+	}{{ // Test 0: An article that backs nothing and names no filming place
+		// keeps the doubtful places and drops the animated one.
 		Backer: func(claims []SetClaim) ([]SetVerdict, error) {
 			out := make([]SetVerdict, len(claims))
 			for i := range out {
@@ -104,26 +105,24 @@ func TestDecideDrops(t *testing.T) {
 			}
 			return out, nil
 		},
-		WantDrops: map[string]string{
-			"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet,
-		},
-	}, { // Test 1: The article backs New Mexico, so only Albuquerque drops.
+		WantDrops: map[string]string{"Q126|Q51": DropAnimated},
+	}, { // Test 1: An article that backs the animated place keeps every place.
 		Backer: func(claims []SetClaim) ([]SetVerdict, error) {
 			out := make([]SetVerdict, len(claims))
 			for i, c := range claims {
-				out[i] = SetVerdict{Known: true, Backed: c.Label == "New Mexico"}
+				out[i] = SetVerdict{Known: true, Backed: c.Label == "Antarctica"}
 			}
 			return out, nil
 		},
-		WantDrops: map[string]string{"Q53|Q34": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
-	}, { // Test 2: An article that could not be read keeps its places.
+		WantDrops: map[string]string{},
+	}, { // Test 2: An article that could not be read keeps its places, except
+		// an animated title's.
 		Backer: func(claims []SetClaim) ([]SetVerdict, error) {
 			return make([]SetVerdict, len(claims)), fmt.Errorf("read failed")
 		},
-		WantDrops: map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
-	}, { // Test 3: With no backer, doubtful places with an article stay and
-		// animated ones drop.
-		WantDrops: map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+		WantDrops: map[string]string{"Q126|Q51": DropAnimated},
+	}, { // Test 3: With no backer, doubtful places stay and animated ones drop.
+		WantDrops: map[string]string{"Q126|Q51": DropAnimated},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -141,7 +140,7 @@ func TestDecideDrops(t *testing.T) {
 				})
 			}
 			got := a.decideDrops(t.Context(), dropWorld())
-			if diff := cmp.Diff(test.WantDrops, got); diff != "" {
+			if diff := cmp.Diff(test.WantDrops, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("drops mismatch (-want +got):\n%s", diff)
 			}
 			if test.Backer == nil {
@@ -186,46 +185,65 @@ func namedServer(t *testing.T, places map[string][]string) *Atlas {
 	return NewAtlas(New(WithEndpoint(srv.URL)), WithAtlasPullClient(srv.Client()))
 }
 
-// TestDecideDropsSources checks the sources and exemptions that keep a
-// doubtful or animated place: a named place inside it, a named place only
-// around it, a documentary, a confirmed animated place, an article in the
-// title's own language, and no article at all.
+// TestDecideDropsSources checks that a doubtful place drops only when its
+// article names filming places and none is the place, inside it, or around
+// it, and the exemptions: a documentary, a confirmed animated place, an
+// article in the title's own language, and no article at all.
 func TestDecideDropsSources(t *testing.T) {
 	t.Parallel()
+	elsewhere := func(c SetClaim) SetVerdict {
+		return SetVerdict{Known: true, Named: []string{"Salt Lake City"}}
+	}
 	tests := []struct {
 		World      func(p *atlasPulls)
 		Verdict    func(c SetClaim) SetVerdict
 		WantDrops  map[string]string
 		WantClaims int
-	}{{ // Test 0: A place named inside Albuquerque keeps it and New Mexico.
-		Verdict: func(c SetClaim) SetVerdict {
-			return SetVerdict{Known: true, Named: []string{"Old_Town_Albuquerque"}}
-		},
-		WantDrops:  map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+	}{{ // Test 0: Only a place elsewhere is named, so both doubtful places drop.
+		Verdict:    elsewhere,
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
 		WantClaims: 3,
-	}, { // Test 1: A country around both places keeps New Mexico, which only
-		// contains the setting, and drops Albuquerque, which is the setting.
+	}, { // Test 1: A place named inside Albuquerque keeps it and New Mexico.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Named: []string{"Old_Town_Albuquerque", "Salt Lake City"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 2: The country around both places keeps both, Albuquerque
+		// though it is the setting itself.
 		Verdict: func(c SetClaim) SetVerdict {
 			return SetVerdict{Known: true, Named: []string{"United States"}}
 		},
-		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
-	}, { // Test 2: A documentary skips the check.
-		World: func(p *atlasPulls) { p.nonfiction = rows(map[string]string{"film": "Q53"}) },
+	}, { // Test 3: A state around Albuquerque keeps it, and New Mexico, which
+		// is that state.
 		Verdict: func(c SetClaim) SetVerdict {
-			return SetVerdict{Known: true}
+			return SetVerdict{Known: true, Named: []string{"New Mexico", "Salt Lake City"}}
 		},
-		WantDrops:  map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 4: A named title Wikidata cannot place is no evidence.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Named: []string{"Nowhere Studios"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 5: A documentary skips the check.
+		World:      func(p *atlasPulls) { p.nonfiction = rows(map[string]string{"film": "Q53"}) },
+		Verdict:    elsewhere,
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 1,
-	}, { // Test 3: An animated title keeps a place its article confirms.
+	}, { // Test 6: An animated title keeps a place its article confirms.
 		Verdict: func(c SetClaim) SetVerdict {
-			return SetVerdict{Known: true, Backed: c.Article == "Happy Feet"}
+			if c.Article == "Happy Feet" {
+				return SetVerdict{Known: true, Backed: true}
+			}
+			return elsewhere(c)
 		},
-		WantDrops: map[string]string{
-			"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q77|Q220": DropSet,
-		},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet},
 		WantClaims: 3,
-	}, { // Test 4: An article in the title's own language is checked, and a
+	}, { // Test 7: An article in the title's own language is checked, and a
 		// link to another Wikimedia site is not one.
 		World: func(p *atlasPulls) {
 			p.ownArticles = rows(
@@ -235,26 +253,33 @@ func TestDecideDropsSources(t *testing.T) {
 			)
 		},
 		Verdict: func(c SetClaim) SetVerdict {
-			return SetVerdict{Known: true, Backed: c.Wiki == "it" && c.Article == "Solo set"}
+			if c.Wiki == "it" && c.Article == "Solo set" {
+				return SetVerdict{Known: true, Backed: true}
+			}
+			return elsewhere(c)
 		},
 		WantDrops: map[string]string{
 			"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated,
 		},
 		WantClaims: 4,
-	}, { // Test 5: With no article, a place that only contains the setting
-		// stays and one that is the setting drops.
+	}, { // Test 8: With no article, a place that only contains the setting and
+		// the setting itself both stay, and an animated place drops.
 		World: func(p *atlasPulls) {
 			p.films.Results.Bindings = append(p.films.Results.Bindings, rows(
 				map[string]string{"film": "Q78", "imdb": "tt7878787", "links": "3", "spot": "Q1558"},
+				map[string]string{"film": "Q79", "imdb": "tt7979797", "links": "3", "spot": "Q51"},
 			).Results.Bindings...)
 			p.settings.Results.Bindings = append(p.settings.Results.Bindings, rows(
 				map[string]string{"film": "Q78", "set": "Q34"},
+			).Results.Bindings...)
+			p.animated.Results.Bindings = append(p.animated.Results.Bindings, rows(
+				map[string]string{"film": "Q79"},
 			).Results.Bindings...)
 		},
 		Verdict: func(c SetClaim) SetVerdict {
 			return SetVerdict{Known: true, Backed: true}
 		},
-		WantDrops:  map[string]string{"Q77|Q220": DropSet},
+		WantDrops:  map[string]string{"Q79|Q51": DropAnimated},
 		WantClaims: 3,
 	}}
 	for testNum, test := range tests {
@@ -263,6 +288,8 @@ func TestDecideDropsSources(t *testing.T) {
 			a := namedServer(t, map[string][]string{
 				"Old Town Albuquerque": {"Q900", "Q34", "Q1558", "Q30"},
 				"United States":        {"Q30"},
+				"New Mexico":           {"Q1558", "Q30"},
+				"Salt Lake City":       {"Q23", "Q30"},
 			})
 			asked := 0
 			a.backer = BackerFunc(func(_ context.Context, claims []SetClaim) ([]SetVerdict, error) {
@@ -289,7 +316,8 @@ func TestDecideDropsSources(t *testing.T) {
 }
 
 // TestDecideDropsNamedFailure checks that when the named-place lookup fails,
-// a pair whose article names any place stays rather than drop on a guess.
+// a pair whose article names any place stays rather than drop on a guess,
+// while an animated place still drops.
 func TestDecideDropsNamedFailure(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -309,7 +337,7 @@ func TestDecideDropsNamedFailure(t *testing.T) {
 		return out, nil
 	})
 	got := a.decideDrops(t.Context(), dropWorld())
-	want := map[string]string{"Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet}
+	want := map[string]string{"Q126|Q51": DropAnimated}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("drops mismatch (-want +got):\n%s", diff)
 	}
