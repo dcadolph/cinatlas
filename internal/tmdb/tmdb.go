@@ -234,11 +234,6 @@ func (c *HTTPClient) NowPlaying(ctx context.Context) ([]model.Movie, error) {
 	return c.movieList(ctx, "/movie/now_playing")
 }
 
-// Upcoming returns movies with upcoming releases.
-func (c *HTTPClient) Upcoming(ctx context.Context) ([]model.Movie, error) {
-	return c.movieList(ctx, "/movie/upcoming")
-}
-
 // PopularPeople returns the people trending on TMDB this week.
 func (c *HTTPClient) PopularPeople(ctx context.Context) ([]model.Person, error) {
 	var out struct {

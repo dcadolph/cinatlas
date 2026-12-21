@@ -239,8 +239,6 @@ type pageData struct {
 	Trending []model.Movie
 	// NowPlaying is the home-page in-theaters shelf.
 	NowPlaying []model.Movie
-	// Upcoming is the home-page coming-soon shelf, soonest first.
-	Upcoming []model.Movie
 	// PopularPeople is the home-page trending-people shelf.
 	PopularPeople []model.Person
 	// Similar is the more-like-this row under a movie.
@@ -555,8 +553,8 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleHome renders the search page with the globe of famous filming places
-// over trending, in-theaters, and coming-soon walls, fetched concurrently and
-// each best effort.
+// over trending and in-theaters walls, fetched concurrently and each best
+// effort. Nothing unreleased is shown.
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	pins, err := homePinsJS(time.Now(), s.pinGaps)
@@ -575,10 +573,9 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		}
 		*dst = movies
 	}
-	wg.Add(3)
+	wg.Add(2)
 	go fetch(&data.Trending, "trending", s.tmdb.Trending)
 	go fetch(&data.NowPlaying, "now playing", s.tmdb.NowPlaying)
-	go fetch(&data.Upcoming, "upcoming", s.tmdb.Upcoming)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -593,7 +590,6 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 
 	data.Trending = pastReleases(data.Trending, time.Now(), maxShelf)
 	data.NowPlaying = pastReleases(data.NowPlaying, time.Now(), maxShelf)
-	data.Upcoming = futureReleases(data.Upcoming, time.Now(), maxShelf)
 	data.PopularPeople = data.PopularPeople[:min(len(data.PopularPeople), maxShelf)]
 	s.render(w, http.StatusOK, "index.html", data)
 }
@@ -613,20 +609,6 @@ func pastReleases(movies []model.Movie, now time.Time, limit int) []model.Movie 
 		}
 	}
 	return out
-}
-
-// futureReleases keeps movies releasing on or after today, soonest first,
-// capped at limit. ISO dates compare correctly as strings.
-func futureReleases(movies []model.Movie, now time.Time, limit int) []model.Movie {
-	today := now.Format("2006-01-02")
-	future := make([]model.Movie, 0, len(movies))
-	for _, m := range movies {
-		if m.ReleaseDate >= today {
-			future = append(future, m)
-		}
-	}
-	sort.SliceStable(future, func(i, j int) bool { return future[i].ReleaseDate < future[j].ReleaseDate })
-	return future[:min(len(future), limit)]
 }
 
 // handleMovie resolves a movie by id or query and renders its full card:

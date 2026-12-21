@@ -219,11 +219,6 @@ func newTestServer(t *testing.T) *Server {
 		_, _ = w.Write([]byte(`{"results":[{"id":6,"title":"Theater Feature",` +
 			`"release_date":"2026-06-06","poster_path":"/theater.jpg"}]}`))
 	})
-	mux.HandleFunc("/movie/upcoming", func(w http.ResponseWriter, r *http.Request) {
-		future := time.Now().AddDate(0, 1, 0).Format("2006-01-02")
-		_, _ = fmt.Fprintf(w, `{"results":[{"id":8,"title":"Future Film",`+
-			`"release_date":"%s","poster_path":"/future.jpg"}]}`, future)
-	})
 	mux.HandleFunc("/movie/1/recommendations", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"results":[{"id":4,"title":"Companion Piece",` +
 			`"release_date":"2019-09-09","poster_path":"/companion.jpg"}]}`))
@@ -277,7 +272,7 @@ func TestPages(t *testing.T) {
 		WantStatus   int
 		WantContains []string
 	}{{ // Test 0: Home page renders the globe hero, its questions, search, and
-		// all three walls.
+		// both walls.
 		Path: "/", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"cin", "atlas", "Every frame", `data-mode="home"`, `id="home-pins"`,
@@ -285,7 +280,6 @@ func TestPages(t *testing.T) {
 			"/doubles?q=New&#43;York&#43;City&amp;reverse=1", "/globe?q=Bryan&#43;Cranston",
 			"Now trending", "Trending Now", "image.tmdb.org/t/p/w342/trend.jpg",
 			"In theaters", "Theater Feature",
-			"Coming soon", "Future Film",
 		},
 	}, { // Test 1: Movie page renders hero, chips, cast, locations, map, globe
 		// link, set-in, source badges, similar, and alternates.
