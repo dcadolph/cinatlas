@@ -342,9 +342,11 @@ func TestCheckPrompt(t *testing.T) {
 		Slot: 4, Query: "Heat", WantResult: promptVerdict{Pass: true, Score: 3, Detail: "3 places, 1 stand-ins"},
 	}, { // Test 5: A title nobody finds sits out.
 		Slot: 4, Query: "zzz", WantResult: promptVerdict{Detail: "no title found"},
-	}, { // Test 6: A person check with no country source fails.
+	}, { // Test 6: A title not yet released sits out, though its page would pass.
+		Slot: 4, Query: "Soon", WantResult: promptVerdict{Detail: "not released"},
+	}, { // Test 7: A person check with no country source fails.
 		Slot: 3, Query: "Michael Mann", WantErr: true,
-	}, { // Test 7: A person whose pins span too few countries sits out.
+	}, { // Test 8: A person whose pins span too few countries sits out.
 		Slot: 3, Query: "Michael Mann",
 		Countries: testCountriesFunc(func(_ context.Context, imdbIDs, _ []string) ([]string, error) {
 			if len(imdbIDs) == 0 {

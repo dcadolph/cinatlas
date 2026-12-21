@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
@@ -103,8 +104,12 @@ func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/search/movie", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("query") == "zzz" {
+		switch r.URL.Query().Get("query") {
+		case "zzz":
 			_, _ = w.Write([]byte(`{"results":[]}`))
+			return
+		case "Soon":
+			_, _ = w.Write([]byte(`{"results":[{"id":3,"title":"Soon","release_date":"2099-01-01"}]}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"results":[` +
@@ -121,6 +126,9 @@ func newTestServer(t *testing.T) *Server {
 			`"crew":[{"id":20,"name":"Michael Mann","job":"Director"}]},` +
 			`"videos":{"results":[{"key":"heatTrailer","site":"YouTube","type":"Trailer",` +
 			`"official":true}]}}`))
+	})
+	mux.HandleFunc("/movie/3", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":3,"title":"Soon","release_date":"2099-01-01","imdb_id":"tt0113277"}`))
 	})
 	mux.HandleFunc("/movie/1/watch/providers", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":1,"results":{` +
@@ -515,6 +523,42 @@ func TestTopName(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			if diff := cmp.Diff(test.WantResult, topName(test.In)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestPastReleases checks that a home shelf keeps only titles already out,
+// in order, capped at the limit.
+func TestPastReleases(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		In        []model.Movie
+		Limit     int
+		WantTitle []string
+	}{{ // Test 0: Future and undated titles drop, order holds.
+		In: []model.Movie{{Title: "B", ReleaseDate: "2020-01-01"}, {Title: "Soon", ReleaseDate: "2027-01-14"},
+			{Title: "Undated"}, {Title: "A", ReleaseDate: "2026-12-21"}},
+		Limit:     12,
+		WantTitle: []string{"B", "A"},
+	}, { // Test 1: The cap holds.
+		In: []model.Movie{{Title: "A", ReleaseDate: "2001-01-01"}, {Title: "B", ReleaseDate: "2002-01-01"},
+			{Title: "C", ReleaseDate: "2003-01-01"}},
+		Limit:     2,
+		WantTitle: []string{"A", "B"},
+	}, { // Test 2: Nothing in.
+		Limit: 12,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var got []string
+			for _, m := range pastReleases(test.In, now, test.Limit) {
+				got = append(got, m.Title)
+			}
+			if diff := cmp.Diff(test.WantTitle, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})

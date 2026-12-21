@@ -286,6 +286,7 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 
 // checkTitle counts the filming places the title page lists and those that
 // played somewhere else. It resolves the title the way the movie page does.
+// A title not yet released sits out, whatever its page shows.
 func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, error) {
 	data := pageData{Query: query}
 	id, ok := s.resolveMovieID(ctx, &http.Request{URL: &url.URL{}}, &data)
@@ -298,6 +299,10 @@ func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, e
 	}
 	if movie.IMDBID == "" {
 		return promptVerdict{Detail: "no IMDB id"}, nil
+	}
+	today := time.Now().In(s.prompts.zone).Format(time.DateOnly)
+	if movie.ReleaseDate == "" || movie.ReleaseDate > today {
+		return promptVerdict{Detail: "not released"}, nil
 	}
 	located, err := s.locateTitle(ctx, movie.IMDBID)
 	if err != nil {

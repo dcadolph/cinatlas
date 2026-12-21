@@ -582,11 +582,28 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}()
 	wg.Wait()
 
-	data.Trending = data.Trending[:min(len(data.Trending), maxShelf)]
-	data.NowPlaying = data.NowPlaying[:min(len(data.NowPlaying), maxShelf)]
+	data.Trending = pastReleases(data.Trending, time.Now(), maxShelf)
+	data.NowPlaying = pastReleases(data.NowPlaying, time.Now(), maxShelf)
 	data.Upcoming = futureReleases(data.Upcoming, time.Now(), maxShelf)
 	data.PopularPeople = data.PopularPeople[:min(len(data.PopularPeople), maxShelf)]
 	s.render(w, http.StatusOK, "index.html", data)
+}
+
+// pastReleases keeps, in order, the titles whose release date has come by
+// now's date, capped at limit. A title with no date is left out, since it
+// cannot be shown to be out. ISO dates compare correctly as strings.
+func pastReleases(movies []model.Movie, now time.Time, limit int) []model.Movie {
+	today := now.Format("2006-01-02")
+	out := make([]model.Movie, 0, min(len(movies), limit))
+	for _, m := range movies {
+		if len(out) == limit {
+			break
+		}
+		if m.ReleaseDate != "" && m.ReleaseDate <= today {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // futureReleases keeps movies releasing on or after today, soonest first,

@@ -301,3 +301,61 @@ func TestHomePinsJS(t *testing.T) {
 		t.Error("inline pins carry the region, which only the server needs")
 	}
 }
+
+// TestReleasedSpots checks that a pin keeps only the films out by the day,
+// and that a pin left with none drops out.
+func TestReleasedSpots(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Pool      []homeSpot
+		Day       string
+		WantFilms map[string][]string
+	}{{ // Test 0: A film releasing after the day leaves its pin.
+		Pool: []homeSpot{{Name: "Lagos", Films: []string{"Soon", "Out"},
+			Released: []string{"2027-01-14", "2014-10-30"}}},
+		Day:       "2026-12-21",
+		WantFilms: map[string][]string{"Lagos": {"Out"}},
+	}, { // Test 1: A pin with nothing out yet drops.
+		Pool: []homeSpot{{Name: "Nowhere", Films: []string{"Soon"}, Released: []string{"2027-01-14"}},
+			{Name: "Rome", Films: []string{"Roman Holiday"}, Released: []string{"1953-08-26"}}},
+		Day:       "2026-12-21",
+		WantFilms: map[string][]string{"Rome": {"Roman Holiday"}},
+	}, { // Test 2: A film releasing on the day counts.
+		Pool:      []homeSpot{{Name: "Today", Films: []string{"Opening"}, Released: []string{"2026-12-21"}}},
+		Day:       "2026-12-21",
+		WantFilms: map[string][]string{"Today": {"Opening"}},
+	}, { // Test 3: A film with no date stays off.
+		Pool:      []homeSpot{{Name: "Blank", Films: []string{"Undated"}, Released: []string{""}}},
+		Day:       "2026-12-21",
+		WantFilms: map[string][]string{},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := map[string][]string{}
+			for _, spot := range releasedSpots(test.Pool, test.Day) {
+				got[spot.Name] = spot.Films
+				if len(spot.Released) != len(spot.Films) {
+					t.Errorf("spot %q has %d dates for %d films", spot.Name, len(spot.Released), len(spot.Films))
+				}
+			}
+			if diff := cmp.Diff(test.WantFilms, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestHomePinsReleased checks that the live pool, built for a day, names no
+// film released after it.
+func TestHomePinsReleased(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	for _, spot := range buildHomePins(now).Spots {
+		for i, film := range spot.Films {
+			if spot.Released[i] > "2026-12-21" {
+				t.Errorf("spot %q pins %q, released %s", spot.Name, film, spot.Released[i])
+			}
+		}
+	}
+}

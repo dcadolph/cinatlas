@@ -434,10 +434,32 @@ type homePins struct {
 	Days map[string][]int `json:"days"`
 }
 
+// releasedSpots keeps, in each spot, only the films released on or before
+// day, and drops the spots left with none, so the globe never promises a film
+// that is not out yet.
+func releasedSpots(pool []homeSpot, day string) []homeSpot {
+	out := make([]homeSpot, 0, len(pool))
+	for _, spot := range pool {
+		kept := spot
+		kept.Films, kept.Released = nil, nil
+		for i, film := range spot.Films {
+			if i < len(spot.Released) && spot.Released[i] != "" && spot.Released[i] <= day {
+				kept.Films = append(kept.Films, film)
+				kept.Released = append(kept.Released, spot.Released[i])
+			}
+		}
+		if len(kept.Films) > 0 {
+			out = append(out, kept)
+		}
+	}
+	return out
+}
+
 // buildHomePins picks the spots for the day before now through homePickDays
-// days, keeping each spot once.
+// days, keeping each spot once. Films not yet released on now's date are
+// left off.
 func buildHomePins(now time.Time) homePins {
-	pool := homePool()
+	pool := releasedSpots(homePool(), homeDay(now))
 	pins := homePins{Today: homeDay(now), Days: make(map[string][]int, homePickDays)}
 	at := make(map[int]int)
 	for d := -1; d < homePickDays-1; d++ {
