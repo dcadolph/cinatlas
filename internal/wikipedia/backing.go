@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -56,7 +57,13 @@ const (
 	// backingReadBatch is how many articles one content request reads. Long
 	// articles push a larger batch past the API's response size limit.
 	backingReadBatch = 10
+	// backingRules versions how verdicts are reached. Saved verdicts from
+	// another version are read again.
+	backingRules = 1
 )
+
+// categoryName matches a category tag in wikitext and captures its name.
+var categoryName = regexp.MustCompile(`\[\[\s*[Cc]ategory\s*:\s*([^\]|]+)`)
 
 // Backing checks claims against films' articles and remembers each verdict
 // with the revision it came from, so a later check reads again only the
@@ -79,6 +86,8 @@ type Backing struct {
 type backingEntry struct {
 	// Rev is the revision the verdicts were read from.
 	Rev int64 `json:"r"`
+	// Rules is the backingRules version the verdicts were reached under.
+	Rules int `json:"k,omitempty"`
 	// Verdicts maps a claim key to whether the article backs it.
 	Verdicts map[string]bool `json:"v"`
 }
@@ -166,7 +175,7 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 			continue
 		}
 		entry, cached := b.cache[a]
-		fresh := cached && entry.Rev == rev
+		fresh := cached && entry.Rev == rev && entry.Rules == backingRules
 		for _, i := range byArticle[a] {
 			backed, seen := entry.Verdicts[claims[i].key()]
 			if !fresh || !seen {
@@ -197,10 +206,11 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 		}
 		b.mu.Lock()
 		for a, page := range texts {
-			entry := backingEntry{Rev: page.rev, Verdicts: map[string]bool{}}
+			entry := backingEntry{Rev: page.rev, Rules: backingRules, Verdicts: map[string]bool{}}
 			text, links := plainText(storyless(page.text))
+			shotIn := shotInCategories(page.text)
 			for _, i := range byArticle[a] {
-				backed := placeBacked(text, links, claims[i])
+				backed := placeBacked(text, links, shotIn, claims[i])
 				entry.Verdicts[claims[i].key()] = backed
 				verdicts[i] = Verdict{Known: true, Backed: backed}
 			}
@@ -234,10 +244,23 @@ func (b *Backing) patiently(ctx context.Context, read func() error) error {
 	}
 }
 
-// placeBacked reports whether an article's plain text names the claim's
-// place as where shooting happened: through a link to the place's own
-// article in a sentence about the shoot, or by its name or title.
-func placeBacked(text string, links []sectionLink, c Claim) bool {
+// placeBacked reports whether an article names the claim's place as where
+// shooting happened: through a shot-in category naming the place exactly, a
+// link to the place's own article in a sentence about the shoot, or its name
+// or title in such a sentence. shotIn holds the places the article's shot-in
+// categories name. A category may add a disambiguator the place's own title
+// lacks, as "Rio de Janeiro (city)" does for Rio de Janeiro.
+func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Claim) bool {
+	if shotIn[c.Place] || shotIn[c.Label] {
+		return true
+	}
+	if c.Place != "" && !strings.HasSuffix(c.Place, ")") {
+		for place := range shotIn {
+			if bare, _, ok := strings.Cut(place, " ("); ok && strings.HasSuffix(place, ")") && bare == c.Place {
+				return true
+			}
+		}
+	}
 	if c.Place != "" {
 		for _, l := range links {
 			if l.title != c.Place {
@@ -252,6 +275,23 @@ func placeBacked(text string, links []sectionLink, c Claim) bool {
 		return true
 	}
 	return c.Place != "" && c.Place != c.Label && filmedNamed(text, c.Place)
+}
+
+// shotInCategories returns the places named by an article's shot-in
+// categories, such as "Paris" for [[Category:Films shot in Paris|Sort key]].
+func shotInCategories(wikitext string) map[string]bool {
+	places := map[string]bool{}
+	for _, m := range categoryName.FindAllStringSubmatch(wikitext, -1) {
+		name := strings.Join(strings.Fields(strings.ReplaceAll(m[1], "_", " ")), " ")
+		if name == "" {
+			continue
+		}
+		name = strings.ToUpper(name[:1]) + name[1:]
+		if place, ok := shotInPlace("Category:" + name); ok {
+			places[place] = true
+		}
+	}
+	return places
 }
 
 // save writes the verdicts beside their final path and renames them into

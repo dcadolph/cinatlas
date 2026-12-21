@@ -52,12 +52,41 @@ func TestPlaceBacked(t *testing.T) {
 		Wikitext: "Filming took place on a soundstage in [[Hollywood]].",
 		Claim:    Claim{Place: "Seattle", Label: "Seattle"},
 		Want:     false,
+	}, { // Test 6: A shot-in category naming the place backs it in a silent article.
+		Wikitext: "Ryder takes a subway car.\n[[Category:Films shot in New York City|Taking]]",
+		Claim:    Claim{Place: "New York City", Label: "New York City"},
+		Want:     true,
+	}, { // Test 7: A shot-in category naming another place does not.
+		Wikitext: "Ryder takes a subway car.\n[[Category:Films shot in Los Angeles]]",
+		Claim:    Claim{Place: "New York City", Label: "New York City"},
+		Want:     false,
+	}, { // Test 8: A set-in category does not back a filming place.
+		Wikitext: "A man moves to Seattle.\n[[Category:Films set in Seattle]]",
+		Claim:    Claim{Place: "Seattle", Label: "Seattle"},
+		Want:     false,
+	}, { // Test 9: Lowercase, underscores, and a leading "the" still match.
+		Wikitext: "[[category: films_shot_in_the_Philippines]]",
+		Claim:    Claim{Place: "Philippines", Label: "Philippines"},
+		Want:     true,
+	}, { // Test 10: A category naming a place inside the claim's place does not back it.
+		Wikitext: "[[Category:Films shot in Brooklyn]]",
+		Claim:    Claim{Place: "New York City", Label: "New York City"},
+		Want:     false,
+	}, { // Test 11: A category's disambiguator the place's title lacks still matches.
+		Wikitext: "[[Category:Films shot in Rio de Janeiro (city)]]",
+		Claim:    Claim{Place: "Rio de Janeiro", Label: "Rio de Janeiro"},
+		Want:     true,
+	}, { // Test 12: A disambiguated place needs its own disambiguator.
+		Wikitext: "[[Category:Films shot in Georgia (country)]]",
+		Claim:    Claim{Place: "Georgia (U.S. state)", Label: "Georgia"},
+		Want:     false,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			text, links := plainText(storyless(test.Wikitext))
-			if got := placeBacked(text, links, test.Claim); got != test.Want {
+			shotIn := shotInCategories(test.Wikitext)
+			if got := placeBacked(text, links, shotIn, test.Claim); got != test.Want {
 				t.Errorf("got %v, want %v", got, test.Want)
 			}
 		})
@@ -169,25 +198,38 @@ func TestBacked(t *testing.T) {
 	}
 }
 
-// TestBackedRereadsChanged checks a new revision is read again and its new
-// verdict replaces the old.
+// TestBackedRereadsChanged checks a saved verdict is read again when the
+// article has a new revision or the verdict came from older rules, and that
+// the new verdict replaces the old.
 func TestBackedRereadsChanged(t *testing.T) {
 	t.Parallel()
-	b := NewBacking(New(), "")
-	b.cache["Heat"] = backingEntry{Rev: 1, Verdicts: map[string]bool{"Seattle\x1fSeattle": true}}
-	client, reads := newBackingAPI(t, map[string]backingPage{
-		"Heat": {rev: 2, text: "Filming took place in [[Los Angeles]]."},
-	})
-	b.client = client
-	got, err := b.Backed(t.Context(), []Claim{{Article: "Heat", Place: "Seattle", Label: "Seattle"}})
-	if err != nil {
-		t.Fatalf("Backed: %v", err)
-	}
-	if diff := cmp.Diff([]Verdict{{Known: true}}, got); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-	if n := reads.Load(); n != 1 {
-		t.Errorf("read %d batches, want 1", n)
+	tests := []struct {
+		Saved backingEntry
+	}{{ // Test 0: The article has a new revision.
+		Saved: backingEntry{Rev: 1, Rules: backingRules, Verdicts: map[string]bool{"Seattle\x1fSeattle": true}},
+	}, { // Test 1: The same revision was judged under older rules.
+		Saved: backingEntry{Rev: 2, Verdicts: map[string]bool{"Seattle\x1fSeattle": true}},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			b := NewBacking(New(), "")
+			b.cache["Heat"] = test.Saved
+			client, reads := newBackingAPI(t, map[string]backingPage{
+				"Heat": {rev: 2, text: "Filming took place in [[Los Angeles]]."},
+			})
+			b.client = client
+			got, err := b.Backed(t.Context(), []Claim{{Article: "Heat", Place: "Seattle", Label: "Seattle"}})
+			if err != nil {
+				t.Fatalf("Backed: %v", err)
+			}
+			if diff := cmp.Diff([]Verdict{{Known: true}}, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+			if n := reads.Load(); n != 1 {
+				t.Errorf("read %d batches, want 1", n)
+			}
+		})
 	}
 }
 
