@@ -229,3 +229,12 @@ title = [
   { name = "Dawn of the Planet of the Apes" },
   { name = "The Fifth Element" },
 ]
+
+# Titles recorded as shot at a place they were not. The atlas leaves each title's
+# filming places at or within the place out of every page. title is the IMDB id,
+# place the Wikidata item id. Kept by hand: `cinatlas prompts` carries it over.
+wrong_pairs = [
+  { title = "tt0366548", place = "Q51", reason = "Happy Feet is animated, and only its story is set in Antarctica." },
+  { title = "tt0475293", place = "Q34804", reason = "High School Musical is set in Albuquerque and was shot in Salt Lake City." },
+  { title = "tt0972534", place = "Q5083", reason = "iCarly is set in Seattle and was shot on a Hollywood stage." },
+]

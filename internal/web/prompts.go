@@ -10,12 +10,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 //go:embed prompts.toml
@@ -62,6 +65,41 @@ type promptPools struct {
 	Person []promptEntry `toml:"person"`
 	// Title feeds "Where was <title> really filmed?".
 	Title []promptEntry `toml:"title"`
+	// WrongPairs lists titles and places known not to go together, which
+	// the atlas leaves out wherever they come from.
+	WrongPairs []wrongPair `toml:"wrong_pairs"`
+}
+
+// wrongPair is a title recorded as shot at a place it was not shot at.
+type wrongPair struct {
+	// Title is the title's IMDB id.
+	Title string `toml:"title"`
+	// Place is the place's Wikidata item id.
+	Place string `toml:"place"`
+	// Reason says in a line why the pair is wrong.
+	Reason string `toml:"reason"`
+}
+
+var (
+	// imdbTitleID matches an IMDB title id.
+	imdbTitleID = regexp.MustCompile(`^tt[0-9]+$`)
+	// wikidataItemID matches a Wikidata item id.
+	wikidataItemID = regexp.MustCompile(`^Q[0-9]+$`)
+)
+
+// WrongPairs returns the wrong pairs in the embedded prompts.toml, for the
+// atlas to leave out. A file that does not parse yields none, and the build
+// tests catch it.
+func WrongPairs() []wikidata.WrongPair {
+	pools, err := parsePromptPools(promptsTOML)
+	if err != nil {
+		return nil
+	}
+	out := make([]wikidata.WrongPair, 0, len(pools.WrongPairs))
+	for _, p := range pools.WrongPairs {
+		out = append(out, wikidata.WrongPair{IMDBID: p.Title, Place: p.Place})
+	}
+	return out
 }
 
 // bySlot returns the pools in slot order.
@@ -86,6 +124,12 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 				return promptPools{}, fmt.Errorf("prompt pools: slot %s has an entry with no name",
 					homePromptSlots[slot].Key)
 			}
+		}
+	}
+	for _, p := range pools.WrongPairs {
+		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) || p.Reason == "" {
+			return promptPools{}, fmt.Errorf("prompt pools: wrong pair %+v needs an IMDB title, "+
+				"a Wikidata place, and a reason", p)
 		}
 	}
 	return pools, nil

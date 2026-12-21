@@ -72,6 +72,9 @@ func (s *Server) BuildPromptPools(ctx context.Context, progress func(string)) ([
 	if pools.Title, err = s.buildTitles(ctx, films, progress); err != nil {
 		return nil, nil, err
 	}
+	if current, err := parsePromptPools(promptsTOML); err == nil {
+		pools.WrongPairs = current.WrongPairs
+	}
 	raw := encodePromptPools(pools)
 	if _, err := parsePromptPools(raw); err != nil {
 		return nil, nil, fmt.Errorf("built pools do not parse: %w", err)
@@ -271,6 +274,15 @@ func encodePromptPools(pools promptPools) []byte {
 		}
 		b.WriteString("]\n")
 	}
+	b.WriteString("\n# Titles recorded as shot at a place they were not. The atlas leaves each title's\n")
+	b.WriteString("# filming places at or within the place out of every page. title is the IMDB id,\n")
+	b.WriteString("# place the Wikidata item id. Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("wrong_pairs = [\n")
+	for _, p := range pools.WrongPairs {
+		fmt.Fprintf(&b, "  { title = %s, place = %s, reason = %s },\n",
+			tomlString(p.Title), tomlString(p.Place), tomlString(p.Reason))
+	}
+	b.WriteString("]\n")
 	return b.Bytes()
 }
 

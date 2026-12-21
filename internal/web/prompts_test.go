@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
+	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 // testCountriesFunc adapts a function to CountryFinder.
@@ -285,9 +287,10 @@ func TestNextPromptCheck(t *testing.T) {
 func TestEncodePromptPools(t *testing.T) {
 	t.Parallel()
 	want := promptPools{
-		Place:    []promptEntry{{Name: "Almería"}},
-		PlayedBy: []promptEntry{{Name: "New York", Query: "New York City"}},
-		Title:    []promptEntry{{Name: `The "Odd" \ Couple`}},
+		Place:      []promptEntry{{Name: "Almería"}},
+		PlayedBy:   []promptEntry{{Name: "New York", Query: "New York City"}},
+		Title:      []promptEntry{{Name: `The "Odd" \ Couple`}},
+		WrongPairs: []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: `Set in "Seattle" only.`}},
 	}
 	got, err := parsePromptPools(encodePromptPools(want))
 	if err != nil {
@@ -422,5 +425,26 @@ func TestCheckPromptPatiently(t *testing.T) {
 				t.Errorf("pass = %v, want %v", got.Pass, test.WantPass)
 			}
 		})
+	}
+}
+
+// TestWrongPairs checks the embedded wrong pairs reach the atlas, and that a
+// pair missing an id or a reason fails to parse.
+func TestWrongPairs(t *testing.T) {
+	t.Parallel()
+	got := WrongPairs()
+	want := wikidata.WrongPair{IMDBID: "tt0475293", Place: "Q34804"}
+	if !slices.Contains(got, want) {
+		t.Errorf("embedded wrong pairs %v lack %v", got, want)
+	}
+	bad := []string{
+		`wrong_pairs = [{ title = "0475293", place = "Q34804", reason = "x" }]`,
+		`wrong_pairs = [{ title = "tt0475293", place = "Albuquerque", reason = "x" }]`,
+		`wrong_pairs = [{ title = "tt0475293", place = "Q34804" }]`,
+	}
+	for i, raw := range bad {
+		if _, err := parsePromptPools([]byte(raw)); err == nil {
+			t.Errorf("bad pair %d parsed", i)
+		}
 	}
 }
