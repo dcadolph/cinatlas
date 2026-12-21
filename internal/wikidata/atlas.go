@@ -150,6 +150,11 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
   ?article schema:about ?film ; schema:inLanguage ?code .
 }`
 
+// setDropsLive reports whether the set-only and animated drops reach the
+// atlas. They wait on a sample check of the pairs they drop. Until it passes
+// they are decided and logged, and every such place stays.
+const setDropsLive = false
+
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
 const atlasRules = 2
@@ -585,6 +590,10 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		}
 	}
 	drops := a.decideDrops(ctx, &p)
+	if !setDropsLive {
+		log.Info("atlas set and animated drops held", "pairs", len(drops))
+		drops = nil
+	}
 	data := assembleAtlas(time.Now().UTC(), &p, drops, a.wrong)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)
