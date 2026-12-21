@@ -19,8 +19,12 @@ import (
 	"github.com/dcadolph/cinatlas/internal/throttle"
 )
 
-// Host is the English Wikipedia host, the one production throttles.
+// Host is the English Wikipedia host.
 const Host = "en.wikipedia.org"
+
+// Hosts covers every language's Wikipedia host, for a throttle. Wikimedia
+// turns bursts away across all of them.
+const Hosts = ".wikipedia.org"
 
 // ErrRequest reports a failed or non-success API request.
 var ErrRequest = errors.New("wikipedia: request failed")
@@ -75,7 +79,7 @@ type HTTPClient struct {
 func New(opts ...Option) *HTTPClient {
 	c := &HTTPClient{
 		endpoint:   defaultEndpoint,
-		httpClient: &http.Client{Transport: throttle.New(http.DefaultTransport, Host)},
+		httpClient: &http.Client{Transport: throttle.New(http.DefaultTransport, Hosts)},
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -320,6 +324,9 @@ func (c *HTTPClient) get(ctx context.Context, q url.Values, out any) error {
 		return fmt.Errorf("%w: %w", ErrRequest, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		return fmt.Errorf("%w: status %d: %w", ErrRequest, resp.StatusCode, throttle.ErrBusy)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)
 	}

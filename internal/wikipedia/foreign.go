@@ -87,8 +87,7 @@ func (c *HTTPClient) foreignShotIn(ctx context.Context, titles []string) (map[st
 	}
 	sort.Strings(all)
 	english := map[string]string{}
-	for start := 0; start < len(all); start += backingRevBatch {
-		batch := all[start:min(len(all), start+backingRevBatch)]
+	for _, batch := range titleBatches(all, backingRevBatch) {
 		q := url.Values{
 			"action": {"query"}, "prop": {"langlinks"}, "lllang": {"en"}, "lllimit": {"max"},
 			"titles": {strings.Join(batch, "|")}, "format": {"json"}, "formatversion": {"2"},

@@ -64,6 +64,10 @@ const (
 	// backingRevBatch is how many articles one revision lookup asks about,
 	// the most the API takes.
 	backingRevBatch = 50
+	// backingTitleBytes caps the escaped length of the titles one request
+	// names. Titles in other scripts escape to several times their length,
+	// and a long enough list makes a URL the API refuses as too long.
+	backingTitleBytes = 1500
 	// backingReadBatch is how many articles one content request reads. Long
 	// articles push a larger batch past the API's response size limit.
 	backingReadBatch = 10
@@ -207,11 +211,10 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 
 	var errs []error
 	revs := map[string]int64{}
-	for start := 0; start < len(articles); start += backingRevBatch {
+	for _, batch := range titleBatches(articles, backingRevBatch) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		batch := articles[start:min(len(articles), start+backingRevBatch)]
 		var got map[string]int64
 		err := b.patiently(ctx, func() (err error) {
 			got, err = client.revisions(ctx, batch)
@@ -253,11 +256,10 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 	if wiki != "en" {
 		batchSize = backingRevBatch
 	}
-	for start := 0; start < len(stale); start += batchSize {
+	for _, batch := range titleBatches(stale, batchSize) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		batch := stale[start:min(len(stale), start+batchSize)]
 		var pages map[string]readPage
 		err := b.patiently(ctx, func() (err error) {
 			pages, err = client.readPages(ctx, wiki, batch)
@@ -281,6 +283,28 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 		b.mu.Unlock()
 	}
 	return errors.Join(errs...)
+}
+
+// titleBatches splits titles, in order, into batches of at most size titles
+// whose escaped lengths, separators included, add up to at most
+// backingTitleBytes. A title longer than that goes in a batch of its own.
+func titleBatches(titles []string, size int) [][]string {
+	var batches [][]string
+	var batch []string
+	bytes := 0
+	for _, t := range titles {
+		n := len(url.QueryEscape(t)) + len(url.QueryEscape("|"))
+		if len(batch) > 0 && (len(batch) == size || bytes+n > backingTitleBytes) {
+			batches = append(batches, batch)
+			batch, bytes = nil, 0
+		}
+		batch = append(batch, t)
+		bytes += n
+	}
+	if len(batch) > 0 {
+		batches = append(batches, batch)
+	}
+	return batches
 }
 
 // cacheKey names an article's saved verdicts: its title alone in English,

@@ -79,7 +79,7 @@ const directTimeout = 2 * time.Minute
 func newHTTPClients(opt options) (*http.Client, *http.Client) {
 	log := logutil.New(opt.LogLevel)
 	refusals := refusalLog{base: http.DefaultTransport, log: log}
-	throttled := throttle.New(throttle.New(refusals, wikipedia.Host), wikidataHost)
+	throttled := throttle.New(throttle.New(refusals, wikipedia.Hosts), wikidataHost)
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithMinFree(cacheMinFree), httpcache.WithLogger(log),

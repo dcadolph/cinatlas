@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/dcadolph/cinatlas/internal/throttle"
 )
@@ -338,5 +340,92 @@ func TestBackedForeign(t *testing.T) {
 	}
 	if _, ok := b.cache["ko:Wang"]; !ok {
 		t.Errorf("verdicts not saved under ko:Wang")
+	}
+}
+
+// TestTitleBatches checks batches are cut by count and by escaped length,
+// and that a title too long for any batch goes alone.
+func TestTitleBatches(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("映", backingTitleBytes/9+1)
+	kana := strings.Repeat("あ", 20)
+	tests := []struct {
+		In          []string
+		Size        int
+		WantLengths []int
+	}{{ // Test 0: Nothing to batch.
+		Size: 50, WantLengths: nil,
+	}, { // Test 1: Short titles cut by count.
+		In: []string{"A", "B", "C", "D", "E"}, Size: 2, WantLengths: []int{2, 2, 1},
+	}, { // Test 2: Titles in another script cut by length before count.
+		In: slices.Repeat([]string{kana}, 20), Size: 50, WantLengths: []int{8, 8, 4},
+	}, { // Test 3: A title past the cap goes alone.
+		In: []string{"A", long, "B"}, Size: 50, WantLengths: []int{1, 1, 1},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var got []int
+			var all []string
+			for _, b := range titleBatches(test.In, test.Size) {
+				got = append(got, len(b))
+				all = append(all, b...)
+			}
+			if diff := cmp.Diff(test.WantLengths, got); diff != "" {
+				t.Errorf("batch lengths mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(test.In, all, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("titles mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestBackedForeignBusy checks that another language's Wikipedia is asked in
+// batches short enough for its URLs, and that a batch it turns away as too
+// many requests is asked again rather than left unread.
+func TestBackedForeignBusy(t *testing.T) {
+	t.Parallel()
+	var refused atomic.Bool
+	var longest atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := int64(len(r.URL.RawQuery)); n > longest.Load() {
+			longest.Store(n)
+		}
+		if refused.CompareAndSwap(false, true) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		q := r.URL.Query()
+		var pages []map[string]any
+		for _, title := range strings.Split(q.Get("titles"), "|") {
+			pages = append(pages, map[string]any{"title": title, "revisions": []map[string]int{{"revid": 1}}})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"query": map[string]any{"pages": pages}})
+	}))
+	t.Cleanup(srv.Close)
+	b := NewBacking(New(WithHTTPClient(srv.Client())), "")
+	b.busyWait = time.Millisecond
+	b.endpointFor = func(string) string { return srv.URL }
+	var claims []Claim
+	for i := range 40 {
+		claims = append(claims, Claim{Article: fmt.Sprintf("%s %d", strings.Repeat("\u6620", 12), i),
+			Wiki: "ja", Place: "Tokyo", Label: "Tokyo"})
+	}
+	got, err := b.Backed(t.Context(), claims)
+	if err != nil {
+		t.Fatalf("Backed: %v", err)
+	}
+	for i, v := range got {
+		if !v.Known {
+			t.Errorf("claim %d unread", i)
+		}
+	}
+	if !refused.Load() {
+		t.Errorf("the server never turned a request away")
+	}
+	if n := longest.Load(); n > 2*backingTitleBytes {
+		t.Errorf("longest query is %d bytes, want at most %d", n, 2*backingTitleBytes)
 	}
 }

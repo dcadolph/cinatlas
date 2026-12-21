@@ -350,3 +350,32 @@ func TestPauseFor(t *testing.T) {
 		})
 	}
 }
+
+// TestCovers checks which hosts a throttle covers, by exact name or by a
+// domain written with a leading dot.
+func TestCovers(t *testing.T) {
+	t.Parallel()
+	th := New(http.DefaultTransport, "www.wikidata.org", ".wikipedia.org")
+	tests := []struct {
+		Host string
+		Want bool
+	}{{ // Test 0: An exact host.
+		Host: "www.wikidata.org", Want: true,
+	}, { // Test 1: A host under a covered domain.
+		Host: "ja.wikipedia.org", Want: true,
+	}, { // Test 2: The bare domain is not under itself.
+		Host: "wikipedia.org", Want: false,
+	}, { // Test 3: A name that only ends the same way.
+		Host: "evilwikipedia.org", Want: false,
+	}, { // Test 4: Another host.
+		Host: "api.themoviedb.org", Want: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := th.covers(test.Host); got != test.Want {
+				t.Errorf("covers(%q) = %v, want %v", test.Host, got, test.Want)
+			}
+		})
+	}
+}

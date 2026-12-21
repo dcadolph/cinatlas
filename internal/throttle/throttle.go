@@ -53,7 +53,8 @@ const (
 type Throttle struct {
 	// base performs the requests.
 	base http.RoundTripper
-	// hosts lists the hosts whose requests are throttled.
+	// hosts lists the hosts whose requests are throttled. An entry that
+	// starts with a dot covers every host under that domain.
 	hosts []string
 	// slots holds one token per request in flight to the throttled hosts.
 	slots chan struct{}
@@ -65,7 +66,9 @@ type Throttle struct {
 	resume time.Time
 }
 
-// New returns a Throttle over base that limits requests to hosts.
+// New returns a Throttle over base that limits requests to hosts. A host
+// written with a leading dot, such as ".wikipedia.org", covers every host
+// under that domain.
 func New(base http.RoundTripper, hosts ...string) *Throttle {
 	if base == nil {
 		panic("throttle: New: base transport required")
@@ -79,7 +82,7 @@ func New(base http.RoundTripper, hosts ...string) *Throttle {
 // performs the request, retrying refusals. Each attempt runs for at most
 // attemptTimeout.
 func (t *Throttle) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !slices.Contains(t.hosts, req.URL.Host) {
+	if !t.covers(req.URL.Host) {
 		return t.base.RoundTrip(req)
 	}
 	ctx := req.Context()
@@ -111,6 +114,13 @@ func (t *Throttle) RoundTrip(req *http.Request) (*http.Response, error) {
 		_ = resp.Body.Close()
 		cancel()
 	}
+}
+
+// covers reports whether requests to host are throttled.
+func (t *Throttle) covers(host string) bool {
+	return slices.ContainsFunc(t.hosts, func(h string) bool {
+		return h == host || strings.HasPrefix(h, ".") && strings.HasSuffix(host, h)
+	})
 }
 
 // acquire takes a slot, failing with ErrBusy when none comes free by giveUp.
