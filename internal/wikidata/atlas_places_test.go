@@ -83,11 +83,19 @@ func TestChoosePlace(t *testing.T) {
 		Place: "Solo", WantItems: []string{"Q7"},
 	}, { // Test 5: A name matching nothing resolves to nothing.
 		Place: "Nowhere",
+	}, { // Test 6: An include written with an okina matches a plain search.
+		Place: "Kauai", WantItems: []string{"Q201026"},
+	}, { // Test 7: An include written with an accent matches a plain search.
+		Place: "Malaga", WantItems: []string{"Q8851"},
+	}, { // Test 8: A plain include matches a search with an accent.
+		Place: "Tozéur", WantItems: []string{"Q504661"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			a, data, lookups := newPlaceWorld(t, WithIncludes(map[string][]string{" lagos ": {"Q1"}}))
+			a, data, lookups := newPlaceWorld(t, WithIncludes(map[string][]string{
+				" lagos ": {"Q1"}, "Kauaʻi": {"Q201026"}, "Málaga": {"Q8851"}, "Tozeur": {"Q504661"},
+			}))
 			for range 2 {
 				got, err := a.choosePlace(t.Context(), data, test.Place)
 				if err != nil {

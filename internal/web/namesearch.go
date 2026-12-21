@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
 
+	"github.com/dcadolph/cinatlas/internal/fold"
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -44,40 +44,20 @@ type filmCard struct {
 	Role string
 }
 
-// nameFolder strips the accents a typed name commonly drops, so "Penelope"
-// matches "Penélope".
-var nameFolder = strings.NewReplacer(
-	"á", "a", "à", "a", "â", "a", "ä", "a", "ã", "a", "å", "a",
-	"é", "e", "è", "e", "ê", "e", "ë", "e",
-	"í", "i", "ì", "i", "î", "i", "ï", "i",
-	"ó", "o", "ò", "o", "ô", "o", "ö", "o", "õ", "o", "ø", "o",
-	"ú", "u", "ù", "u", "û", "u", "ü", "u",
-	"ñ", "n", "ç", "c", "ý", "y", "ÿ", "y", "ł", "l", "ß", "ss",
-)
-
-// foldName reduces a name to lowercase, accent-free words separated by single
-// spaces, with punctuation and hyphens read as spaces.
-func foldName(s string) string {
-	folded := nameFolder.Replace(strings.ToLower(s))
-	return strings.Join(strings.FieldsFunc(folded, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}), " ")
-}
-
 // namedPeople returns the people a query names, at most maxNamedPeople, in
 // search order. A full-name match wins outright. Without one, and only when a
 // person outranked every title (peopleFirst), people whose names hold every
 // word of the query count, so a surname alone still finds its people while a
 // one-word title such as "Oppenheimer" keeps its film on top.
 func namedPeople(query string, people []model.Person, peopleFirst bool) []model.Person {
-	q := foldName(query)
+	q := fold.Name(query)
 	if q == "" {
 		return nil
 	}
 	var exact, partial []model.Person
 	words := strings.Fields(q)
 	for _, p := range people {
-		name := foldName(p.Name)
+		name := fold.Name(p.Name)
 		if name == q {
 			exact = append(exact, p)
 			continue

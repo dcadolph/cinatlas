@@ -17,31 +17,6 @@ import (
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
 
-// TestFoldName checks names fold to lowercase, accent-free words.
-func TestFoldName(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		In         string
-		WantResult string
-	}{{ // Test 0: Case and spacing.
-		In: "  Blake   LIVELY ", WantResult: "blake lively",
-	}, { // Test 1: Accents drop.
-		In: "Penélope Cruz", WantResult: "penelope cruz",
-	}, { // Test 2: Hyphens and periods read as spaces.
-		In: "Jean-Claude Van Damme Jr.", WantResult: "jean claude van damme jr",
-	}, { // Test 3: Empty stays empty.
-		In: "", WantResult: "",
-	}}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			if diff := cmp.Diff(test.WantResult, foldName(test.In)); diff != "" {
-				t.Errorf("mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
 // TestNamedPeople checks which search people a query names outright.
 func TestNamedPeople(t *testing.T) {
 	t.Parallel()

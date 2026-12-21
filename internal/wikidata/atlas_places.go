@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/dcadolph/cinatlas/internal/fold"
 )
 
 // maxPlaceChoices caps the remembered place choices. Past it the memory
@@ -47,12 +49,13 @@ type placeFact struct {
 
 // WithIncludes adds, to the page of each place name, the films within the
 // listed items, keyed by the name. A pin's films filed under a place beside
-// it, such as a film set outside the town, then show on its page.
+// it, such as a film set outside the town, then show on its page. Names
+// match with accents and the okina folded away, so "Kauai" finds "Kauaʻi".
 func WithIncludes(includes map[string][]string) AtlasOption {
 	return func(a *Atlas) {
 		a.includes = map[string][]string{}
 		for name, items := range includes {
-			key := strings.ToLower(strings.TrimSpace(name))
+			key := fold.Name(name)
 			a.includes[key] = append(a.includes[key], items...)
 		}
 	}
@@ -82,7 +85,7 @@ func (a *Atlas) choosePlace(ctx context.Context, data *atlasData, place string) 
 		return placeChoice{}, err
 	}
 	choice = placeChoice{main: main, namesakes: namesakes}
-	choice.items = append(slices.Clone(main), a.includes[key]...)
+	choice.items = append(slices.Clone(main), a.includes[fold.Name(place)]...)
 
 	a.choiceMu.Lock()
 	if a.choicesFor == data {
