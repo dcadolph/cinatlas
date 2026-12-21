@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,6 +94,13 @@ type Server struct {
 	// countries maps places to countries for the person prompt check, nil
 	// until UseCountries sets it.
 	countries CountryFinder
+	// drops names the filming places the atlas left out of a title, nil to
+	// leave every title's places as its sources give them.
+	drops DropFinder
+	// audit checks curated places each night, nil to check none.
+	audit PlaceAudit
+	// pinGaps holds the pin films their place pages no longer list.
+	pinGaps *pinGaps
 }
 
 // New returns a Server. It panics on nil required dependencies, which are
@@ -151,6 +159,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		refreshing:   make(map[string]bool),
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 		prompts:      prompts,
+		pinGaps:      &pinGaps{},
 	}, nil
 }
 
@@ -550,7 +559,7 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 // each best effort.
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	pins, err := homePinsJS(time.Now())
+	pins, err := homePinsJS(time.Now(), s.pinGaps)
 	if err != nil {
 		s.log.Error("home pins failed", "err", err)
 	}
@@ -716,10 +725,18 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 		s.log.Error("location lookup failed", "imdbId", movie.IMDBID, "err", err)
 		return true
 	}
-	movie.Locations = located.Filming
 	movie.SetIn = located.SetIn
-	movie.StandIns = located.StandIns
+	if !animated(movie.Genres) {
+		movie.Locations = located.Filming
+		movie.StandIns = located.StandIns
+	}
 	return located.Partial
+}
+
+// animated reports whether a title's genres make it animated. Nothing in an
+// animated title is shot on location, so it shows no filming places.
+func animated(genres []string) bool {
+	return slices.Contains(genres, "Animation")
 }
 
 // resolveShowID picks the series id from the id parameter or the top search
@@ -1558,6 +1575,9 @@ func (s *Server) creditLocated(ctx context.Context, c model.Credit) (*locate.Loc
 	movie, err := fetch(ctx, c.TMDBID)
 	if err != nil || movie.IMDBID == "" {
 		return nil, "", true
+	}
+	if animated(movie.Genres) {
+		return nil, movie.IMDBID, true
 	}
 	if _, failed := s.failed.Get(movie.IMDBID); failed {
 		return nil, movie.IMDBID, true

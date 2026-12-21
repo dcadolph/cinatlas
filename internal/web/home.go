@@ -456,10 +456,10 @@ func releasedSpots(pool []homeSpot, day string) []homeSpot {
 }
 
 // buildHomePins picks the spots for the day before now through homePickDays
-// days, keeping each spot once. Films not yet released on now's date are
-// left off.
-func buildHomePins(now time.Time) homePins {
-	pool := releasedSpots(homePool(), homeDay(now))
+// days, keeping each spot once. Films not yet released on now's date, and
+// films gaps says their place page no longer lists, are left off.
+func buildHomePins(now time.Time, gaps *pinGaps) homePins {
+	pool := withoutGaps(releasedSpots(homePool(), homeDay(now)), gaps)
 	pins := homePins{Today: homeDay(now), Days: make(map[string][]int, homePickDays)}
 	at := make(map[int]int)
 	for d := -1; d < homePickDays-1; d++ {
@@ -481,8 +481,8 @@ func buildHomePins(now time.Time) homePins {
 
 // homePinsJS returns the home globe's pins as JSON for an inline script
 // block.
-func homePinsJS(now time.Time) (template.JS, error) {
-	raw, err := json.Marshal(buildHomePins(now))
+func homePinsJS(now time.Time, gaps *pinGaps) (template.JS, error) {
+	raw, err := json.Marshal(buildHomePins(now, gaps))
 	if err != nil {
 		return "", fmt.Errorf("home pins marshal failed: %w", err)
 	}

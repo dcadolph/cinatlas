@@ -33,7 +33,7 @@ func warmPages(now time.Time, prompts []homePrompt) []string {
 	for _, p := range prompts {
 		pages = append(pages, p.URL)
 	}
-	for _, spot := range buildHomePins(now).Spots {
+	for _, spot := range buildHomePins(now, nil).Spots {
 		pages = append(pages, spot.Place)
 	}
 	return pages

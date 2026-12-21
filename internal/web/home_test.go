@@ -262,7 +262,7 @@ func TestPickHomeSpotsRotates(t *testing.T) {
 func TestHomePinsJS(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.December, 7, 23, 30, 0, 0, time.UTC)
-	raw, err := homePinsJS(now)
+	raw, err := homePinsJS(now, nil)
 	if err != nil {
 		t.Fatalf("homePinsJS: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestReleasedSpots(t *testing.T) {
 func TestHomePinsReleased(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	for _, spot := range buildHomePins(now).Spots {
+	for _, spot := range buildHomePins(now, nil).Spots {
 		for i, film := range spot.Films {
 			if spot.Released[i] > "2026-12-21" {
 				t.Errorf("spot %q pins %q, released %s", spot.Name, film, spot.Released[i])

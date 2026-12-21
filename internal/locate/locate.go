@@ -439,3 +439,44 @@ func mergeLocations(base, mined []model.Location) []model.Location {
 func locationKey(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
+
+// WithoutDropped returns a copy of located with the filming places the atlas
+// left out taken away, matched by name, along with any stand-in shot at one.
+// A place left out as only the story's setting moves to the settings when
+// they do not already name it. It returns located itself when nothing is
+// dropped.
+func WithoutDropped(located *Located, drops []wikidata.Dropped) *Located {
+	if located == nil || len(drops) == 0 {
+		return located
+	}
+	why := make(map[string]string, len(drops))
+	for _, d := range drops {
+		why[locationKey(d.Label)] = d.Why
+	}
+	out := *located
+	out.Filming = nil
+	out.SetIn = append([]model.Location(nil), located.SetIn...)
+	set := make(map[string]bool, len(located.SetIn))
+	for _, loc := range located.SetIn {
+		set[locationKey(loc.Name)] = true
+	}
+	for _, loc := range located.Filming {
+		key := locationKey(loc.Name)
+		reason, ok := why[key]
+		if !ok {
+			out.Filming = append(out.Filming, loc)
+			continue
+		}
+		if reason == wikidata.DropSet && !set[key] {
+			set[key] = true
+			out.SetIn = append(out.SetIn, loc)
+		}
+	}
+	out.StandIns = nil
+	for _, st := range located.StandIns {
+		if _, ok := why[locationKey(st.Shot.Name)]; !ok {
+			out.StandIns = append(out.StandIns, st)
+		}
+	}
+	return &out
+}

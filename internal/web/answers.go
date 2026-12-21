@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/locate"
+	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 // placeAnswer is a title's places and when the sources were asked for them.
@@ -20,14 +21,40 @@ type placeAnswer struct {
 // mining, and while a source is jammed each title shows what the others
 // found. Once a short answer is partialRefresh old, one background lookup
 // asks the sources again, and readers keep the old answer until it ends.
+// The places the atlas left out of the title are taken away on every read,
+// so a remembered answer follows the atlas's latest copy.
 func (s *Server) locateTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
 	if answer, ok := s.answers.Get(imdbID); ok {
 		if answer.located.Partial && s.answers.now().Sub(answer.at) >= partialRefresh {
 			s.refreshTitle(imdbID)
 		}
-		return answer.located, nil
+		return s.withoutDropped(imdbID, answer.located), nil
 	}
-	return s.lookupTitle(ctx, imdbID)
+	located, err := s.lookupTitle(ctx, imdbID)
+	if err != nil {
+		return nil, err
+	}
+	return s.withoutDropped(imdbID, located), nil
+}
+
+// DropFinder names the filming places the atlas left out of a title.
+type DropFinder interface {
+	// DroppedFor returns the places left out for the title's IMDB id.
+	DroppedFor(imdbID string) []wikidata.Dropped
+}
+
+// UseDrops takes away, from every title's places, those drops names.
+func (s *Server) UseDrops(drops DropFinder) {
+	s.drops = drops
+}
+
+// withoutDropped returns located without the places the atlas left out of
+// imdbID.
+func (s *Server) withoutDropped(imdbID string, located *locate.Located) *locate.Located {
+	if s.drops == nil {
+		return located
+	}
+	return locate.WithoutDropped(located, s.drops.DroppedFor(imdbID))
 }
 
 // lookupTitle asks the sources for imdbID's places and remembers the answer.

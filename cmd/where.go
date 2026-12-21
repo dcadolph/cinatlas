@@ -26,7 +26,7 @@ func runWhere(ctx context.Context, args []string) int {
 	log := logutil.New(opt.LogLevel)
 	ctx = logutil.WithLogger(ctx, log)
 
-	httpClient := newHTTPClient(opt)
+	httpClient, direct := newHTTPClients(opt)
 	client, code := loadTMDB(httpClient, opt.Region)
 	if code != CodeOK {
 		return code
@@ -35,7 +35,7 @@ func runWhere(ctx context.Context, args []string) int {
 	if code != CodeOK {
 		return code
 	}
-	locator, _ := newLocator(httpClient, client)
+	locator, _ := newLocator(httpClient, direct, client)
 	if movie.IMDBID == "" {
 		log.Warn("no imdb id for title, cannot resolve locations", "title", movie.Title)
 	} else if located, err := locator.Locate(ctx, movie.IMDBID); err != nil {

@@ -27,12 +27,12 @@ func runPrompts(ctx context.Context, args []string) int {
 	log := logutil.New(opt.LogLevel)
 	ctx = logutil.WithLogger(ctx, log)
 
-	httpClient := newHTTPClient(opt)
+	httpClient, direct := newHTTPClients(opt)
 	client, code := loadTMDB(httpClient, opt.Region)
 	if code != CodeOK {
 		return code
 	}
-	locator, atlas := newLocator(httpClient, client)
+	locator, atlas := newLocator(httpClient, direct, client)
 	if err := atlas.Load(); err != nil {
 		log.Warn("atlas load failed", "err", err)
 	}

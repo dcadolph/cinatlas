@@ -405,3 +405,66 @@ func TestLocateShotIn(t *testing.T) {
 		})
 	}
 }
+
+// TestWithoutDropped checks that dropped places leave the filming list and
+// the stand-ins, that a place only set there moves to the settings once, and
+// that a wrong place does not.
+func TestWithoutDropped(t *testing.T) {
+	t.Parallel()
+	la := model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24)
+	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
+	chicago := model.ResolvedLocation("Chicago", "wikidata", 41.88, -87.63)
+	base := &Located{
+		Filming:  []model.Location{la, toronto},
+		SetIn:    []model.Location{model.UnresolvedLocation("Los Angeles", "wikidata")},
+		StandIns: []model.StandIn{{Shot: toronto, Played: chicago, KM: 701}},
+	}
+	tests := []struct {
+		Drops      []wikidata.Dropped
+		WantFilm   []string
+		WantSetIn  []string
+		WantStands int
+	}{{ // Test 0: A set-only place moves to the settings and takes its stand-in.
+		Drops:     []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropSet}},
+		WantFilm:  []string{"Los Angeles"},
+		WantSetIn: []string{"Los Angeles", "Toronto"},
+	}, { // Test 1: A set-only place already among the settings is not added twice.
+		Drops:      []wikidata.Dropped{{Label: "los angeles", Why: wikidata.DropSet}},
+		WantFilm:   []string{"Toronto"},
+		WantSetIn:  []string{"Los Angeles"},
+		WantStands: 1,
+	}, { // Test 2: A wrong place leaves and goes nowhere.
+		Drops:     []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropWrong}},
+		WantFilm:  []string{"Los Angeles"},
+		WantSetIn: []string{"Los Angeles"},
+	}, { // Test 3: Nothing dropped changes nothing.
+		WantFilm:   []string{"Los Angeles", "Toronto"},
+		WantSetIn:  []string{"Los Angeles"},
+		WantStands: 1,
+	}}
+	names := func(locs []model.Location) []string {
+		var out []string
+		for _, l := range locs {
+			out = append(out, l.Name)
+		}
+		return out
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := WithoutDropped(base, test.Drops)
+			if diff := cmp.Diff(test.WantFilm, names(got.Filming)); diff != "" {
+				t.Errorf("filming mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(test.WantSetIn, names(got.SetIn)); diff != "" {
+				t.Errorf("settings mismatch (-want +got):\n%s", diff)
+			}
+			if len(got.StandIns) != test.WantStands {
+				t.Errorf("stand-ins = %d, want %d", len(got.StandIns), test.WantStands)
+			}
+			if len(base.Filming) != 2 || len(base.SetIn) != 1 || len(base.StandIns) != 1 {
+				t.Errorf("the original changed: %+v", base)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/throttle"
+	"github.com/dcadolph/cinatlas/internal/web"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
 )
@@ -59,11 +61,22 @@ const defaultCacheMaxMB = 512
 const cacheMinFree = 0.10
 
 // newHTTPClient returns the shared HTTP client with the disk cache installed.
-// Wikipedia and Wikidata each get their own throttle under the cache, so only
-// requests the cache cannot answer wait for a slot, and a pause one asks for
-// leaves the other alone. Every refusal from any source is logged beneath
-// them.
 func newHTTPClient(opt options) *http.Client {
+	cached, _ := newHTTPClients(opt)
+	return cached
+}
+
+// directTimeout bounds one uncached request, which may read many long
+// articles at once.
+const directTimeout = 2 * time.Minute
+
+// newHTTPClients returns the shared HTTP client with the disk cache
+// installed, and a client over the same throttles without the cache, for
+// bulk reads that would only crowd it. Wikipedia and Wikidata each get their
+// own throttle under the cache, so only requests the cache cannot answer wait
+// for a slot, and a pause one asks for leaves the other alone. Every refusal
+// from any source is logged beneath them.
+func newHTTPClients(opt options) (*http.Client, *http.Client) {
 	log := logutil.New(opt.LogLevel)
 	refusals := refusalLog{base: http.DefaultTransport, log: log}
 	throttled := throttle.New(throttle.New(refusals, wikipedia.Host), wikidataHost)
@@ -77,7 +90,8 @@ func newHTTPClient(opt options) *http.Client {
 		opts = append(opts, httpcache.WithHostTTL(host, wikimediaCacheTTL))
 	}
 	transport := httpcache.New(cacheDir(), cacheTTL(), opts...)
-	return &http.Client{Timeout: httpTimeout, Transport: transport}
+	return &http.Client{Timeout: httpTimeout, Transport: transport},
+		&http.Client{Timeout: directTimeout, Transport: throttled}
 }
 
 // newTriggerHTTPClient returns the HTTP client for content trigger lookups: its own
@@ -99,22 +113,48 @@ func newTriggerHTTPClient(opt options) *http.Client {
 // directory.
 const atlasFile = "atlas.json.gz"
 
+// backingFile names the saved article verdicts in the cache directory.
+const backingFile = "backing.json.gz"
+
 // newLocator returns the merged place-facts service over the shared HTTP
 // client and TMDB client, and the atlas that answers which films were shot at
 // a place. The atlas starts from its saved copy when there is one and asks
 // Wikidata live until a copy loads.
-func newLocator(h *http.Client, finder locate.IMDBFinder) (*locate.Service, *wikidata.Atlas) {
+func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Service, *wikidata.Atlas) {
 	wd := wikidata.New(wikidata.WithHTTPClient(h))
 	// Wikipedia gets a client over the same cache with no overall timeout: a
 	// request may queue for a throttle slot, and the throttle bounds each
 	// attempt once it has one.
 	wp := wikipedia.New(wikipedia.WithHTTPClient(&http.Client{Transport: h.Transport}))
-	var opts []wikidata.AtlasOption
+	var backingPath string
+	opts := []wikidata.AtlasOption{wikidata.WithWrongPairs(web.WrongPairs())}
 	if dir := cacheDir(); dir != "" {
 		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
+		backingPath = filepath.Join(dir, backingFile)
 	}
+	backing := wikipedia.NewBacking(wikipedia.New(wikipedia.WithHTTPClient(direct)), backingPath)
+	if err := backing.Load(); err != nil {
+		logutil.New("info").Warn("article verdicts load failed", "err", err)
+	}
+	opts = append(opts, wikidata.WithBacker(atlasBacker(backing)))
 	atlas := wikidata.NewAtlas(wd, opts...)
 	return locate.New(wd, atlas, wd, wp, wp, wd, finder), atlas
+}
+
+// atlasBacker checks the atlas's doubtful places against articles through b.
+func atlasBacker(b *wikipedia.Backing) wikidata.Backer {
+	return wikidata.BackerFunc(func(ctx context.Context, claims []wikidata.SetClaim) ([]wikidata.SetVerdict, error) {
+		in := make([]wikipedia.Claim, len(claims))
+		for i, c := range claims {
+			in[i] = wikipedia.Claim{Article: c.Article, Place: c.Place, Label: c.Label}
+		}
+		verdicts, err := b.Backed(ctx, in)
+		out := make([]wikidata.SetVerdict, len(verdicts))
+		for i, v := range verdicts {
+			out[i] = wikidata.SetVerdict{Known: v.Known, Backed: v.Backed}
+		}
+		return out, err
+	})
 }
 
 // cacheDir returns the response cache directory, honoring the env override.

@@ -564,3 +564,59 @@ func TestPastReleases(t *testing.T) {
 		})
 	}
 }
+
+// dropsFunc adapts a function to the DropFinder interface.
+type dropsFunc func(imdbID string) []wikidata.Dropped
+
+// DroppedFor calls the underlying function.
+func (f dropsFunc) DroppedFor(imdbID string) []wikidata.Dropped {
+	return f(imdbID)
+}
+
+// TestLocateTitleDrops checks that a title's places lose what the atlas left
+// out on the first read and on a remembered one.
+func TestLocateTitleDrops(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	s.UseDrops(dropsFunc(func(imdbID string) []wikidata.Dropped {
+		if imdbID != "tt0113277" {
+			return nil
+		}
+		return []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropSet}}
+	}))
+	for read := range 2 {
+		located, err := s.locateTitle(t.Context(), "tt0113277")
+		if err != nil {
+			t.Fatalf("read %d: %v", read, err)
+		}
+		for _, loc := range located.Filming {
+			if loc.Name == "Toronto" {
+				t.Errorf("read %d still films in Toronto", read)
+			}
+		}
+		if len(located.StandIns) != 0 {
+			t.Errorf("read %d kept %d stand-ins shot in Toronto", read, len(located.StandIns))
+		}
+	}
+}
+
+// TestAttachPlacesAnimated checks an animated title shows no filming places
+// or stand-ins but keeps where its story is set.
+func TestAttachPlacesAnimated(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	movie := &model.Movie{IMDBID: "tt0113277", Genres: []string{"Family", "Animation"}}
+	s.attachPlaces(t.Context(), movie)
+	if len(movie.Locations) != 0 || len(movie.StandIns) != 0 {
+		t.Errorf("animated title shows %d places and %d stand-ins, want none",
+			len(movie.Locations), len(movie.StandIns))
+	}
+	if len(movie.SetIn) == 0 {
+		t.Error("animated title lost where its story is set")
+	}
+	live := &model.Movie{IMDBID: "tt0113277", Genres: []string{"Crime"}}
+	s.attachPlaces(t.Context(), live)
+	if len(live.Locations) == 0 {
+		t.Error("a live-action title lost its filming places")
+	}
+}

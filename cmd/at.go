@@ -31,7 +31,7 @@ func runAt(ctx context.Context, args []string) int {
 	}
 	ctx = logutil.WithLogger(ctx, logutil.New(opt.LogLevel))
 
-	httpClient := newHTTPClient(opt)
+	httpClient, direct := newHTTPClients(opt)
 	client, code := loadTMDB(httpClient, opt.Region)
 	if code != CodeOK {
 		return code
@@ -40,7 +40,7 @@ func runAt(ctx context.Context, args []string) int {
 	if want <= 0 {
 		want = int(^uint(0) >> 1)
 	}
-	locator, atlas := newLocator(httpClient, client)
+	locator, atlas := newLocator(httpClient, direct, client)
 	if err := atlas.Load(); err != nil {
 		logutil.FromContext(ctx).Warn("atlas load failed", "err", err)
 	}

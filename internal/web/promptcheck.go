@@ -103,11 +103,13 @@ func nextPromptCheck(now time.Time, zone *time.Location) time.Time {
 	return next
 }
 
-// CheckPrompts checks every subject in every slot against live data, one at
-// a time, and hands the board the ones that passed. A subject that fails is
+// CheckPrompts audits the curated places, then checks every subject in every
+// slot against live data, one at a time, and hands the board the ones that
+// passed. A subject that fails is
 // logged and sits out until the next check. It stays in its pool.
 func (s *Server) CheckPrompts(ctx context.Context) {
 	start := time.Now()
+	s.auditPlaces(ctx)
 	var passed [promptSlots]map[string]bool
 	for slot, entries := range s.prompts.pools {
 		passed[slot] = make(map[string]bool, len(entries))
@@ -303,6 +305,9 @@ func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, e
 	today := time.Now().In(s.prompts.zone).Format(time.DateOnly)
 	if movie.ReleaseDate == "" || movie.ReleaseDate > today {
 		return promptVerdict{Detail: "not released"}, nil
+	}
+	if animated(movie.Genres) {
+		return promptVerdict{Detail: "animated"}, nil
 	}
 	located, err := s.locateTitle(ctx, movie.IMDBID)
 	if err != nil {
