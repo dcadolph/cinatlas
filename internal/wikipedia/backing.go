@@ -21,8 +21,13 @@ import (
 // Claim is one place a film is recorded as shot at, to be checked against
 // the film's own article.
 type Claim struct {
-	// Article is the film's English Wikipedia article title.
+	// Article is the film's Wikipedia article title.
 	Article string
+	// Wiki is the language code of the Wikipedia that holds Article, such as
+	// "ko". Empty means English. Only an English article's text is read: in
+	// another language only its shot-in categories count, through each
+	// category's English equivalent.
+	Wiki string
 	// Place is the place's own article title, empty when it has none.
 	Place string
 	// Label is the place's name.
@@ -42,6 +47,11 @@ type Verdict struct {
 	// Backed reports whether the article names the place as where shooting
 	// happened, outside the sections that retell the story.
 	Backed bool
+	// Named lists the English article titles of the places the article puts
+	// the shoot at: linked places in sentences about the shoot and the places
+	// its shot-in categories name. A caller can match them to places inside
+	// or around the claim's place.
+	Named []string
 }
 
 const (
@@ -59,8 +69,11 @@ const (
 	backingReadBatch = 10
 	// backingRules versions how verdicts are reached. Saved verdicts from
 	// another version are read again.
-	backingRules = 1
+	backingRules = 2
 )
+
+// wikiCode matches a Wikipedia language code.
+var wikiCode = regexp.MustCompile(`^[a-z][a-z0-9-]{1,15}$`)
 
 // categoryName matches a category tag in wikitext and captures its name.
 var categoryName = regexp.MustCompile(`\[\[\s*[Cc]ategory\s*:\s*([^\]|]+)`)
@@ -80,6 +93,9 @@ type Backing struct {
 	// busyWait is the first wait after a too-busy refusal, a field so tests
 	// can shorten it.
 	busyWait time.Duration
+	// endpointFor returns the action API URL of the Wikipedia with a language
+	// code other than English, a field so tests can serve it.
+	endpointFor func(wiki string) string
 }
 
 // backingEntry is the verdicts read from one revision of an article.
@@ -90,6 +106,8 @@ type backingEntry struct {
 	Rules int `json:"k,omitempty"`
 	// Verdicts maps a claim key to whether the article backs it.
 	Verdicts map[string]bool `json:"v"`
+	// Named lists the places the article puts the shoot at.
+	Named []string `json:"n,omitempty"`
 }
 
 // NewBacking returns a Backing that reads through client and keeps its
@@ -98,7 +116,10 @@ func NewBacking(client *HTTPClient, path string) *Backing {
 	if client == nil {
 		panic("wikipedia.NewBacking: client required")
 	}
-	return &Backing{client: client, path: path, cache: map[string]backingEntry{}, busyWait: backingBusyWait}
+	return &Backing{
+		client: client, path: path, cache: map[string]backingEntry{}, busyWait: backingBusyWait,
+		endpointFor: func(wiki string) string { return "https://" + wiki + ".wikipedia.org/w/api.php" },
+	}
 }
 
 // Load reads the saved verdicts, if any. A missing file is not an error.
@@ -131,14 +152,52 @@ func (b *Backing) Load() error {
 // Backed returns a verdict for each claim, in order. Articles whose current
 // revision was already read answer from memory. The rest are read in
 // batches. A batch that fails leaves its claims unknown and the check goes
-// on, and the failures come back joined with the verdicts.
+// on, and the failures come back joined with the verdicts. A claim with no
+// article, or with a language code that is not one, stays unknown.
 func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error) {
 	verdicts := make([]Verdict, len(claims))
-	byArticle := map[string][]int{}
+	byWiki := map[string]map[string][]int{}
 	for i, c := range claims {
-		if c.Article = strings.TrimSpace(c.Article); c.Article != "" {
-			byArticle[c.Article] = append(byArticle[c.Article], i)
+		article, wiki := strings.TrimSpace(c.Article), c.Wiki
+		if wiki == "" {
+			wiki = "en"
 		}
+		if article == "" || !wikiCode.MatchString(wiki) {
+			continue
+		}
+		if byWiki[wiki] == nil {
+			byWiki[wiki] = map[string][]int{}
+		}
+		byWiki[wiki][article] = append(byWiki[wiki][article], i)
+	}
+	wikis := make([]string, 0, len(byWiki))
+	for w := range byWiki {
+		wikis = append(wikis, w)
+	}
+	sort.Strings(wikis)
+
+	var errs []error
+	for _, wiki := range wikis {
+		if err := ctx.Err(); err != nil {
+			return verdicts, err
+		}
+		if err := b.backedIn(ctx, wiki, byWiki[wiki], claims, verdicts); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := b.save(); err != nil {
+		errs = append(errs, err)
+	}
+	return verdicts, errors.Join(errs...)
+}
+
+// backedIn fills the verdicts of the claims whose articles are on one
+// Wikipedia, byArticle mapping each article to its claims' indexes.
+func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[string][]int, claims []Claim,
+	verdicts []Verdict) error {
+	client := b.client
+	if wiki != "en" {
+		client = &HTTPClient{endpoint: b.endpointFor(wiki), httpClient: b.client.httpClient}
 	}
 	articles := make([]string, 0, len(byArticle))
 	for a := range byArticle {
@@ -150,12 +209,12 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 	revs := map[string]int64{}
 	for start := 0; start < len(articles); start += backingRevBatch {
 		if err := ctx.Err(); err != nil {
-			return verdicts, err
+			return err
 		}
 		batch := articles[start:min(len(articles), start+backingRevBatch)]
 		var got map[string]int64
 		err := b.patiently(ctx, func() (err error) {
-			got, err = b.client.revisions(ctx, batch)
+			got, err = client.revisions(ctx, batch)
 			return err
 		})
 		if err != nil {
@@ -174,7 +233,7 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 		if !ok {
 			continue
 		}
-		entry, cached := b.cache[a]
+		entry, cached := b.cache[cacheKey(wiki, a)]
 		fresh := cached && entry.Rev == rev && entry.Rules == backingRules
 		for _, i := range byArticle[a] {
 			backed, seen := entry.Verdicts[claims[i].key()]
@@ -182,7 +241,7 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 				fresh = false
 				break
 			}
-			verdicts[i] = Verdict{Known: true, Backed: backed}
+			verdicts[i] = Verdict{Known: true, Backed: backed, Named: entry.Named}
 		}
 		if !fresh {
 			stale = append(stale, a)
@@ -190,14 +249,18 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 	}
 	b.mu.Unlock()
 
-	for start := 0; start < len(stale); start += backingReadBatch {
+	batchSize := backingReadBatch
+	if wiki != "en" {
+		batchSize = backingRevBatch
+	}
+	for start := 0; start < len(stale); start += batchSize {
 		if err := ctx.Err(); err != nil {
-			return verdicts, err
+			return err
 		}
-		batch := stale[start:min(len(stale), start+backingReadBatch)]
-		var texts map[string]pageText
+		batch := stale[start:min(len(stale), start+batchSize)]
+		var pages map[string]readPage
 		err := b.patiently(ctx, func() (err error) {
-			texts, err = b.client.contents(ctx, batch)
+			pages, err = client.readPages(ctx, wiki, batch)
 			return err
 		})
 		if err != nil {
@@ -205,23 +268,80 @@ func (b *Backing) Backed(ctx context.Context, claims []Claim) ([]Verdict, error)
 			continue
 		}
 		b.mu.Lock()
-		for a, page := range texts {
-			entry := backingEntry{Rev: page.rev, Rules: backingRules, Verdicts: map[string]bool{}}
-			text, links := plainText(storyless(page.text))
-			shotIn := shotInCategories(page.text)
+		for a, page := range pages {
+			entry := backingEntry{Rev: page.rev, Rules: backingRules, Verdicts: map[string]bool{},
+				Named: page.named()}
 			for _, i := range byArticle[a] {
-				backed := placeBacked(text, links, shotIn, claims[i])
+				backed := placeBacked(page.text, page.links, page.shotIn, claims[i])
 				entry.Verdicts[claims[i].key()] = backed
-				verdicts[i] = Verdict{Known: true, Backed: backed}
+				verdicts[i] = Verdict{Known: true, Backed: backed, Named: entry.Named}
 			}
-			b.cache[a] = entry
+			b.cache[cacheKey(wiki, a)] = entry
 		}
 		b.mu.Unlock()
 	}
-	if err := b.save(); err != nil {
-		errs = append(errs, err)
+	return errors.Join(errs...)
+}
+
+// cacheKey names an article's saved verdicts: its title alone in English,
+// and its language code and title elsewhere.
+func cacheKey(wiki, article string) string {
+	if wiki == "en" {
+		return article
 	}
-	return verdicts, errors.Join(errs...)
+	return wiki + ":" + article
+}
+
+// readPage is what one article says about where it was shot.
+type readPage struct {
+	// rev is the revision read.
+	rev int64
+	// text is the article's plain text outside the story sections, empty
+	// when only its categories were read.
+	text string
+	// links are the links in text.
+	links []sectionLink
+	// shotIn holds the places its shot-in categories name.
+	shotIn map[string]bool
+}
+
+// named returns the English titles of the places the page puts the shoot
+// at, sorted.
+func (p readPage) named() []string {
+	seen := map[string]bool{}
+	for place := range p.shotIn {
+		seen[place] = true
+	}
+	for _, l := range p.links {
+		if filmedAt(p.text, l.start) && !undoneAfter(p.text[l.end:]) || shootNear(p.text, l.start, l.end) {
+			seen[l.title] = true
+		}
+	}
+	named := make([]string, 0, len(seen))
+	for place := range seen {
+		named = append(named, place)
+	}
+	sort.Strings(named)
+	return named
+}
+
+// readPages reads the articles of one batch, keyed by the title asked for.
+// An English article is read whole. Another language's article is read for
+// its shot-in categories only, through their English equivalents.
+func (c *HTTPClient) readPages(ctx context.Context, wiki string, titles []string) (map[string]readPage, error) {
+	if wiki != "en" {
+		return c.foreignShotIn(ctx, titles)
+	}
+	texts, err := c.contents(ctx, titles)
+	if err != nil {
+		return nil, err
+	}
+	pages := make(map[string]readPage, len(texts))
+	for a, page := range texts {
+		text, links := plainText(storyless(page.text))
+		pages[a] = readPage{rev: page.rev, text: text, links: links, shotIn: shotInCategories(page.text)}
+	}
+	return pages, nil
 }
 
 // patiently runs read, and while Wikipedia turns it away as too busy waits
@@ -359,18 +479,7 @@ type revisionPages struct {
 // asked maps each page title the response holds back to the title that was
 // asked for, through any normalizing and redirect.
 func (r revisionPages) asked(titles []string) map[string]string {
-	back := make(map[string]string, len(titles))
-	for _, t := range titles {
-		back[t] = t
-	}
-	for _, step := range [][]redirect{r.Query.Normalized, r.Query.Redirects} {
-		for _, s := range step {
-			if from, ok := back[s.From]; ok {
-				back[s.To] = from
-			}
-		}
-	}
-	return back
+	return askedTitles(titles, r.Query.Normalized, r.Query.Redirects)
 }
 
 // revisions returns the current revision id of each article that exists,

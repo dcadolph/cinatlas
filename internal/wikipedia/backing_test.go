@@ -165,7 +165,8 @@ func TestBacked(t *testing.T) {
 		{Article: "Nothing Here", Place: "Rome", Label: "Rome"},
 		{Place: "Rome", Label: "Rome"},
 	}
-	want := []Verdict{{Known: true}, {Known: true, Backed: true}, {}, {}}
+	named := []string{"Salt Lake City"}
+	want := []Verdict{{Known: true, Named: named}, {Known: true, Backed: true, Named: named}, {}, {}}
 
 	got, err := b.Backed(t.Context(), claims)
 	if err != nil {
@@ -223,7 +224,7 @@ func TestBackedRereadsChanged(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Backed: %v", err)
 			}
-			if diff := cmp.Diff([]Verdict{{Known: true}}, got); diff != "" {
+			if diff := cmp.Diff([]Verdict{{Known: true, Named: []string{"Los Angeles"}}}, got); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 			if n := reads.Load(); n != 1 {
@@ -257,5 +258,85 @@ func TestPatiently(t *testing.T) {
 	})
 	if !errors.Is(err, throttle.ErrBusy) || calls != backingBusyTries {
 		t.Errorf("err = %v after %d calls, want busy after %d", err, calls, backingBusyTries)
+	}
+}
+
+// TestNamed checks which places an article is taken to put the shoot at.
+func TestNamed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Wikitext  string
+		WantNamed []string
+	}{{ // Test 0: Linked places in sentences about the shoot, and shot-in categories.
+		Wikitext: "Set in [[Chicago]]. Filming took place at [[Grand Central Terminal]] " +
+			"and the [[Plaza Hotel]].\n[[Category:Films shot in Colombia]]",
+		WantNamed: []string{"Colombia", "Grand Central Terminal", "Plaza Hotel"},
+	}, { // Test 1: A plot section names nothing.
+		Wikitext:  "== Plot ==\nThey were filmed at [[Mount Rushmore]].",
+		WantNamed: []string{},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			text, links := plainText(storyless(test.Wikitext))
+			page := readPage{text: text, links: links, shotIn: shotInCategories(test.Wikitext)}
+			if diff := cmp.Diff(test.WantNamed, page.named()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestBackedForeign checks an article in another language counts through
+// the English equivalents of its shot-in categories, across a cut answer,
+// and that a claim with a bad language code stays unknown.
+func TestBackedForeign(t *testing.T) {
+	t.Parallel()
+	var asks atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks.Add(1)
+		q := r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case q.Get("prop") == "revisions":
+			_, _ = w.Write([]byte(`{"query":{"pages":[{"title":"Wang","revisions":[{"revid":7}]}]}}`))
+		case q.Get("prop") == "langlinks":
+			_, _ = w.Write([]byte(`{"query":{"pages":[` +
+				`{"title":"Category:A","langlinks":[{"lang":"en","title":"Category:Films shot in Seoul"}]},` +
+				`{"title":"Category:B","langlinks":[{"lang":"en","title":"Category:Korean films"}]}]}}`))
+		case q.Get("clcontinue") == "":
+			_, _ = w.Write([]byte(`{"continue":{"clcontinue":"next","continue":"||"},"query":{"pages":[` +
+				`{"title":"Wang","revisions":[{"revid":7}],"categories":[{"title":"Category:A"}]}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"query":{"pages":[{"title":"Wang","categories":[{"title":"Category:B"}]}]}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	b := NewBacking(New(WithHTTPClient(srv.Client())), "")
+	b.endpointFor = func(wiki string) string {
+		if wiki != "ko" {
+			t.Errorf("asked for wiki %q, want ko", wiki)
+		}
+		return srv.URL
+	}
+	claims := []Claim{
+		{Article: "Wang", Wiki: "ko", Place: "Seoul", Label: "Seoul"},
+		{Article: "Wang", Wiki: "ko", Place: "Busan", Label: "Busan"},
+		{Article: "Wang", Wiki: "ko.evil/x", Place: "Seoul", Label: "Seoul"},
+	}
+	got, err := b.Backed(t.Context(), claims)
+	if err != nil {
+		t.Fatalf("Backed: %v", err)
+	}
+	named := []string{"Seoul"}
+	want := []Verdict{{Known: true, Backed: true, Named: named}, {Known: true, Named: named}, {}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+	if n := asks.Load(); n != 4 {
+		t.Errorf("made %d requests, want 4", n)
+	}
+	if _, ok := b.cache["ko:Wang"]; !ok {
+		t.Errorf("verdicts not saved under ko:Wang")
 	}
 }
