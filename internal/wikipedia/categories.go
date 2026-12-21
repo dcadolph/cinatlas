@@ -118,6 +118,13 @@ var (
 // backingText returns the article as plain text, without its category tags
 // or the sections that retell the story.
 func backingText(wikitext string) string {
+	text, _ := plainText(storyless(wikitext))
+	return text
+}
+
+// storyless returns the article's wikitext without its category tags or the
+// sections that retell the story.
+func storyless(wikitext string) string {
 	wikitext = categoryLink.ReplaceAllString(wikitext, "")
 	var b strings.Builder
 	keep := true
@@ -132,8 +139,7 @@ func backingText(wikitext string) string {
 	if keep {
 		b.WriteString(wikitext[last:])
 	}
-	text, _ := plainText(b.String())
-	return text
+	return b.String()
 }
 
 // filmedNamed reports whether text names place in a sentence that agrees it
