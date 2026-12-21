@@ -242,3 +242,15 @@ func TestFlooredTitles(t *testing.T) {
 		})
 	}
 }
+
+// TestSubjectsChecked checks a finished check wakes the shelf build once,
+// however many finish before it runs, and never blocks.
+func TestSubjectsChecked(t *testing.T) {
+	t.Parallel()
+	h := newHomeShelves()
+	h.subjectsChecked()
+	h.subjectsChecked()
+	if len(h.checked) != 1 {
+		t.Errorf("%d builds waiting, want 1", len(h.checked))
+	}
+}

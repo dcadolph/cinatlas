@@ -165,7 +165,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 		prompts:      prompts,
 		pinGaps:      &pinGaps{},
-		shelves:      &homeShelves{},
+		shelves:      newHomeShelves(),
 	}, nil
 }
 

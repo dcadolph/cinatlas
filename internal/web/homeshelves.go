@@ -28,6 +28,9 @@ const (
 // homeShelves holds the home page's shelves as the latest build left them.
 // The page reads them and never checks a title while a visitor waits.
 type homeShelves struct {
+	// checked is signaled when a check of the prompt subjects finishes, so
+	// the shelves drawn from them need not wait for the next build.
+	checked chan struct{}
 	// mu guards the fields below.
 	mu sync.RWMutex
 	// trending holds the trending titles that meet the title floor.
@@ -43,6 +46,20 @@ type homeShelves struct {
 	day string
 }
 
+// newHomeShelves returns empty shelves.
+func newHomeShelves() *homeShelves {
+	return &homeShelves{checked: make(chan struct{}, 1)}
+}
+
+// subjectsChecked asks for a build now that a subject check has finished. A
+// request already waiting covers this one.
+func (h *homeShelves) subjectsChecked() {
+	select {
+	case h.checked <- struct{}{}:
+	default:
+	}
+}
+
 // fill copies the shelves into the page.
 func (h *homeShelves) fill(data *pageData) {
 	h.mu.RLock()
@@ -51,14 +68,15 @@ func (h *homeShelves) fill(data *pageData) {
 	data.PopularPeople, data.Surprise = h.people, h.surprise
 }
 
-// RunShelves builds the home shelves now and again every shelfRefresh until
-// ctx ends.
+// RunShelves builds the home shelves now, again every shelfRefresh, and
+// whenever a subject check finishes, until ctx ends.
 func (s *Server) RunShelves(ctx context.Context) {
 	for {
 		s.buildShelves(ctx)
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.shelves.checked:
 		case <-time.After(shelfRefresh):
 		}
 	}

@@ -71,6 +71,7 @@ func (s *Server) UsePromptHistory(path string) error {
 func (s *Server) RunPrompts(ctx context.Context) {
 	for {
 		s.CheckPrompts(ctx)
+		s.shelves.subjectsChecked()
 		select {
 		case <-ctx.Done():
 			return
