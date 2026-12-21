@@ -545,3 +545,39 @@ func TestBackedForeignBusy(t *testing.T) {
 		t.Errorf("longest query is %d bytes, want at most %d", n, 2*backingTitleBytes)
 	}
 }
+
+// TestSentenceStarts checks sentences begin after a period or a line, and not
+// after a short form's period, however far into the text.
+func TestSentenceStarts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult []int
+	}{{ // Test 0: Empty text is one sentence.
+		In: "", WantResult: []int{0},
+	}, { // Test 1: A period and a line each end one.
+		In: "One. Two\nThree", WantResult: []int{0, 5, 9},
+	}, { // Test 2: A short form ends none, at the start or later.
+		In: "St. Ives by the U.S. coast. Next", WantResult: []int{0, 28},
+	}, { // Test 3: A word that only ends like a short form ends one.
+		In: "The long wait at the coast. Then", WantResult: []int{0, 28},
+	}, { // Test 4: Accented letters before the short form stay whole.
+		In: "éééééééé St. Ives", WantResult: []int{0},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, sentenceStarts(test.In)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// BenchmarkMentions reads the names from an article as long as the longest.
+func BenchmarkMentions(b *testing.B) {
+	text := strings.Repeat("Filming took place near Zurich and St. Gallen. The cast met Anna Bell. ", 1000)
+	for b.Loop() {
+		mentions(text, nil)
+	}
+}

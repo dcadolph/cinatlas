@@ -44,12 +44,13 @@ var mentionSkip = map[string]bool{
 // over, such as a hub at the end of a long list.
 func mentions(text string, links []sectionLink) []string {
 	seen := map[string]bool{}
+	starts := sentenceStarts(text)
 	var out []string
 	for _, l := range links {
 		if len(out) >= maxMentions-1 {
 			break
 		}
-		if !mentionedAt(text, l.start) || filmedAt(text, l.start) && !undoneAfter(text[l.end:]) {
+		if !mentionedAt(text, starts, l.start) || filmedAt(text, l.start) && !undoneAfter(text[l.end:]) {
 			continue
 		}
 		for _, name := range []string{l.title, text[l.start:l.end]} {
@@ -63,7 +64,7 @@ func mentions(text string, links []sectionLink) []string {
 		if len(out) == maxMentions {
 			break
 		}
-		if inLink(links, m[0]) || !mentionedAt(text, m[0]) {
+		if inLink(links, m[0]) || !mentionedAt(text, starts, m[0]) {
 			continue
 		}
 		name := strings.TrimSuffix(strings.TrimSuffix(text[m[0]:m[1]], "'s"), "’s")
@@ -93,23 +94,35 @@ func inLink(links []sectionLink, at int) bool {
 var abbreviation = regexp.MustCompile(`(?:^|[^\p{L}])(?:St|Ste|Mt|Ft|Dr|Mr|Mrs|Ms|Jr|Sr|Ave|Blvd|Rd|No|Co|Inc|Ltd|` +
 	`U\.S|U\.K|D\.C|\p{Lu})$`)
 
+// abbreviationTail is how many closing bytes of text decide whether it ends in
+// a short form: more than the longest form and the character before it.
+const abbreviationTail = 12
+
 // abbreviated reports whether the period after text closes a short form
-// rather than a sentence.
+// rather than a sentence. It reads only the tail, since the pattern would
+// otherwise scan a whole article for each period.
 func abbreviated(text string) bool {
-	return abbreviation.MatchString(text)
+	return abbreviation.MatchString(text[max(0, len(text)-abbreviationTail):])
+}
+
+// sentenceStarts returns where each sentence of text begins, in order. The
+// period of a short form ends no sentence.
+func sentenceStarts(text string) []int {
+	starts := []int{0}
+	for _, m := range sentenceEnd.FindAllStringIndex(text, -1) {
+		if !abbreviated(text[:m[0]]) {
+			starts = append(starts, m[1])
+		}
+	}
+	return starts
 }
 
 // mentionedAt reports whether the sentence holding text[at:] names a place
 // shooting happened at: a filming phrase comes before it, not undone just
-// before itself, and nothing between them makes the place a stand-in.
-func mentionedAt(text string, at int) bool {
-	start := 0
-	for _, m := range sentenceEnd.FindAllStringIndex(text[:at], -1) {
-		if !abbreviated(text[:m[0]]) {
-			start = m[1]
-		}
-	}
-	before := text[start:at]
+// before itself, and nothing between them makes the place a stand-in. The
+// starts are the text's sentenceStarts.
+func mentionedAt(text string, starts []int, at int) bool {
+	before := text[starts[sort.SearchInts(starts, at+1)-1]:at]
 	phrases := filmingPhrase.FindAllStringIndex(before, -1)
 	if len(phrases) == 0 {
 		return false
