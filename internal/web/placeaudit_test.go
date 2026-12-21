@@ -12,11 +12,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
-// fakeAudit lists every pin's own films at its place, except that Lisbon
-// lists only its first film and Rome's lookup fails.
+// fakeAudit lists every pin's own films at its place, padded to the place
+// floor, except that Lisbon lists only its first film, Dubrovnik lists its
+// films with no padding, and Rome's lookup fails.
 type fakeAudit struct{}
 
 // FilmsAt answers from the home pool.
@@ -36,6 +38,11 @@ func (fakeAudit) FilmsAt(_ context.Context, place string) ([]wikidata.Film, erro
 		for _, f := range films {
 			out = append(out, wikidata.Film{Title: f})
 		}
+		if place != "Dubrovnik" {
+			for i := range floorPlaceFilms {
+				out = append(out, wikidata.Film{Title: fmt.Sprintf("Filler %d", i)})
+			}
+		}
 		return out, nil
 	}
 	return nil, nil
@@ -47,8 +54,9 @@ func (fakeAudit) DroppedAt(context.Context, string) (map[string]int, error) {
 }
 
 // TestAuditPlaces checks that a pin film its place page no longer lists is
-// hidden, that the others stay, and that a place whose lookup fails keeps
-// the gaps it had.
+// hidden, that the others stay, that a pin whose page is below the place
+// floor hides every film, and that a place whose lookup fails keeps the gaps
+// it had.
 func TestAuditPlaces(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)
@@ -65,6 +73,17 @@ func TestAuditPlaces(t *testing.T) {
 		{Spot: "Rome", Film: "Ben-Hur", Want: true},
 		{Spot: "Rome", Film: "Roman Holiday", Want: false},
 		{Spot: "Vienna", Film: "The Third Man", Want: false},
+	}
+	for _, spot := range homePool() {
+		if spot.Name == "Dubrovnik" {
+			for _, film := range spot.Films {
+				tests = append(tests, struct {
+					Spot string
+					Film string
+					Want bool
+				}{Spot: "Dubrovnik", Film: film, Want: true})
+			}
+		}
 	}
 	for _, test := range tests {
 		if got := s.pinGaps.hidden(test.Spot, test.Film); got != test.Want {
@@ -158,6 +177,67 @@ func TestPlaceAlso(t *testing.T) {
 			line := `Also: <a href="/place?q=Los%20Angeles%2c%20Chile">Los Angeles, Chile</a>`
 			if got := strings.Contains(body, line); got != test.WantPresent {
 				t.Errorf("Also line present = %v, want %v", got, test.WantPresent)
+			}
+		})
+	}
+}
+
+// TestHomeShelves checks the home page shows the shelves the build left,
+// with people opening their globes, and that a shelf the build left empty
+// is hidden.
+func TestHomeShelves(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	s.shelves.trending = []model.Movie{{TMDBID: 3, Title: "Trending Now", Year: 2026}}
+	s.shelves.people = []model.Person{{TMDBID: 5, Name: "Michael Mann"}}
+	s.shelves.surprise = []model.Movie{{TMDBID: 1, Title: "Heat", Year: 1995}}
+	site := httptest.NewServer(s.Routes())
+	t.Cleanup(site.Close)
+	_, body := fetch(t, site, "/")
+	for _, want := range []string{
+		"Shot somewhere you would not guess", "Heat", "Now trending", "Trending Now",
+		"Popular people", `href="/globe?person=5"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("home page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "In theaters") {
+		t.Error("home page shows an empty in-theaters shelf")
+	}
+}
+
+// TestFlooredTitles checks a shelf keeps the titles that meet the floor, in
+// order and capped, and hides when too few do.
+func TestFlooredTitles(t *testing.T) {
+	t.Parallel()
+	movies := make([]model.Movie, maxShelf+4)
+	for i := range movies {
+		movies[i] = model.Movie{TMDBID: i + 1}
+	}
+	tests := []struct {
+		Passing   int
+		WantCount int
+	}{{ // Test 0: Every title passes, so the shelf is capped.
+		Passing: len(movies), WantCount: maxShelf,
+	}, { // Test 1: Exactly the shelf minimum passes.
+		Passing: floorShelfCards, WantCount: floorShelfCards,
+	}, { // Test 2: One short of the minimum hides the shelf.
+		Passing: floorShelfCards - 1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := flooredTitles(t.Context(), movies, func(_ context.Context, m model.Movie) bool {
+				return m.TMDBID <= test.Passing
+			})
+			if len(got) != test.WantCount {
+				t.Errorf("kept %d titles, want %d", len(got), test.WantCount)
+			}
+			for i := 1; i < len(got); i++ {
+				if got[i].TMDBID < got[i-1].TMDBID {
+					t.Errorf("titles out of order: %v", got)
+				}
 			}
 		})
 	}

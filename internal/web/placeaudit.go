@@ -106,7 +106,8 @@ func withoutGaps(pool []homeSpot, gaps *pinGaps) []homeSpot {
 
 // auditPlaces logs, for every curated place, how many titles its page
 // lists and how many the atlas left out, by reason, and records the pin
-// films its page no longer lists. A place whose lookup fails keeps the gaps
+// films its page no longer lists. A pin whose page falls below the place
+// floor hides every film, so the globe drops it. A place whose lookup fails keeps the gaps
 // it had.
 func (s *Server) auditPlaces(ctx context.Context) {
 	if s.audit == nil {
@@ -150,9 +151,16 @@ func (s *Server) auditPlaces(ctx context.Context) {
 		for _, f := range films {
 			listed[titleKey(f.Title)] = true
 		}
+		thin := !placeMeetsFloor(len(films))
+		if thin {
+			s.log.Info("pin below its place floor", "place", spot.Name, "films", len(films))
+		}
 		missing := map[string]bool{}
 		for _, film := range spot.Films {
-			if !listed[titleKey(film)] {
+			switch {
+			case thin:
+				missing[titleKey(film)] = true
+			case !listed[titleKey(film)]:
 				missing[titleKey(film)] = true
 				s.log.Info("pin film not on its place page", "place", spot.Name, "film", film)
 			}

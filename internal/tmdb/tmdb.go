@@ -226,32 +226,18 @@ func (c *HTTPClient) Region() string {
 
 // Trending returns this week's trending movies.
 func (c *HTTPClient) Trending(ctx context.Context) ([]model.Movie, error) {
-	return c.movieList(ctx, "/trending/movie/week")
+	return c.movieList(ctx, "/trending/movie/week", nil)
 }
 
-// NowPlaying returns movies currently in theaters.
-func (c *HTTPClient) NowPlaying(ctx context.Context) ([]model.Movie, error) {
-	return c.movieList(ctx, "/movie/now_playing")
-}
-
-// PopularPeople returns the people trending on TMDB this week.
-func (c *HTTPClient) PopularPeople(ctx context.Context) ([]model.Person, error) {
-	var out struct {
-		Results []personListDTO `json:"results"`
-	}
-	if err := c.get(ctx, "/person/popular", nil, &out); err != nil {
-		return nil, err
-	}
-	people := make([]model.Person, 0, len(out.Results))
-	for _, r := range out.Results {
-		people = append(people, r.toModel())
-	}
-	return people, nil
+// NowPlayingIn returns movies currently in theaters in a region, given as
+// an ISO 3166-1 code such as US.
+func (c *HTTPClient) NowPlayingIn(ctx context.Context, region string) ([]model.Movie, error) {
+	return c.movieList(ctx, "/movie/now_playing", url.Values{"region": {region}})
 }
 
 // Recommendations returns movies recommended alongside the given movie.
 func (c *HTTPClient) Recommendations(ctx context.Context, id int) ([]model.Movie, error) {
-	return c.movieList(ctx, "/movie/"+strconv.Itoa(id)+"/recommendations")
+	return c.movieList(ctx, "/movie/"+strconv.Itoa(id)+"/recommendations", nil)
 }
 
 // KeywordMatch is one keyword tag the search endpoint returned.
@@ -287,12 +273,13 @@ func joinIDs(ids []int, sep string) string {
 	return strings.Join(parts, sep)
 }
 
-// movieList fetches a movie list endpoint and maps the results in order.
-func (c *HTTPClient) movieList(ctx context.Context, path string) ([]model.Movie, error) {
+// movieList fetches a movie list endpoint with the query q, which may be
+// nil, and maps the results in order.
+func (c *HTTPClient) movieList(ctx context.Context, path string, q url.Values) ([]model.Movie, error) {
 	var out struct {
 		Results []movieDTO `json:"results"`
 	}
-	if err := c.get(ctx, path, nil, &out); err != nil {
+	if err := c.get(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	movies := make([]model.Movie, 0, len(out.Results))
@@ -355,26 +342,6 @@ type multiDTO struct {
 	ProfilePath  string        `json:"profile_path"`
 	KnownFor     string        `json:"known_for_department"`
 	KnownForArr  []knownForDTO `json:"known_for"`
-}
-
-// personListDTO is a person entry from a list endpoint such as popular people.
-type personListDTO struct {
-	ID          int           `json:"id"`
-	Name        string        `json:"name"`
-	ProfilePath string        `json:"profile_path"`
-	KnownFor    string        `json:"known_for_department"`
-	KnownForArr []knownForDTO `json:"known_for"`
-}
-
-// toModel maps a list person entry to the shared person type.
-func (p personListDTO) toModel() model.Person {
-	return model.Person{
-		TMDBID:     p.ID,
-		Name:       p.Name,
-		KnownFor:   p.KnownFor,
-		KnownTitle: firstKnownTitle(p.KnownForArr),
-		PhotoURL:   imageURL("w185", p.ProfilePath),
-	}
 }
 
 // knownForDTO is one title a person is known for, movie or tv.

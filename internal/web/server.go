@@ -91,6 +91,8 @@ type Server struct {
 	titleLookups *flights[*locate.Located]
 	// prompts picks the home page's daily prompts.
 	prompts *promptBoard
+	// shelves holds the home shelves the background build left.
+	shelves *homeShelves
 	// countries maps places to countries for the person prompt check, nil
 	// until UseCountries sets it.
 	countries CountryFinder
@@ -163,6 +165,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 		prompts:      prompts,
 		pinGaps:      &pinGaps{},
+		shelves:      &homeShelves{},
 	}, nil
 }
 
@@ -242,8 +245,12 @@ type pageData struct {
 	Trending []model.Movie
 	// NowPlaying is the home-page in-theaters shelf.
 	NowPlaying []model.Movie
-	// PopularPeople is the home-page trending-people shelf.
+	// PopularPeople is the home-page people shelf: people whose globes meet
+	// the person floor.
 	PopularPeople []model.Person
+	// Surprise is the home-page shelf of titles shot somewhere other than
+	// where they are set.
+	Surprise []model.Movie
 	// Similar is the more-like-this row under a movie.
 	Similar []model.Movie
 	// Regions lists the countries the movie page can show availability for,
@@ -559,45 +566,16 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "index.html", data)
 }
 
-// handleHome renders the search page with the globe of famous filming places
-// over trending and in-theaters walls, fetched concurrently and each best
-// effort. Nothing unreleased is shown.
-func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+// handleHome renders the search page with the globe of famous filming
+// places over the shelves the background build left. Nothing unreleased is
+// shown, and no title is checked while the visitor waits.
+func (s *Server) handleHome(w http.ResponseWriter, _ *http.Request) {
 	pins, err := homePinsJS(time.Now(), s.pinGaps)
 	if err != nil {
 		s.log.Error("home pins failed", "err", err)
 	}
 	data := pageData{HomePins: pins, HomePrompts: s.prompts.today(time.Now())}
-
-	var wg sync.WaitGroup
-	fetch := func(dst *[]model.Movie, name string, f func(context.Context) ([]model.Movie, error)) {
-		defer wg.Done()
-		movies, err := f(ctx)
-		if err != nil {
-			s.log.Error(name+" fetch failed", "err", err)
-			return
-		}
-		*dst = movies
-	}
-	wg.Add(2)
-	go fetch(&data.Trending, "trending", s.tmdb.Trending)
-	go fetch(&data.NowPlaying, "now playing", s.tmdb.NowPlaying)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		people, err := s.tmdb.PopularPeople(ctx)
-		if err != nil {
-			s.log.Error("popular people fetch failed", "err", err)
-			return
-		}
-		data.PopularPeople = people
-	}()
-	wg.Wait()
-
-	data.Trending = pastReleases(data.Trending, time.Now(), maxShelf)
-	data.NowPlaying = pastReleases(data.NowPlaying, time.Now(), maxShelf)
-	data.PopularPeople = data.PopularPeople[:min(len(data.PopularPeople), maxShelf)]
+	s.shelves.fill(&data)
 	s.render(w, http.StatusOK, "index.html", data)
 }
 

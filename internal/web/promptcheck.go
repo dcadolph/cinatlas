@@ -14,24 +14,10 @@ import (
 	"github.com/dcadolph/cinatlas/internal/throttle"
 )
 
-// Each slot's minimum: what a subject's page must show for the subject to
-// be picked.
-const (
-	// minPlaceFilms is how many films a place page must list.
-	minPlaceFilms = 8
-	// minDoubles is how many different places a stand-ins page must name.
-	minDoubles = 5
-	// minPersonTitles is how many titles with located pins a person's globe
-	// must show.
-	minPersonTitles = 8
-	// minPersonCountries is how many countries those pins must span.
-	minPersonCountries = 3
-	// minTitlePlaces is how many filming places a title page must list.
-	minTitlePlaces = 3
-	// minTitleStandIns is how many filming places on a title page must have
-	// played somewhere other than themselves.
-	minTitleStandIns = 1
-)
+// minTitleStandIns is how many filming places a title page must show
+// playing somewhere other than themselves for "Where was it really filmed?"
+// to ask about it. The page floors themselves are in floors.go.
+const minTitleStandIns = 1
 
 const (
 	// promptCheckPause spaces prompt checks apart, as warm pages are, so a
@@ -183,7 +169,7 @@ func (s *Server) checkPlace(ctx context.Context, query string) (promptVerdict, e
 		return promptVerdict{}, fmt.Errorf("place lookup failed: %w", err)
 	}
 	return promptVerdict{
-		Pass:   result.Total >= minPlaceFilms,
+		Pass:   placeMeetsFloor(result.Total),
 		Score:  result.Total,
 		Detail: fmt.Sprintf("%d films", result.Total),
 	}, nil
@@ -205,7 +191,7 @@ func (s *Server) checkDoubles(ctx context.Context, query string, reverse bool) (
 		}
 	}
 	return promptVerdict{
-		Pass:   len(places) >= minDoubles,
+		Pass:   standInsMeetFloor(len(places)),
 		Score:  len(places),
 		Detail: fmt.Sprintf("%d places", len(places)),
 	}, nil
@@ -280,7 +266,7 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 		return promptVerdict{}, fmt.Errorf("country lookup failed: %w", err)
 	}
 	return promptVerdict{
-		Pass:   titles >= minPersonTitles && len(countries) >= minPersonCountries,
+		Pass:   personMeetsFloor(titles, len(countries)),
 		Score:  titles,
 		Detail: fmt.Sprintf("%d titles in %d countries", titles, len(countries)),
 	}, nil
@@ -311,7 +297,7 @@ func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, e
 		return promptVerdict{}, fmt.Errorf("title places lookup failed: %w", err)
 	}
 	return promptVerdict{
-		Pass:   len(located.Filming) >= minTitlePlaces && len(located.StandIns) >= minTitleStandIns,
+		Pass:   titleMeetsFloor(located) && len(located.StandIns) >= minTitleStandIns,
 		Score:  len(located.Filming),
 		Detail: fmt.Sprintf("%d places, %d stand-ins", len(located.Filming), len(located.StandIns)),
 	}, nil

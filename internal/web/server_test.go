@@ -279,8 +279,6 @@ func TestPages(t *testing.T) {
 			"cin", "atlas", "Every frame", `data-mode="home"`, `id="home-pins"`,
 			`"spots":[{"name":"`, "/static/globe.js", "/static/globe.css",
 			"/doubles?q=New&#43;York&#43;City&amp;reverse=1", "/globe?q=Bryan&#43;Cranston",
-			"Now trending", "Trending Now", "image.tmdb.org/t/p/w342/trend.jpg",
-			"In theaters", "Theater Feature",
 		},
 	}, { // Test 1: Movie page renders hero, chips, cast, locations, map, globe
 		// link, set-in, source badges, similar, and alternates.

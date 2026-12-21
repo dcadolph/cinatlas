@@ -667,6 +667,27 @@
     {{end}}
   </section>
 
+  {{if .Surprise}}
+  <section class="trending">
+    <h2>Shot somewhere you would not guess</h2>
+    <div class="shelf">
+      {{range .Surprise}}
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        <div class="shelf-art">
+          {{if .PosterURL}}
+          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
+          {{else}}
+          <div class="art-empty art-title">{{.Title}}</div>
+          {{end}}
+          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+        </div>
+        <span class="shelf-title">{{.Title}}</span>
+      </a>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+
   {{if .Trending}}
   <section class="trending">
     <h2>Now trending</h2>
@@ -713,7 +734,7 @@
     <h2>Popular people</h2>
     <div class="shelf">
       {{range .PopularPeople}}
-      <a class="shelf-card" href="/person?id={{.TMDBID}}" title="{{.Name}}">
+      <a class="shelf-card" href="/globe?person={{.TMDBID}}" title="Everywhere {{.Name}} has filmed">
         <div class="shelf-art">
           {{if .PhotoURL}}
           <img src="{{.PhotoURL}}" alt="{{.Name}}" loading="lazy">

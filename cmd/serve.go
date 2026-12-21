@@ -78,6 +78,7 @@ func runServe(ctx context.Context, args []string) int {
 			log.Warn("prompt history load failed", "err", err)
 		}
 	}
+	go server.RunShelves(ctx)
 	if hosted {
 		go server.RunPrompts(ctx)
 		go server.Warm(ctx, cacheTTL()/2)
