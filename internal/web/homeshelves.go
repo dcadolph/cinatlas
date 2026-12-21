@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -21,6 +22,9 @@ const (
 	shelfCheckPause = 200 * time.Millisecond
 	// shelfRegion is the region the in-theaters feed is pinned to.
 	shelfRegion = "US"
+	// surpriseLead is how many cards the surprise shelf needs to come first
+	// on the home page. With fewer it follows the people shelf.
+	surpriseLead = 8
 	// personSlot and titleSlot index the person and title prompt pools.
 	personSlot, titleSlot = 3, 4
 )
@@ -66,6 +70,7 @@ func (h *homeShelves) fill(data *pageData) {
 	defer h.mu.RUnlock()
 	data.Trending, data.NowPlaying = h.trending, h.nowPlaying
 	data.PopularPeople, data.Surprise = h.people, h.surprise
+	data.SurpriseLeads = len(h.surprise) >= surpriseLead
 }
 
 // RunShelves builds the home shelves now, again every shelfRefresh, and
@@ -148,9 +153,15 @@ func flooredTitles(ctx context.Context, movies []model.Movie, meets func(context
 	return kept
 }
 
-// titleFloored reports whether a title's page meets the title floor,
-// pausing after the check so a build never bursts the sources it reads.
+// titleFloored reports whether a title's page meets the title floor.
 func (s *Server) titleFloored(ctx context.Context, m model.Movie) bool {
+	located, ok := s.shelfLocated(ctx, m)
+	return ok && titleMeetsFloor(located)
+}
+
+// shelfLocated returns the places a title's page shows, pausing after the
+// lookup so a build never bursts the sources it reads.
+func (s *Server) shelfLocated(ctx context.Context, m model.Movie) (*locate.Located, bool) {
 	defer func() {
 		select {
 		case <-ctx.Done():
@@ -159,10 +170,10 @@ func (s *Server) titleFloored(ctx context.Context, m model.Movie) bool {
 	}()
 	detail, err := s.tmdb.Movie(ctx, m.TMDBID)
 	if err != nil || detail.IMDBID == "" {
-		return false
+		return nil, false
 	}
 	located, err := s.locateTitle(ctx, detail.IMDBID, detail.Genres)
-	return err == nil && titleMeetsFloor(located)
+	return located, err == nil
 }
 
 // shelfPeople resolves each subject to its person, as the globe prompt
@@ -185,11 +196,12 @@ func (s *Server) shelfPeople(ctx context.Context, entries []promptEntry) []model
 }
 
 // shelfTitles resolves each subject to its title, as the title prompt does,
-// up to maxShelf.
+// and keeps those whose article confirms a surprise, up to maxShelf. It keeps
+// none when fewer than floorShelfCards qualify.
 func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) []model.Movie {
 	var movies []model.Movie
 	for _, e := range entries {
-		if len(movies) == maxShelf || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			break
 		}
 		found, err := s.tmdb.SearchMovie(ctx, e.query())
@@ -198,7 +210,22 @@ func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) []model
 		}
 		movies = append(movies, found[0])
 	}
-	return movies
+	return flooredTitles(ctx, movies, s.surpriseConfirmed)
+}
+
+// surpriseConfirmed reports whether a title's own article names a filming
+// place that played somewhere else. A place only Wikidata records may be the
+// story's setting, which looks just like a surprise.
+func (s *Server) surpriseConfirmed(ctx context.Context, m model.Movie) bool {
+	located, ok := s.shelfLocated(ctx, m)
+	return ok && articleSurprise(located)
+}
+
+// articleSurprise reports whether located holds a stand-in shot at a place
+// the title's article names.
+func articleSurprise(located *locate.Located) bool {
+	confirmed := locate.ArticleConfirmed(located)
+	return confirmed != nil && len(confirmed.StandIns) > 0
 }
 
 // rotation returns the slot's subjects that passed the latest check, in the

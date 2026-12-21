@@ -251,6 +251,9 @@ type pageData struct {
 	// Surprise is the home-page shelf of titles shot somewhere other than
 	// where they are set.
 	Surprise []model.Movie
+	// SurpriseLeads puts the surprise shelf first instead of after the
+	// people shelf.
+	SurpriseLeads bool
 	// Similar is the more-like-this row under a movie.
 	Similar []model.Movie
 	// Regions lists the countries the movie page can show availability for,

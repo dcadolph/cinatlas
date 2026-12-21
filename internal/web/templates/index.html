@@ -667,26 +667,7 @@
     {{end}}
   </section>
 
-  {{if .Surprise}}
-  <section class="trending">
-    <h2>Shot somewhere you would not guess</h2>
-    <div class="shelf">
-      {{range .Surprise}}
-      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
-        <div class="shelf-art">
-          {{if .PosterURL}}
-          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
-          {{else}}
-          <div class="art-empty art-title">{{.Title}}</div>
-          {{end}}
-          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
-        </div>
-        <span class="shelf-title">{{.Title}}</span>
-      </a>
-      {{end}}
-    </div>
-  </section>
-  {{end}}
+  {{if .SurpriseLeads}}{{template "surprise-shelf" .}}{{end}}
 
   {{if .Trending}}
   <section class="trending">
@@ -749,6 +730,8 @@
     </div>
   </section>
   {{end}}
+
+  {{if and .Surprise (not .SurpriseLeads)}}{{template "surprise-shelf" .}}{{end}}
   {{end}}
 
 </main>
@@ -783,3 +766,23 @@
 {{end}}
 </body>
 </html>
+{{define "surprise-shelf"}}
+  <section class="trending">
+    <h2>Shot somewhere you would not guess</h2>
+    <div class="shelf">
+      {{range .Surprise}}
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        <div class="shelf-art">
+          {{if .PosterURL}}
+          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
+          {{else}}
+          <div class="art-empty art-title">{{.Title}}</div>
+          {{end}}
+          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+        </div>
+        <span class="shelf-title">{{.Title}}</span>
+      </a>
+      {{end}}
+    </div>
+  </section>
+{{end}}

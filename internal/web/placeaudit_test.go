@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -238,6 +239,78 @@ func TestFlooredTitles(t *testing.T) {
 				if got[i].TMDBID < got[i-1].TMDBID {
 					t.Errorf("titles out of order: %v", got)
 				}
+			}
+		})
+	}
+}
+
+// TestSurpriseShelf checks the surprise shelf comes first only when full
+// enough, and otherwise follows the people shelf.
+func TestSurpriseShelf(t *testing.T) {
+	t.Parallel()
+	const surprise, trending, people = "Shot somewhere you would not guess", "Now trending", "Popular people"
+	tests := []struct {
+		Cards     int
+		WantOrder []string
+	}{{ // Test 0: Enough cards lead the page.
+		Cards: surpriseLead, WantOrder: []string{surprise, trending, people},
+	}, { // Test 1: One short follows the people.
+		Cards: surpriseLead - 1, WantOrder: []string{trending, people, surprise},
+	}, { // Test 2: No cards, no shelf.
+		WantOrder: []string{trending, people},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			s := newTestServer(t)
+			s.shelves.trending = []model.Movie{{TMDBID: 3, Title: "Trending Now"}}
+			s.shelves.people = []model.Person{{TMDBID: 5, Name: "Michael Mann"}}
+			for i := range test.Cards {
+				s.shelves.surprise = append(s.shelves.surprise, model.Movie{TMDBID: i + 10, Title: "Heat"})
+			}
+			site := httptest.NewServer(s.Routes())
+			t.Cleanup(site.Close)
+			_, body := fetch(t, site, "/")
+			var got []string
+			for _, line := range strings.Split(body, "\n") {
+				for _, name := range []string{surprise, trending, people} {
+					if strings.Contains(line, "<h2>"+name+"</h2>") {
+						got = append(got, name)
+					}
+				}
+			}
+			if diff := cmp.Diff(test.WantOrder, got); diff != "" {
+				t.Errorf("shelf order mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestArticleSurprise checks a surprise needs a stand-in shot at a place the
+// title's article names.
+func TestArticleSurprise(t *testing.T) {
+	t.Parallel()
+	toronto := model.Location{Name: "Toronto", Source: "wikipedia"}
+	recorded := model.Location{Name: "Toronto", Source: "wikidata"}
+	boston := model.Location{Name: "Boston"}
+	tests := []struct {
+		In         *locate.Located
+		WantResult bool
+	}{{ // Test 0: The article names where it was shot.
+		In: &locate.Located{Filming: []model.Location{toronto},
+			StandIns: []model.StandIn{{Shot: toronto, Played: boston}}}, WantResult: true,
+	}, { // Test 1: Only Wikidata records it.
+		In: &locate.Located{Filming: []model.Location{recorded},
+			StandIns: []model.StandIn{{Shot: recorded, Played: boston}}},
+	}, { // Test 2: The article names a place that played itself.
+		In: &locate.Located{Filming: []model.Location{toronto}},
+	}, { // Test 3: Nothing located.
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := articleSurprise(test.In); got != test.WantResult {
+				t.Errorf("articleSurprise = %v, want %v", got, test.WantResult)
 			}
 		})
 	}
