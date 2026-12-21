@@ -127,7 +127,9 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	// attempt once it has one.
 	wp := wikipedia.New(wikipedia.WithHTTPClient(&http.Client{Transport: h.Transport}))
 	var backingPath string
-	opts := []wikidata.AtlasOption{wikidata.WithWrongPairs(web.WrongPairs())}
+	opts := []wikidata.AtlasOption{
+		wikidata.WithWrongPairs(web.WrongPairs()), wikidata.WithIncludes(web.PlaceIncludes()),
+	}
 	if dir := cacheDir(); dir != "" {
 		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
 		backingPath = filepath.Join(dir, backingFile)

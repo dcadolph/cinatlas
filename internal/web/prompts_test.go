@@ -91,6 +91,12 @@ func TestParsePromptPools(t *testing.T) {
 		Raw: `title = [{ nme = "Fargo" }]`, WantErr: true,
 	}, { // Test 4: Broken TOML is refused.
 		Raw: `title = [`, WantErr: true,
+	}, { // Test 5: An include with a place, items, and a reason parses.
+		Raw: `includes = [{ place = "Tunis", items = ["Q179570"], reason = "Filed nearby." }]`,
+	}, { // Test 6: An include naming something other than an item is refused.
+		Raw: `includes = [{ place = "Tunis", items = ["Kairouan"], reason = "Filed nearby." }]`, WantErr: true,
+	}, { // Test 7: An include with no items is refused.
+		Raw: `includes = [{ place = "Tunis", items = [], reason = "Filed nearby." }]`, WantErr: true,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -291,6 +297,7 @@ func TestEncodePromptPools(t *testing.T) {
 		PlayedBy:   []promptEntry{{Name: "New York", Query: "New York City"}},
 		Title:      []promptEntry{{Name: `The "Odd" \ Couple`}},
 		WrongPairs: []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: `Set in "Seattle" only.`}},
+		Includes:   []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
 	}
 	got, err := parsePromptPools(encodePromptPools(want))
 	if err != nil {
@@ -446,5 +453,15 @@ func TestWrongPairs(t *testing.T) {
 		if _, err := parsePromptPools([]byte(raw)); err == nil {
 			t.Errorf("bad pair %d parsed", i)
 		}
+	}
+}
+
+// TestPlaceIncludes checks the embedded includes reach the atlas by place
+// name.
+func TestPlaceIncludes(t *testing.T) {
+	t.Parallel()
+	got := PlaceIncludes()
+	if !slices.Contains(got["Matamata"], "Q18924400") {
+		t.Errorf("embedded includes %v lack Hobbiton for Matamata", got)
 	}
 }

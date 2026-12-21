@@ -1,0 +1,240 @@
+package wikidata
+
+import (
+	"context"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// maxPlaceChoices caps the remembered place choices. Past it the memory
+// starts over, which costs one search per name.
+const maxPlaceChoices = 10000
+
+// itemIDPattern matches a Wikidata item id, which names its own place.
+var itemIDPattern = regexp.MustCompile(`^Q[0-9]+$`)
+
+// Namesake is another place that shares a searched name and has films.
+type Namesake struct {
+	// Name is the place's name with a qualifier that picks it out, such as
+	// "Lagos, Portugal". Searched for, it opens that place's page.
+	Name string
+}
+
+// placeChoice is what a place name resolves to.
+type placeChoice struct {
+	// main holds the place the name means, or every candidate when none has
+	// films.
+	main []string
+	// items holds main and the places the includes list adds to it.
+	items []string
+	// namesakes lists the other places of the same name that have films.
+	namesakes []Namesake
+}
+
+// placeFact is what a place page needs to know about one candidate.
+type placeFact struct {
+	// links is the item's sitelink count, which stands in for fame.
+	links int
+	// country is its country's name.
+	country string
+	// parent is the name of the place it lies directly within.
+	parent string
+	// label is its own name.
+	label string
+}
+
+// WithIncludes adds, to the page of each place name, the films within the
+// listed items, keyed by the name. A pin's films filed under a place beside
+// it, such as a film set outside the town, then show on its page.
+func WithIncludes(includes map[string][]string) AtlasOption {
+	return func(a *Atlas) {
+		a.includes = map[string][]string{}
+		for name, items := range includes {
+			key := strings.ToLower(strings.TrimSpace(name))
+			a.includes[key] = append(a.includes[key], items...)
+		}
+	}
+}
+
+// choosePlace resolves a place name against data to the one place its page
+// lists. An item id names itself. Among places that share the name, the one
+// with the most sitelinks wins and the rest become namesakes. A name with a
+// qualifier after its last comma, such as "Lagos, Portugal", picks the
+// same-name place whose country or parent carries that name. Choices are
+// remembered for the copy they were made against.
+func (a *Atlas) choosePlace(ctx context.Context, data *atlasData, place string) (placeChoice, error) {
+	place = strings.TrimSpace(place)
+	key := strings.ToLower(place)
+	a.choiceMu.Lock()
+	if a.choicesFor != data {
+		a.choicesFor, a.choices = data, map[string]placeChoice{}
+	}
+	choice, ok := a.choices[key]
+	a.choiceMu.Unlock()
+	if ok {
+		return choice, nil
+	}
+
+	main, namesakes, err := a.mainPlace(ctx, data, place)
+	if err != nil {
+		return placeChoice{}, err
+	}
+	choice = placeChoice{main: main, namesakes: namesakes}
+	choice.items = append(slices.Clone(main), a.includes[key]...)
+
+	a.choiceMu.Lock()
+	if a.choicesFor == data {
+		if len(a.choices) >= maxPlaceChoices {
+			a.choices = map[string]placeChoice{}
+		}
+		a.choices[key] = choice
+	}
+	a.choiceMu.Unlock()
+	return choice, nil
+}
+
+// mainPlace returns the place a name means and its namesakes.
+func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([]string, []Namesake, error) {
+	if itemIDPattern.MatchString(place) {
+		return []string{place}, nil, nil
+	}
+	ids, exact, err := a.client.searchPlace(ctx, place)
+	if err != nil {
+		return nil, nil, err
+	}
+	if head, qualifier, ok := cutQualifier(place); !exact && ok {
+		picked, err := a.qualifiedPlace(ctx, head, qualifier)
+		if err != nil {
+			return nil, nil, err
+		}
+		if picked != "" {
+			return []string{picked}, nil, nil
+		}
+	}
+	var filmed []string
+	for _, id := range ids {
+		if len(data.places[id]) > 0 {
+			filmed = append(filmed, id)
+		}
+	}
+	if len(filmed) == 0 {
+		return ids, nil, nil
+	}
+	if len(filmed) == 1 {
+		return filmed, nil, nil
+	}
+	facts, err := a.client.placeFacts(ctx, filmed)
+	if err != nil {
+		return nil, nil, err
+	}
+	main := filmed[0]
+	for _, id := range filmed[1:] {
+		if facts[id].links > facts[main].links {
+			main = id
+		}
+	}
+	var namesakes []Namesake
+	for _, id := range filmed {
+		if id == main {
+			continue
+		}
+		fact := facts[id]
+		qualifier := fact.country
+		if qualifier == "" || strings.EqualFold(qualifier, facts[main].country) {
+			qualifier = fact.parent
+		}
+		if qualifier == "" || fact.label == "" {
+			continue
+		}
+		namesakes = append(namesakes, Namesake{Name: fact.label + ", " + qualifier})
+	}
+	return []string{main}, namesakes, nil
+}
+
+// qualifiedPlace returns the place named head whose country or parent is
+// named qualifier, or nothing when none is.
+func (a *Atlas) qualifiedPlace(ctx context.Context, head, qualifier string) (string, error) {
+	ids, exact, err := a.client.searchPlace(ctx, head)
+	if err != nil || !exact {
+		return "", err
+	}
+	facts, err := a.client.placeFacts(ctx, ids)
+	if err != nil {
+		return "", err
+	}
+	for _, id := range ids {
+		fact := facts[id]
+		if strings.EqualFold(fact.country, qualifier) || strings.EqualFold(fact.parent, qualifier) {
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
+// cutQualifier splits a name at its last comma into the place and the
+// qualifier that picks it out.
+func cutQualifier(name string) (string, string, bool) {
+	at := strings.LastIndex(name, ",")
+	if at < 0 {
+		return "", "", false
+	}
+	head, qualifier := strings.TrimSpace(name[:at]), strings.TrimSpace(name[at+1:])
+	if head == "" || qualifier == "" {
+		return "", "", false
+	}
+	return head, qualifier, true
+}
+
+// placeFacts looks up each item's sitelink count, name, country, and the
+// place it lies directly within.
+func (c *HTTPClient) placeFacts(ctx context.Context, ids []string) (map[string]placeFact, error) {
+	values := make([]string, 0, len(ids))
+	for _, id := range ids {
+		values = append(values, "wd:"+id)
+	}
+	rows, err := c.query(ctx, `SELECT ?item ?links ?itemLabel ?countryLabel ?parentLabel WHERE {
+  VALUES ?item { `+strings.Join(values, " ")+` }
+  ?item wikibase:sitelinks ?links .
+  OPTIONAL { ?item wdt:P17 ?country . }
+  OPTIONAL { ?item wdt:P131 ?parent . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "`+labelLanguages+`" . }
+}`)
+	if err != nil {
+		return nil, err
+	}
+	facts := map[string]placeFact{}
+	for _, row := range rows.Results.Bindings {
+		id := itemID(row["item"].Value)
+		fact, seen := facts[id]
+		if !seen {
+			fact.links, _ = strconv.Atoi(row["links"].Value)
+			fact.label = readableLabel(row["itemLabel"].Value)
+		}
+		if fact.country == "" {
+			fact.country = readableLabel(row["countryLabel"].Value)
+		}
+		if fact.parent == "" {
+			fact.parent = readableLabel(row["parentLabel"].Value)
+		}
+		facts[id] = fact
+	}
+	return facts, nil
+}
+
+// Namesakes returns the other places with films that share the named
+// place's name, or nothing while no copy is loaded.
+func (a *Atlas) Namesakes(ctx context.Context, place string) ([]Namesake, error) {
+	a.mu.RLock()
+	data := a.data
+	a.mu.RUnlock()
+	if data == nil || strings.TrimSpace(place) == "" {
+		return nil, nil
+	}
+	choice, err := a.choosePlace(ctx, data, place)
+	if err != nil {
+		return nil, err
+	}
+	return choice.namesakes, nil
+}

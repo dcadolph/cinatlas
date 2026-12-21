@@ -851,6 +851,18 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
   color: var(--dim);
 }
 
+.place-also {
+  margin: -8px 0 14px;
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.place-also a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

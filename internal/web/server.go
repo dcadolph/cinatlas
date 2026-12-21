@@ -99,6 +99,9 @@ type Server struct {
 	drops DropFinder
 	// audit checks curated places each night, nil to check none.
 	audit PlaceAudit
+	// namesakes names the other places that share a place's name, nil to
+	// name none.
+	namesakes Namesaker
 	// pinGaps holds the pin films their place pages no longer list.
 	pinGaps *pinGaps
 }
@@ -248,6 +251,9 @@ type pageData struct {
 	Regions []model.Region
 	// PlaceName is the place a reverse search matched.
 	PlaceName string
+	// PlaceAlso lists the other places with films that share the place's
+	// name, each qualified so its own page opens.
+	PlaceAlso []wikidata.Namesake
 	// Stands are the stand-in pairings for the doubles page.
 	Stands []wikidata.Stand
 	// StandsTotal counts every pairing found, which can exceed the page.
@@ -536,6 +542,7 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.PlaceName = query
+	data.PlaceAlso = s.placeAlso(r.Context(), query)
 	data.PlacePicture = <-pictureCh
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total

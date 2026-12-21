@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	_ "time/tzdata"
@@ -68,6 +69,19 @@ type promptPools struct {
 	// WrongPairs lists titles and places known not to go together, which
 	// the atlas leaves out wherever they come from.
 	WrongPairs []wrongPair `toml:"wrong_pairs"`
+	// Includes lists, for a pin's place, the places beside it whose films
+	// its page takes in.
+	Includes []placeInclude `toml:"includes"`
+}
+
+// placeInclude is a place whose page takes in the films of places beside it.
+type placeInclude struct {
+	// Place is the place's name as its page is searched.
+	Place string `toml:"place"`
+	// Items are the Wikidata item ids of the places it takes in.
+	Items []string `toml:"items"`
+	// Reason says in a line why the places belong on its page.
+	Reason string `toml:"reason"`
 }
 
 // wrongPair is a title recorded as shot at a place it was not shot at.
@@ -102,6 +116,21 @@ func WrongPairs() []wikidata.WrongPair {
 	return out
 }
 
+// PlaceIncludes returns, from the embedded prompts.toml, the items each
+// listed place's page takes in, keyed by the place's name. A file that does
+// not parse yields none, and the build tests catch it.
+func PlaceIncludes() map[string][]string {
+	pools, err := parsePromptPools(promptsTOML)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string][]string, len(pools.Includes))
+	for _, in := range pools.Includes {
+		out[in.Place] = append(out[in.Place], in.Items...)
+	}
+	return out
+}
+
 // bySlot returns the pools in slot order.
 func (p promptPools) bySlot() [promptSlots][]promptEntry {
 	return [promptSlots][]promptEntry{p.Place, p.StoodIn, p.PlayedBy, p.Person, p.Title}
@@ -130,6 +159,16 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) || p.Reason == "" {
 			return promptPools{}, fmt.Errorf("prompt pools: wrong pair %+v needs an IMDB title, "+
 				"a Wikidata place, and a reason", p)
+		}
+	}
+	for _, in := range pools.Includes {
+		valid := strings.TrimSpace(in.Place) != "" && len(in.Items) > 0 && in.Reason != ""
+		for _, item := range in.Items {
+			valid = valid && wikidataItemID.MatchString(item)
+		}
+		if !valid {
+			return promptPools{}, fmt.Errorf("prompt pools: include %+v needs a place, "+
+				"Wikidata items, and a reason", in)
 		}
 	}
 	return pools, nil

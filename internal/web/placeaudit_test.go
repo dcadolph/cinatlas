@@ -2,7 +2,11 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +116,49 @@ func TestWithoutGaps(t *testing.T) {
 	}
 	if diff := cmp.Diff(pool, withoutGaps(pool, nil)); diff != "" {
 		t.Errorf("nil gaps changed the pool (-want +got):\n%s", diff)
+	}
+}
+
+// namesakesFunc adapts a function to the Namesaker interface.
+type namesakesFunc func(place string) ([]wikidata.Namesake, error)
+
+// Namesakes calls the underlying function.
+func (f namesakesFunc) Namesakes(_ context.Context, place string) ([]wikidata.Namesake, error) {
+	return f(place)
+}
+
+// TestPlaceAlso checks a place page names the other places that share its
+// name, each linked to its own page, and names none when the lookup fails.
+func TestPlaceAlso(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Namesakes   namesakesFunc
+		WantPresent bool
+	}{{ // Test 0: A namesake shows, linked by its qualified name.
+		Namesakes: func(string) ([]wikidata.Namesake, error) {
+			return []wikidata.Namesake{{Name: "Los Angeles, Chile"}}, nil
+		},
+		WantPresent: true,
+	}, { // Test 1: A failed lookup shows no line.
+		Namesakes: func(string) ([]wikidata.Namesake, error) {
+			return nil, errors.New("search failed")
+		},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			s := newTestServer(t)
+			s.UseNamesakes(test.Namesakes)
+			site := httptest.NewServer(s.Routes())
+			t.Cleanup(site.Close)
+			status, body := fetch(t, site, "/place?q=los+angeles")
+			if status != http.StatusOK {
+				t.Fatalf("status %d", status)
+			}
+			line := `Also: <a href="/place?q=Los%20Angeles%2c%20Chile">Los Angeles, Chile</a>`
+			if got := strings.Contains(body, line); got != test.WantPresent {
+				t.Errorf("Also line present = %v, want %v", got, test.WantPresent)
+			}
+		})
 	}
 }

@@ -76,13 +76,23 @@ func (a *Atlas) Picture(ctx context.Context, place string) (*Picture, error) {
 	if place == "" {
 		return nil, nil
 	}
-	ids, err := a.client.searchEntities(ctx, place)
-	if err != nil {
-		return nil, err
-	}
 	a.mu.RLock()
 	data := a.data
 	a.mu.RUnlock()
+	var ids []string
+	if data == nil {
+		found, err := a.client.searchEntities(ctx, place)
+		if err != nil {
+			return nil, err
+		}
+		ids = found
+	} else {
+		choice, err := a.choosePlace(ctx, data, place)
+		if err != nil {
+			return nil, err
+		}
+		ids = choice.main
+	}
 	candidates := pictureCandidates(data, ids)
 	if len(candidates) == 0 {
 		return nil, nil

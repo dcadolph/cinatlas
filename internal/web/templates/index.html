@@ -538,6 +538,7 @@
             <span class="eyebrow">Filmed here</span>
             <h1>{{.PlaceName}}</h1>
             <p class="tagline-line">{{count .PlaceTotal}} films shot here, best known first.</p>
+            {{with .PlaceAlso}}<p class="place-also">Also: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="/place?q={{$n.Name}}">{{$n.Name}}</a>{{end}}</p>{{end}}
           </div>
         </div>
         {{with .PlacePicture}}

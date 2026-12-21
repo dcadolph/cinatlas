@@ -24,6 +24,31 @@ func (s *Server) UsePlaceAudit(audit PlaceAudit) {
 	s.audit = audit
 }
 
+// Namesaker names the other places that share a place's name.
+type Namesaker interface {
+	// Namesakes returns the other places with films named as place is.
+	Namesakes(ctx context.Context, place string) ([]wikidata.Namesake, error)
+}
+
+// UseNamesakes sets the source of the "Also" line on place pages. Without
+// one, a place page names no other place.
+func (s *Server) UseNamesakes(n Namesaker) {
+	s.namesakes = n
+}
+
+// placeAlso returns the other places that share place's name, best effort.
+func (s *Server) placeAlso(ctx context.Context, place string) []wikidata.Namesake {
+	if s.namesakes == nil {
+		return nil
+	}
+	also, err := s.namesakes.Namesakes(ctx, place)
+	if err != nil {
+		s.log.Warn("place namesakes failed", "place", place, "err", err)
+		return nil
+	}
+	return also
+}
+
 // pinGaps holds, for each home pin, the films its place page no longer
 // lists, so the globe stops naming them.
 type pinGaps struct {

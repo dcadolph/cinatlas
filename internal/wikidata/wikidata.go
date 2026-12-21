@@ -263,6 +263,14 @@ func (c *HTTPClient) FilmsAt(ctx context.Context, place string) ([]Film, error) 
 // found only through a longer name is left out, so a city's page never takes
 // in its whole country.
 func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string, error) {
+	ids, _, err := c.searchPlace(ctx, name)
+	return ids, err
+}
+
+// searchPlace returns candidate entity ids for a place name, as
+// searchEntities does, and whether any matched the name exactly. When none
+// did, the search's top result stands in.
+func (c *HTTPClient) searchPlace(ctx context.Context, name string) ([]string, bool, error) {
 	q := url.Values{
 		"action": {"wbsearchentities"}, "search": {name}, "language": {"en"},
 		"type": {"item"}, "limit": {strconv.Itoa(maxPlaceCandidates)},
@@ -270,17 +278,17 @@ func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string,
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.entityEndpoint+"?"+q.Encode(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: build request: %w", ErrRequest, err)
+		return nil, false, fmt.Errorf("%w: build request: %w", ErrRequest, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrRequest, err)
+		return nil, false, fmt.Errorf("%w: %w", ErrRequest, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)
+		return nil, false, fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)
 	}
 	var out struct {
 		Search []struct {
@@ -291,7 +299,7 @@ func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string,
 		} `json:"search"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("%w: decode: %w", ErrRequest, err)
+		return nil, false, fmt.Errorf("%w: decode: %w", ErrRequest, err)
 	}
 	ids := make([]string, 0, len(out.Search))
 	for _, s := range out.Search {
@@ -301,9 +309,9 @@ func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string,
 		ids = append(ids, s.ID)
 	}
 	if len(ids) == 0 && len(out.Search) > 0 {
-		ids = append(ids, out.Search[0].ID)
+		return []string{out.Search[0].ID}, false, nil
 	}
-	return ids, nil
+	return ids, len(ids) > 0, nil
 }
 
 // filmsAtQuery builds the SPARQL text finding films shot at any candidate

@@ -243,6 +243,16 @@ type Atlas struct {
 	backer Backer
 	// wrong maps an IMDB id to the place items its wrong pairs name.
 	wrong map[string][]string
+	// includes maps a lowercase place name to the items its page takes in
+	// besides its own place.
+	includes map[string][]string
+
+	// choiceMu guards choicesFor and choices.
+	choiceMu sync.Mutex
+	// choicesFor is the copy the remembered choices were made against.
+	choicesFor *atlasData
+	// choices maps a lowercase place name to what it resolved to.
+	choices map[string]placeChoice
 
 	// mu guards data.
 	mu sync.RWMutex
@@ -422,8 +432,9 @@ func (d *atlasData) filmsAt(ids []string) []Film {
 }
 
 // FilmsAt returns the films shot at the named place, most famous first. The
-// name resolves to Wikidata items as the live lookup does, and the copy
-// answers which titles were filmed within any of them.
+// name resolves to one place, as choosePlace picks it, plus the places the
+// includes list adds, and the copy answers which titles were filmed within
+// any of them.
 func (a *Atlas) FilmsAt(ctx context.Context, place string) ([]Film, error) {
 	a.mu.RLock()
 	data := a.data
@@ -431,15 +442,14 @@ func (a *Atlas) FilmsAt(ctx context.Context, place string) ([]Film, error) {
 	if data == nil {
 		return a.live.FilmsAt(ctx, place)
 	}
-	place = strings.TrimSpace(place)
-	if place == "" {
+	if strings.TrimSpace(place) == "" {
 		return nil, nil
 	}
-	ids, err := a.client.searchEntities(ctx, place)
+	choice, err := a.choosePlace(ctx, data, place)
 	if err != nil {
 		return nil, err
 	}
-	return data.filmsAt(ids), nil
+	return data.filmsAt(choice.items), nil
 }
 
 // DroppedFor returns the filming places left out for a title, by IMDB id, or
@@ -470,13 +480,13 @@ func (a *Atlas) DroppedAt(ctx context.Context, place string) (map[string]int, er
 	if data == nil {
 		return nil, nil
 	}
-	ids, err := a.client.searchEntities(ctx, strings.TrimSpace(place))
+	choice, err := a.choosePlace(ctx, data, place)
 	if err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
 	counts := map[string]int{}
-	for _, id := range ids {
+	for _, id := range choice.items {
 		for _, i := range data.droppedAt[id] {
 			drop := data.Dropped[i]
 			if key := drop.IMDBID + "|" + drop.Why; !seen[key] {

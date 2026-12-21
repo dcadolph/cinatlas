@@ -238,3 +238,13 @@ wrong_pairs = [
   { title = "tt0475293", place = "Q34804", reason = "High School Musical is set in Albuquerque and was shot in Salt Lake City." },
   { title = "tt0972534", place = "Q5083", reason = "iCarly is set in Seattle and was shot on a Hollywood stage." },
 ]
+
+# Places beside a pin whose films its page takes in, when a pin's films are filed
+# under them. place is the name the page searches, items the Wikidata item ids.
+# A country never belongs here. Kept by hand: `cinatlas prompts` carries it over.
+includes = [
+  { place = "Almería", items = ["Q1444062", "Q81802"], reason = "Lawrence of Arabia and The Good, the Bad and the Ugly are filed under Almería Province, which holds the Tabernas desert." },
+  { place = "Tunis", items = ["Q179570", "Q504661"], reason = "Raiders of the Lost Ark is filed under Kairouan and Tozeur." },
+  { place = "Matamata", items = ["Q18924400"], reason = "The Shire was shot at the Hobbiton Movie Set outside the town." },
+  { place = "Kauai", items = ["Q201026", "Q111517"], reason = "The island's own name carries an okina, so a search for Kauai misses it." },
+]

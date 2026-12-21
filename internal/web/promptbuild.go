@@ -74,6 +74,7 @@ func (s *Server) BuildPromptPools(ctx context.Context, progress func(string)) ([
 	}
 	if current, err := parsePromptPools(promptsTOML); err == nil {
 		pools.WrongPairs = current.WrongPairs
+		pools.Includes = current.Includes
 	}
 	raw := encodePromptPools(pools)
 	if _, err := parsePromptPools(raw); err != nil {
@@ -281,6 +282,19 @@ func encodePromptPools(pools promptPools) []byte {
 	for _, p := range pools.WrongPairs {
 		fmt.Fprintf(&b, "  { title = %s, place = %s, reason = %s },\n",
 			tomlString(p.Title), tomlString(p.Place), tomlString(p.Reason))
+	}
+	b.WriteString("]\n")
+	b.WriteString("\n# Places beside a pin whose films its page takes in, when a pin's films are filed\n")
+	b.WriteString("# under them. place is the name the page searches, items the Wikidata item ids.\n")
+	b.WriteString("# A country never belongs here. Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("includes = [\n")
+	for _, in := range pools.Includes {
+		items := make([]string, len(in.Items))
+		for i, item := range in.Items {
+			items[i] = tomlString(item)
+		}
+		fmt.Fprintf(&b, "  { place = %s, items = [%s], reason = %s },\n",
+			tomlString(in.Place), strings.Join(items, ", "), tomlString(in.Reason))
 	}
 	b.WriteString("]\n")
 	return b.Bytes()
