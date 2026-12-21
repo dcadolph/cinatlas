@@ -129,27 +129,50 @@ const atlasAnimatedQuery = `SELECT DISTINCT ?film WHERE {
   { ?film wdt:P31 ?kind . } UNION { ?film wdt:P136 ?kind . }
 }`
 
+// atlasNonfictionQuery pulls every documentary title with a recorded filming
+// location. A documentary is shot where its subject is, so its places skip
+// the set-only check. Mockumentaries and docufiction are fiction and are not
+// asked for.
+const atlasNonfictionQuery = `SELECT DISTINCT ?film WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
+  VALUES ?kind { wd:Q93204 wd:Q1760864 wd:Q110593123 wd:Q2670855 wd:Q133731263 wd:Q1800833
+    wd:Q116512806 wd:Q1092621 wd:Q1371394 wd:Q31836066 wd:Q133731271 wd:Q116515088 wd:Q133731350
+    wd:Q137613441 }
+  { ?film wdt:P31 ?kind . } UNION { ?film wdt:P136 ?kind . }
+}`
+
+// atlasOwnArticlesQuery pulls every title's articles in its original
+// language, on any Wikimedia site, so a title with no English article can be
+// checked against its own. Only Wikipedia articles are kept.
+const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P364 ?lang .
+  ?lang wdt:P424 ?code .
+  ?article schema:about ?film ; schema:inLanguage ?code .
+}`
+
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 1
+const atlasRules = 2
 
 // Reasons a filming place is left out of the atlas.
 const (
 	// DropSet marks a place that is only where the story is set: it is the
-	// setting or contains it, and the title's article does not say it was
-	// shot there.
+	// setting or contains it, and no source says the title was shot there.
 	DropSet = "set"
-	// DropAnimated marks every place of an animated title.
+	// DropAnimated marks a place of an animated title that no source confirms.
 	DropAnimated = "animated"
 	// DropWrong marks a place on the hand-checked list of wrong pairs.
 	DropWrong = "wrong"
 )
 
 // SetClaim is one filming place that is also the story's setting, or
-// contains it, to be checked against the title's own article.
+// contains it, or a place of an animated title, to be checked against the
+// title's own article.
 type SetClaim struct {
-	// Article is the title's English Wikipedia article.
+	// Article is the title's Wikipedia article.
 	Article string
+	// Wiki is the language code of Article's Wikipedia, empty for English.
+	Wiki string
 	// Place is the place's own English Wikipedia article, empty when none.
 	Place string
 	// Label is the place's name.
@@ -162,6 +185,9 @@ type SetVerdict struct {
 	Known bool
 	// Backed reports whether the article says the title was shot there.
 	Backed bool
+	// Named lists the English article titles of the places the article puts
+	// the shoot at, so a place inside the claimed one can confirm it.
+	Named []string
 }
 
 // Backer checks set claims against the titles' articles, returning one
@@ -510,6 +536,7 @@ func (a *Atlas) swap(data *atlasData) {
 type atlasPulls struct {
 	films, filmLabels, spotLabels, dates, series, ancestry      sparqlResponse
 	settings, settingAncestry, articles, spotArticles, animated sparqlResponse
+	nonfiction, ownArticles                                     sparqlResponse
 }
 
 // Refresh pulls a fresh copy, installs it, and saves it. On any failure the
@@ -534,6 +561,8 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		{"articles", atlasArticlesQuery, &p.articles, false},
 		{"spot articles", atlasSpotArticlesQuery, &p.spotArticles, true},
 		{"animated", atlasAnimatedQuery, &p.animated, false},
+		{"nonfiction", atlasNonfictionQuery, &p.nonfiction, false},
+		{"own articles", atlasOwnArticlesQuery, &p.ownArticles, true},
 	}
 	log := logutil.FromContext(ctx)
 	for _, pull := range pulls {

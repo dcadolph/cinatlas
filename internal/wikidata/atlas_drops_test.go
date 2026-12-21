@@ -2,8 +2,12 @@ package wikidata
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +121,8 @@ func TestDecideDrops(t *testing.T) {
 			return make([]SetVerdict, len(claims)), fmt.Errorf("read failed")
 		},
 		WantDrops: map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
-	}, { // Test 3: With no backer, doubtful places with an article stay.
+	}, { // Test 3: With no backer, doubtful places with an article stay and
+		// animated ones drop.
 		WantDrops: map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
 	}}
 	for testNum, test := range tests {
@@ -145,9 +150,189 @@ func TestDecideDrops(t *testing.T) {
 			want := []SetClaim{
 				{Article: "High School Musical", Place: "Albuquerque, New Mexico", Label: "Albuquerque"},
 				{Article: "High School Musical", Label: "New Mexico"},
+				{Article: "Happy Feet", Label: "Antarctica"},
 			}
 			if diff := cmp.Diff(want, asked); diff != "" {
 				t.Errorf("claims mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// namedServer returns an atlas whose named-place lookups a fake query
+// service answers from places, each title mapping to its item and the places
+// it lies within, the item itself first.
+func namedServer(t *testing.T, places map[string][]string) *Atlas {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("parse form: %v", err)
+		}
+		var out sparqlResponse
+		for title, within := range places {
+			if !strings.Contains(r.Form.Get("query"), `"`+title+`"@en`) {
+				continue
+			}
+			for _, anc := range within {
+				out.Results.Bindings = append(out.Results.Bindings, map[string]sparqlValue{
+					"title": {Value: title}, "item": {Value: entityPrefix + within[0]},
+					"anc": {Value: entityPrefix + anc},
+				})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	return NewAtlas(New(WithEndpoint(srv.URL)), WithAtlasPullClient(srv.Client()))
+}
+
+// TestDecideDropsSources checks the sources and exemptions that keep a
+// doubtful or animated place: a named place inside it, a named place only
+// around it, a documentary, a confirmed animated place, an article in the
+// title's own language, and no article at all.
+func TestDecideDropsSources(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		World      func(p *atlasPulls)
+		Verdict    func(c SetClaim) SetVerdict
+		WantDrops  map[string]string
+		WantClaims int
+	}{{ // Test 0: A place named inside Albuquerque keeps it and New Mexico.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Named: []string{"Old_Town_Albuquerque"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+		WantClaims: 3,
+	}, { // Test 1: A country around both places keeps New Mexico, which only
+		// contains the setting, and drops Albuquerque, which is the setting.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Named: []string{"United States"}}
+		},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+		WantClaims: 3,
+	}, { // Test 2: A documentary skips the check.
+		World: func(p *atlasPulls) { p.nonfiction = rows(map[string]string{"film": "Q53"}) },
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated, "Q77|Q220": DropSet},
+		WantClaims: 1,
+	}, { // Test 3: An animated title keeps a place its article confirms.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Backed: c.Article == "Happy Feet"}
+		},
+		WantDrops: map[string]string{
+			"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q77|Q220": DropSet,
+		},
+		WantClaims: 3,
+	}, { // Test 4: An article in the title's own language is checked, and a
+		// link to another Wikimedia site is not one.
+		World: func(p *atlasPulls) {
+			p.ownArticles = rows(
+				map[string]string{"film": "Q77", "article": "https://it.wikiquote.org/wiki/Solo"},
+				map[string]string{"film": "Q77", "article": "https://it.wikipedia.org/wiki/Solo_set"},
+				map[string]string{"film": "Q53", "article": "https://fr.wikipedia.org/wiki/HSM"},
+			)
+		},
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Backed: c.Wiki == "it" && c.Article == "Solo set"}
+		},
+		WantDrops: map[string]string{
+			"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated,
+		},
+		WantClaims: 4,
+	}, { // Test 5: With no article, a place that only contains the setting
+		// stays and one that is the setting drops.
+		World: func(p *atlasPulls) {
+			p.films.Results.Bindings = append(p.films.Results.Bindings, rows(
+				map[string]string{"film": "Q78", "imdb": "tt7878787", "links": "3", "spot": "Q1558"},
+			).Results.Bindings...)
+			p.settings.Results.Bindings = append(p.settings.Results.Bindings, rows(
+				map[string]string{"film": "Q78", "set": "Q34"},
+			).Results.Bindings...)
+		},
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Backed: true}
+		},
+		WantDrops:  map[string]string{"Q77|Q220": DropSet},
+		WantClaims: 3,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			a := namedServer(t, map[string][]string{
+				"Old Town Albuquerque": {"Q900", "Q34", "Q1558", "Q30"},
+				"United States":        {"Q30"},
+			})
+			asked := 0
+			a.backer = BackerFunc(func(_ context.Context, claims []SetClaim) ([]SetVerdict, error) {
+				asked += len(claims)
+				out := make([]SetVerdict, len(claims))
+				for i, c := range claims {
+					out[i] = test.Verdict(c)
+				}
+				return out, nil
+			})
+			world := dropWorld()
+			if test.World != nil {
+				test.World(world)
+			}
+			got := a.decideDrops(t.Context(), world)
+			if diff := cmp.Diff(test.WantDrops, got); diff != "" {
+				t.Errorf("drops mismatch (-want +got):\n%s", diff)
+			}
+			if asked != test.WantClaims {
+				t.Errorf("asked about %d claims, want %d", asked, test.WantClaims)
+			}
+		})
+	}
+}
+
+// TestDecideDropsNamedFailure checks that when the named-place lookup fails,
+// a pair whose article names any place stays rather than drop on a guess.
+func TestDecideDropsNamedFailure(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	a := NewAtlas(New(WithEndpoint(srv.URL)), WithAtlasPullClient(srv.Client()))
+	a.backer = BackerFunc(func(_ context.Context, claims []SetClaim) ([]SetVerdict, error) {
+		out := make([]SetVerdict, len(claims))
+		for i, c := range claims {
+			if c.Label == "Albuquerque" {
+				out[i] = SetVerdict{Known: true, Named: []string{"Old Town Albuquerque"}}
+				continue
+			}
+			out[i] = SetVerdict{Known: true}
+		}
+		return out, nil
+	})
+	got := a.decideDrops(t.Context(), dropWorld())
+	want := map[string]string{"Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("drops mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestNormalTitle checks titles are written the way Wikipedia stores them.
+func TestNormalTitle(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In   string
+		Want string
+	}{{ // Test 0: Underscores, extra spaces, and a lowercase start.
+		In: " grand_Central  Terminal", Want: "Grand Central Terminal",
+	}, { // Test 1: A title that starts with a letter outside ASCII.
+		In: "élysée Palace", Want: "Élysée Palace",
+	}, { // Test 2: Nothing.
+		In: " ", Want: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := normalTitle(test.In); got != test.Want {
+				t.Errorf("got %q, want %q", got, test.Want)
 			}
 		})
 	}

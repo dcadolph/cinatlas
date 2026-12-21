@@ -146,12 +146,12 @@ func atlasBacker(b *wikipedia.Backing) wikidata.Backer {
 	return wikidata.BackerFunc(func(ctx context.Context, claims []wikidata.SetClaim) ([]wikidata.SetVerdict, error) {
 		in := make([]wikipedia.Claim, len(claims))
 		for i, c := range claims {
-			in[i] = wikipedia.Claim{Article: c.Article, Place: c.Place, Label: c.Label}
+			in[i] = wikipedia.Claim{Article: c.Article, Wiki: c.Wiki, Place: c.Place, Label: c.Label}
 		}
 		verdicts, err := b.Backed(ctx, in)
 		out := make([]wikidata.SetVerdict, len(verdicts))
 		for i, v := range verdicts {
-			out[i] = wikidata.SetVerdict{Known: v.Known, Backed: v.Backed}
+			out[i] = wikidata.SetVerdict{Known: v.Known, Backed: v.Backed, Named: v.Named}
 		}
 		return out, err
 	})
