@@ -258,7 +258,10 @@ func (c *HTTPClient) FilmsAt(ctx context.Context, place string) ([]Film, error) 
 	return out.films(), nil
 }
 
-// searchEntities returns candidate entity ids for a place name.
+// searchEntities returns candidate entity ids for a place name. The search
+// matches by prefix, so "Tunis" also finds Tunisia. A candidate the search
+// found only through a longer name is left out, so a city's page never takes
+// in its whole country.
 func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string, error) {
 	q := url.Values{
 		"action": {"wbsearchentities"}, "search": {name}, "language": {"en"},
@@ -281,7 +284,10 @@ func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string,
 	}
 	var out struct {
 		Search []struct {
-			ID string `json:"id"`
+			ID    string `json:"id"`
+			Match struct {
+				Text string `json:"text"`
+			} `json:"match"`
 		} `json:"search"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -289,7 +295,13 @@ func (c *HTTPClient) searchEntities(ctx context.Context, name string) ([]string,
 	}
 	ids := make([]string, 0, len(out.Search))
 	for _, s := range out.Search {
+		if s.Match.Text != "" && !strings.EqualFold(strings.TrimSpace(s.Match.Text), strings.TrimSpace(name)) {
+			continue
+		}
 		ids = append(ids, s.ID)
+	}
+	if len(ids) == 0 && len(out.Search) > 0 {
+		ids = append(ids, out.Search[0].ID)
 	}
 	return ids, nil
 }

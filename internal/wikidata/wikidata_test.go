@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -263,5 +265,44 @@ func TestPlaceQuerySelectsScale(t *testing.T) {
 				t.Errorf("placeQuery lacks %q", test.Want)
 			}
 		})
+	}
+}
+
+// TestSearchEntities checks that a candidate found only through a longer
+// name is left out, that exact labels and aliases stay, that candidates with
+// no match text stay, and that a search with no exact match keeps its first.
+func TestSearchEntities(t *testing.T) {
+	t.Parallel()
+	answers := map[string]string{
+		"Tunis": `[{"id":"Q948","match":{"type":"label","text":"Tunisia"}},` +
+			`{"id":"Q3572","match":{"type":"label","text":"Tunis"}},` +
+			`{"id":"Q328109","match":{"type":"label","text":"Tunis Governorate"}}]`,
+		"rome": `[{"id":"Q220","match":{"type":"label","text":"Rome"}},` +
+			`{"id":"Q17167","match":{"type":"alias","text":"Rome"}}]`,
+		"Plain":     `[{"id":"Q1"},{"id":"Q2"}]`,
+		"Mispelled": `[{"id":"Q5","match":{"type":"label","text":"Misspelled"}},{"id":"Q6","match":{"type":"label","text":"Other"}}]`,
+	}
+	entity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"search":` + answers[r.URL.Query().Get("search")] + `}`))
+	}))
+	t.Cleanup(entity.Close)
+	c := New(WithEntityEndpoint(entity.URL), WithHTTPClient(entity.Client()))
+	tests := []struct {
+		Name    string
+		WantIDs []string
+	}{
+		{Name: "Tunis", WantIDs: []string{"Q3572"}},
+		{Name: "rome", WantIDs: []string{"Q220", "Q17167"}},
+		{Name: "Plain", WantIDs: []string{"Q1", "Q2"}},
+		{Name: "Mispelled", WantIDs: []string{"Q5"}},
+	}
+	for _, test := range tests {
+		got, err := c.searchEntities(t.Context(), test.Name)
+		if err != nil {
+			t.Fatalf("%s: %v", test.Name, err)
+		}
+		if diff := cmp.Diff(test.WantIDs, got); diff != "" {
+			t.Errorf("%s mismatch (-want +got):\n%s", test.Name, diff)
+		}
 	}
 }
