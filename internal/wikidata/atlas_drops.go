@@ -194,8 +194,10 @@ type namedPlace struct {
 	within []string
 }
 
-// placesNamed looks up the Wikidata item of each English article title and
-// every place it lies within, keyed by the title in normalTitle form. A
+// placesNamed looks up the Wikidata item of each English article title that
+// is a place, one with coordinates, and every place it lies within, keyed by
+// the title in normalTitle form. A person, company, or event an article
+// links near the shoot is no place and is left out. A
 // failed batch leaves its titles out and the lookup goes on, and the
 // failures come back joined.
 func (a *Atlas) placesNamed(ctx context.Context, titles []string) (map[string]namedPlace, error) {
@@ -227,6 +229,7 @@ func (a *Atlas) placesNamed(ctx context.Context, titles []string) (map[string]na
 		query := `SELECT ?title ?item ?anc WHERE {
   VALUES ?title {` + b.String() + ` }
   ?article schema:name ?title ; schema:isPartOf <https://en.wikipedia.org/> ; schema:about ?item .
+  FILTER EXISTS { ?item wdt:P625 [] . }
   { ?item wdt:P131* ?anc . } UNION { ?item wdt:P17 ?anc . }
 }`
 		var out sparqlResponse

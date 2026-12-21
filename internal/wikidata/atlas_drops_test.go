@@ -167,6 +167,9 @@ func namedServer(t *testing.T, places map[string][]string) *Atlas {
 		if err := r.ParseForm(); err != nil {
 			t.Errorf("parse form: %v", err)
 		}
+		if !strings.Contains(r.Form.Get("query"), "FILTER EXISTS { ?item wdt:P625 [] . }") {
+			t.Errorf("named-place lookup does not keep to places with coordinates")
+		}
 		var out sparqlResponse
 		for title, within := range places {
 			if !strings.Contains(r.Form.Get("query"), `"`+title+`"@en`) {
