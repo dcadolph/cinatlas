@@ -197,6 +197,9 @@ func TestDecideDropsSources(t *testing.T) {
 	elsewhere := func(c SetClaim) SetVerdict {
 		return SetVerdict{Known: true, Named: []string{"Salt Lake City"}}
 	}
+	frenchArticle := func(p *atlasPulls) {
+		p.ownArticles = rows(map[string]string{"film": "Q53", "article": "https://fr.wikipedia.org/wiki/HSM"})
+	}
 	tests := []struct {
 		World      func(p *atlasPulls)
 		Verdict    func(c SetClaim) SetVerdict
@@ -264,7 +267,7 @@ func TestDecideDropsSources(t *testing.T) {
 		WantDrops: map[string]string{
 			"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated,
 		},
-		WantClaims: 4,
+		WantClaims: 6,
 	}, { // Test 8: With no article, a place that only contains the setting and
 		// the setting itself both stay, and an animated place drops.
 		World: func(p *atlasPulls) {
@@ -301,6 +304,54 @@ func TestDecideDropsSources(t *testing.T) {
 			return v
 		},
 		WantDrops:  map[string]string{"Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 11: The own-language article confirms Albuquerque, though the
+		// English one names only places elsewhere. New Mexico drops.
+		World: frenchArticle,
+		Verdict: func(c SetClaim) SetVerdict {
+			if c.Wiki == "fr" && c.Label == "Albuquerque" {
+				return SetVerdict{Known: true, Backed: true}
+			}
+			return elsewhere(c)
+		},
+		WantDrops:  map[string]string{"Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
+		WantClaims: 5,
+	}, { // Test 12: An own-language article that cannot be read keeps both.
+		World: frenchArticle,
+		Verdict: func(c SetClaim) SetVerdict {
+			if c.Wiki == "fr" {
+				return SetVerdict{}
+			}
+			return elsewhere(c)
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 5,
+	}, { // Test 13: An own-language article with no filming place says nothing,
+		// so the English one decides.
+		World: frenchArticle,
+		Verdict: func(c SetClaim) SetVerdict {
+			if c.Wiki == "fr" {
+				return SetVerdict{Known: true}
+			}
+			return elsewhere(c)
+		},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
+		WantClaims: 5,
+	}, { // Test 14: A loose name in the own-language article keeps both, with
+		// no other place named there.
+		World: frenchArticle,
+		Verdict: func(c SetClaim) SetVerdict {
+			if c.Wiki == "fr" {
+				return SetVerdict{Known: true, Mentioned: []string{"Old Town Albuquerque"}}
+			}
+			return elsewhere(c)
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 5,
+	}, { // Test 15: With the own-language pull failed, no set-only place drops.
+		World:      func(p *atlasPulls) { p.ownArticlesFailed = true },
+		Verdict:    elsewhere,
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
 	}}
 	for testNum, test := range tests {

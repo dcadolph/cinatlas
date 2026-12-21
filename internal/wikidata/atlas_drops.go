@@ -26,10 +26,15 @@ func pairKey(film, spot string) string {
 type dropCheck struct {
 	// key is the pair's pairKey.
 	key string
+	// film is the title item.
+	film string
 	// spot is the spot item.
 	spot string
 	// animated reports whether the title is animated.
 	animated bool
+	// own reports a second check, against the title's own-language article,
+	// whose loose names are always looked up: they can still keep the pair.
+	own bool
 }
 
 // dropTally counts how the checked pairs came out, for the log.
@@ -53,13 +58,39 @@ type dropTally struct {
 	mentioned int
 	// unknown counts pairs kept because their article could not be read.
 	unknown int
+	// own counts pairs the English article spoke against, or an animated
+	// title's it did not confirm, kept by the title's own-language article.
+	own int
 }
+
+// finding is what one article says about a claimed filming place.
+type finding int
+
+const (
+	// findUnnamed marks an article that names no filming place it can place.
+	findUnnamed finding = iota
+	// findUnread marks an article that could not be read, or not in full.
+	findUnread
+	// findBacked marks an article that puts the shoot at the place.
+	findBacked
+	// findInside marks an article that names a filming place inside it.
+	findInside
+	// findAround marks an article that names only a filming place around it.
+	findAround
+	// findMentioned marks an article where a name that can only confirm a
+	// place, or a hub named for the place, puts the shoot there or around.
+	findMentioned
+	// findElsewhere marks an article whose filming places are all elsewhere,
+	// the one finding that speaks against the place.
+	findElsewhere
+)
 
 // decideDrops returns the reason each left-out pair of title item and spot
 // item is left out, keyed by pairKey. A place of an animated title, and a
 // place that is the story's setting or contains it, is checked against the
 // title's article: its English one, or else its one in the title's own
-// language. A documentary skips the check. An animated title keeps only a
+// language. A pair the English one would drop is checked against the
+// own-language one too, and either can keep it. A documentary skips the check. An animated title keeps only a
 // place the article puts the shoot at or names a place inside. A set-only
 // pair of a live-action title drops only on positive evidence: the article
 // names filming places, and none of them is the spot, inside it, or around
@@ -83,13 +114,18 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 	for _, row := range p.articles.Results.Bindings {
 		articles[itemID(row["film"].Value)] = SetClaim{Article: pageTitle(row["article"].Value)}
 	}
+	own := map[string][]SetClaim{}
 	for _, row := range p.ownArticles.Results.Bindings {
 		film := itemID(row["film"].Value)
-		if _, ok := articles[film]; ok {
+		wiki, title, ok := wikipediaArticle(row["article"].Value)
+		if !ok {
 			continue
 		}
-		if wiki, title, ok := wikipediaArticle(row["article"].Value); ok {
-			articles[film] = SetClaim{Article: title, Wiki: wiki}
+		claim := SetClaim{Article: title, Wiki: wiki}
+		if _, ok := articles[film]; !ok {
+			articles[film] = claim
+		} else if wiki != "en" && articles[film] != claim {
+			own[film] = append(own[film], claim)
 		}
 	}
 	spotArticles := map[string]string{}
@@ -132,9 +168,84 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 		}
 		claim.Place, claim.Label = spotArticles[spot], readableLabel(spotLabels[spot])
 		claims = append(claims, claim)
-		checks = append(checks, dropCheck{key: key, spot: spot, animated: anim})
+		checks = append(checks, dropCheck{key: key, film: film, spot: spot, animated: anim})
 	}
 
+	var again []int
+	for i, found := range a.judge(ctx, claims, checks, spotWithin) {
+		switch {
+		case found == findInside:
+			tally.inside++
+		case found == findBacked:
+		case checks[i].animated, found == findElsewhere:
+			again = append(again, i)
+		case found == findUnread:
+			tally.unknown++
+		case found == findAround:
+			tally.around++
+		case found == findMentioned:
+			tally.mentioned++
+		default:
+			tally.unnamed++
+		}
+	}
+	a.checkOwn(ctx, p, claims, checks, again, own, spotWithin, drops, &tally)
+	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
+		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
+		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
+		"unread_kept", tally.unknown, "own_article_kept", tally.own, "dropped", len(drops))
+	return drops
+}
+
+// checkOwn checks the pairs at the indexes in again against the title's
+// articles in its own language, and adds to drops those that none of them
+// keeps. An animated place is kept only by an article that confirms it. A
+// set-only place is kept by any article that names a filming place at,
+// inside, or around it, by one that could not be read, and when the pull of
+// own-language articles failed, since what they say is then unknown.
+func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, checks []dropCheck, again []int,
+	own map[string][]SetClaim, spotWithin map[string][]string, drops map[string]string, tally *dropTally) {
+	var ownClaims []SetClaim
+	var ownChecks []dropCheck
+	for _, i := range again {
+		for _, claim := range own[checks[i].film] {
+			claim.Place, claim.Label = claims[i].Place, claims[i].Label
+			ownClaims = append(ownClaims, claim)
+			check := checks[i]
+			check.own = true
+			ownChecks = append(ownChecks, check)
+		}
+	}
+	kept := map[string]bool{}
+	for i, found := range a.judge(ctx, ownClaims, ownChecks, spotWithin) {
+		confirmed := found == findBacked || found == findInside
+		open := found != findElsewhere && found != findUnnamed
+		if confirmed || !ownChecks[i].animated && open {
+			kept[ownChecks[i].key] = true
+		}
+	}
+	for _, i := range again {
+		check := checks[i]
+		switch {
+		case kept[check.key]:
+			tally.own++
+		case check.animated:
+			drops[check.key] = DropAnimated
+		case p.ownArticlesFailed:
+			tally.unknown++
+		default:
+			drops[check.key] = DropSet
+		}
+	}
+}
+
+// judge returns what each claim's article says about its place, in order.
+// Named places are looked up together, and the names that can only confirm a
+// place only for the claims every named place speaks against.
+func (a *Atlas) judge(ctx context.Context, claims []SetClaim, checks []dropCheck,
+	spotWithin map[string][]string) []finding {
+	log := logutil.FromContext(ctx)
+	findings := make([]finding, len(claims))
 	verdicts := make([]SetVerdict, len(claims))
 	if a.backer != nil && len(claims) > 0 {
 		got, err := a.backer.Backed(ctx, claims)
@@ -155,11 +266,9 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 	}
 
 	var pending []int
+	var names []string
 	for i, check := range checks {
 		v := verdicts[i]
-		if v.Backed {
-			continue
-		}
 		inside, around, elsewhere := false, false, false
 		for _, title := range v.Named {
 			place, ok := named[normalTitle(title)]
@@ -174,51 +283,42 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 			}
 		}
 		switch {
+		case v.Backed:
+			findings[i] = findBacked
 		case inside:
-			tally.inside++
-		case check.animated:
-			drops[check.key] = DropAnimated
+			findings[i] = findInside
 		case !v.Known || err != nil && len(v.Named) > 0:
-			tally.unknown++
+			findings[i] = findUnread
 		case around:
-			tally.around++
-		case !elsewhere:
-			tally.unnamed++
-		default:
+			findings[i] = findAround
+		case elsewhere || len(v.Mentioned) > 0 && checks[i].own:
+			findings[i] = findElsewhere
 			pending = append(pending, i)
+			names = append(names, v.Mentioned...)
 		}
 	}
-	if len(pending) > 0 {
-		var names []string
-		for _, i := range pending {
-			names = append(names, verdicts[i].Mentioned...)
-		}
-		mentioned, err := a.placesMentioned(ctx, names)
-		if err != nil {
-			log.Warn("atlas mentioned places incomplete: keeping the pairs that mention any", "err", err)
-		}
-		for _, i := range pending {
-			v, check := verdicts[i], checks[i]
-			keep := err != nil && len(v.Mentioned) > 0
-			for _, name := range slices.Concat(v.Named, v.Mentioned) {
-				keep = keep || namedFor(name, claims[i].Label)
-				for _, place := range mentioned[fold.Name(name)] {
-					keep = keep || place.item == check.spot || slices.Contains(place.within, check.spot) ||
-						slices.Contains(spotWithin[check.spot], place.item)
-				}
+	if len(pending) == 0 {
+		return findings
+	}
+	mentioned, err := a.placesMentioned(ctx, names)
+	if err != nil {
+		log.Warn("atlas mentioned places incomplete: keeping the pairs that mention any", "err", err)
+	}
+	for _, i := range pending {
+		v, spot := verdicts[i], checks[i].spot
+		keep := err != nil && len(v.Mentioned) > 0
+		for _, name := range slices.Concat(v.Named, v.Mentioned) {
+			keep = keep || namedFor(name, claims[i].Label)
+			for _, place := range mentioned[fold.Name(name)] {
+				keep = keep || place.item == spot || slices.Contains(place.within, spot) ||
+					slices.Contains(spotWithin[spot], place.item)
 			}
-			if keep {
-				tally.mentioned++
-				continue
-			}
-			drops[check.key] = DropSet
+		}
+		if keep {
+			findings[i] = findMentioned
 		}
 	}
-	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
-		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
-		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
-		"unread_kept", tally.unknown, "dropped", len(drops))
-	return drops
+	return findings
 }
 
 // hubWord marks a place, folded, that serves a city it is named for, though

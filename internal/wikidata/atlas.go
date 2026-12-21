@@ -142,8 +142,8 @@ const atlasNonfictionQuery = `SELECT DISTINCT ?film WHERE {
 }`
 
 // atlasOwnArticlesQuery pulls every title's articles in its original
-// language, on any Wikimedia site, so a title with no English article can be
-// checked against its own. Only Wikipedia articles are kept.
+// language, on any Wikimedia site, so a title can be checked against its own
+// as well as any English one. Only Wikipedia articles are kept.
 const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P364 ?lang .
   ?lang wdt:P424 ?code .
@@ -555,6 +555,9 @@ type atlasPulls struct {
 	films, filmLabels, spotLabels, dates, series, ancestry      sparqlResponse
 	settings, settingAncestry, articles, spotArticles, animated sparqlResponse
 	nonfiction, ownArticles                                     sparqlResponse
+	// ownArticlesFailed reports that ownArticles could not be pulled, so a
+	// title may have an own-language article the check never saw.
+	ownArticlesFailed bool
 }
 
 // Refresh pulls a fresh copy, installs it, and saves it. On any failure the
@@ -590,6 +593,9 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 			log.Warn("atlas optional pull failed: checking places by name only", "pull", pull.name, "err", err)
 		case err != nil:
 			return fmt.Errorf("atlas %s pull: %w", pull.name, err)
+		}
+		if err != nil && pull.out == &p.ownArticles {
+			p.ownArticlesFailed = true
 		}
 	}
 	drops := a.decideDrops(ctx, &p)
