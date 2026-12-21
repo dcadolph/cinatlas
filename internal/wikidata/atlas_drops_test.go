@@ -177,7 +177,7 @@ func namedServer(t *testing.T, places map[string][]string) *Atlas {
 			}
 			for _, anc := range within {
 				out.Results.Bindings = append(out.Results.Bindings, map[string]sparqlValue{
-					"title": {Value: title}, "item": {Value: entityPrefix + within[0]},
+					"title": {Value: title}, "name": {Value: title}, "item": {Value: entityPrefix + within[0]},
 					"anc": {Value: entityPrefix + anc},
 				})
 			}
@@ -284,6 +284,24 @@ func TestDecideDropsSources(t *testing.T) {
 		},
 		WantDrops:  map[string]string{"Q79|Q51": DropAnimated},
 		WantClaims: 3,
+	}, { // Test 9: An unlinked name inside Albuquerque keeps it and New Mexico
+		// despite a linked place elsewhere.
+		Verdict: func(c SetClaim) SetVerdict {
+			v := elsewhere(c)
+			v.Mentioned = []string{"Old Town Albuquerque"}
+			return v
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 10: A station named for Albuquerque keeps it, while New Mexico,
+		// which no name confirms, drops.
+		Verdict: func(c SetClaim) SetVerdict {
+			v := elsewhere(c)
+			v.Mentioned = []string{"Albuquerque Station", "Nowhere Studios"}
+			return v
+		},
+		WantDrops:  map[string]string{"Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -343,6 +361,36 @@ func TestDecideDropsNamedFailure(t *testing.T) {
 	want := map[string]string{"Q126|Q51": DropAnimated}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("drops mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestNamedFor checks which names are hubs named for a place.
+func TestNamedFor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Name  string
+		Label string
+		Want  bool
+	}{{ // Test 0: An airport named for its city, though it stands outside it.
+		Name: "Marseille Provence Airport", Label: "Marseille", Want: true,
+	}, { // Test 1: A station, folded.
+		Name: "Malaga Maria Zambrano station", Label: "Málaga", Want: true,
+	}, { // Test 2: A place that only starts with the name is no hub.
+		Name: "Georgia (U.S. state)", Label: "Georgia", Want: false,
+	}, { // Test 3: A hub named for another place.
+		Name: "Heathrow Airport", Label: "London", Want: false,
+	}, { // Test 4: The place itself is no hub.
+		Name: "Marseille", Label: "Marseille", Want: false,
+	}, { // Test 5: An empty label matches nothing.
+		Name: "Airport", Label: "", Want: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := namedFor(test.Name, test.Label); got != test.Want {
+				t.Errorf("namedFor(%q, %q) = %v, want %v", test.Name, test.Label, got, test.Want)
+			}
+		})
 	}
 }
 

@@ -193,6 +193,9 @@ type SetVerdict struct {
 	// Named lists the English article titles of the places the article puts
 	// the shoot at, so a place inside the claimed one can confirm it.
 	Named []string
+	// Mentioned lists names and English article titles that can confirm a
+	// place but never rule one out.
+	Mentioned []string
 }
 
 // Backer checks set claims against the titles' articles, returning one

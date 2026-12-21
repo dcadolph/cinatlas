@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/dcadolph/cinatlas/internal/fold"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 )
 
@@ -46,6 +48,9 @@ type dropTally struct {
 	// unnamed counts pairs kept because the article names no filming place
 	// it can place.
 	unnamed int
+	// mentioned counts pairs kept because a name that can only confirm a
+	// place, or a hub named for the place, puts the shoot there or around.
+	mentioned int
 	// unknown counts pairs kept because their article could not be read.
 	unknown int
 }
@@ -59,7 +64,10 @@ type dropTally struct {
 // pair of a live-action title drops only on positive evidence: the article
 // names filming places, and none of them is the spot, inside it, or around
 // it. It stays with no article to read, with an article that could not be
-// read, and with one that names no filming place it can place.
+// read, and with one that names no filming place it can place. An airport,
+// port, or station named for the place counts as inside it, and so does an
+// unlinked name, or a link in another language, that is the place, inside
+// it, or around it.
 func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]string {
 	log := logutil.FromContext(ctx)
 	animated := itemSet(p.animated, "film")
@@ -146,6 +154,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 		log.Warn("atlas named places incomplete: keeping the pairs that name any", "err", err)
 	}
 
+	var pending []int
 	for i, check := range checks {
 		v := verdicts[i]
 		if v.Backed {
@@ -176,13 +185,116 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 		case !elsewhere:
 			tally.unnamed++
 		default:
+			pending = append(pending, i)
+		}
+	}
+	if len(pending) > 0 {
+		var names []string
+		for _, i := range pending {
+			names = append(names, verdicts[i].Mentioned...)
+		}
+		mentioned, err := a.placesMentioned(ctx, names)
+		if err != nil {
+			log.Warn("atlas mentioned places incomplete: keeping the pairs that mention any", "err", err)
+		}
+		for _, i := range pending {
+			v, check := verdicts[i], checks[i]
+			keep := err != nil && len(v.Mentioned) > 0
+			for _, name := range slices.Concat(v.Named, v.Mentioned) {
+				keep = keep || namedFor(name, claims[i].Label)
+				for _, place := range mentioned[fold.Name(name)] {
+					keep = keep || place.item == check.spot || slices.Contains(place.within, check.spot) ||
+						slices.Contains(spotWithin[check.spot], place.item)
+				}
+			}
+			if keep {
+				tally.mentioned++
+				continue
+			}
 			drops[check.key] = DropSet
 		}
 	}
 	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
 		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
-		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "unread_kept", tally.unknown, "dropped", len(drops))
+		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
+		"unread_kept", tally.unknown, "dropped", len(drops))
 	return drops
+}
+
+// hubWord marks a place, folded, that serves a city it is named for, though
+// it may stand in a neighboring town.
+var hubWord = regexp.MustCompile(`\b(airport|airfield|port|harbor|harbour|station|terminal)\b`)
+
+// namedFor reports whether a name is an airport, port, or station named for
+// the place labeled label, as "Marseille Provence Airport" is for Marseille.
+func namedFor(name, label string) bool {
+	name, label = fold.Name(name), fold.Name(label)
+	return label != "" && strings.HasPrefix(name, label+" ") && hubWord.MatchString(name[len(label):])
+}
+
+// placesMentioned looks up, keyed by the name in fold.Name form, every place
+// with coordinates that a name or English article title can mean, by its
+// label, its aliases, or its article, with the places it lies within. A
+// failed batch leaves its names out and the lookup goes on, and the failures
+// come back joined.
+func (a *Atlas) placesMentioned(ctx context.Context, names []string) (map[string][]namedPlace, error) {
+	unique := map[string]bool{}
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" {
+			unique[n] = true
+		}
+	}
+	all := make([]string, 0, len(unique))
+	for n := range unique {
+		all = append(all, n)
+	}
+	slices.Sort(all)
+
+	byName := map[string]map[string]namedPlace{}
+	var errs []error
+	for start := 0; start < len(all); start += namedBatch {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch := all[start:min(len(all), start+namedBatch)]
+		var b strings.Builder
+		for _, n := range batch {
+			b.WriteString(` "`)
+			b.WriteString(strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(n))
+			b.WriteString(`"@en`)
+		}
+		query := `SELECT ?name ?item ?anc WHERE {
+  VALUES ?name {` + b.String() + ` }
+  { ?item rdfs:label|skos:altLabel ?name . }
+  UNION { ?article schema:name ?name ; schema:isPartOf <https://en.wikipedia.org/> ; schema:about ?item . }
+  FILTER EXISTS { ?item wdt:P625 [] . }
+  { ?item wdt:P131* ?anc . } UNION { ?item wdt:P17 ?anc . }
+}`
+		var out sparqlResponse
+		if err := a.query(ctx, query, &out); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, row := range out.Results.Bindings {
+			key, item := fold.Name(row["name"].Value), itemID(row["item"].Value)
+			if byName[key] == nil {
+				byName[key] = map[string]namedPlace{}
+			}
+			place := byName[key][item]
+			place.item = item
+			if anc := itemID(row["anc"].Value); !slices.Contains(place.within, anc) {
+				place.within = append(place.within, anc)
+			}
+			byName[key][item] = place
+		}
+	}
+	places := make(map[string][]namedPlace, len(byName))
+	for key, items := range byName {
+		for _, place := range items {
+			places[key] = append(places[key], place)
+		}
+	}
+	return places, errors.Join(errs...)
 }
 
 // namedPlace is a place an article names, as Wikidata knows it.

@@ -10,11 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/fold"
+	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/throttle"
 )
 
@@ -24,9 +27,9 @@ type Claim struct {
 	// Article is the film's Wikipedia article title.
 	Article string
 	// Wiki is the language code of the Wikipedia that holds Article, such as
-	// "ko". Empty means English. Only an English article's text is read: in
-	// another language only its shot-in categories count, through each
-	// category's English equivalent.
+	// "ko". Empty means English. In another language its shot-in categories
+	// count through each category's English equivalent, and its sentences
+	// about the shoot count when they name the place.
 	Wiki string
 	// Place is the place's own article title, empty when it has none.
 	Place string
@@ -52,6 +55,11 @@ type Verdict struct {
 	// its shot-in categories name. A caller can match them to places inside
 	// or around the claim's place.
 	Named []string
+	// Mentioned lists names that can only confirm a place, never rule one
+	// out: unlinked names in English sentences about the shoot, and the
+	// English article titles of the links in another language's sentences
+	// about the shoot.
+	Mentioned []string
 }
 
 const (
@@ -73,7 +81,7 @@ const (
 	backingReadBatch = 10
 	// backingRules versions how verdicts are reached. Saved verdicts from
 	// another version are read again.
-	backingRules = 2
+	backingRules = 5
 )
 
 // wikiCode matches a Wikipedia language code.
@@ -112,6 +120,17 @@ type backingEntry struct {
 	Verdicts map[string]bool `json:"v"`
 	// Named lists the places the article puts the shoot at.
 	Named []string `json:"n,omitempty"`
+	// Mentioned lists the names that can only confirm a place.
+	Mentioned []string `json:"m,omitempty"`
+	// Blind reports an article in a language whose sentences are not read,
+	// whose verdicts confirm a place but never rule one out.
+	Blind bool `json:"b,omitempty"`
+}
+
+// verdict returns the verdict the entry gives a claim the article backs or
+// does not.
+func (e backingEntry) verdict(backed bool) Verdict {
+	return Verdict{Known: backed || !e.Blind, Backed: backed, Named: e.Named, Mentioned: e.Mentioned}
 }
 
 // NewBacking returns a Backing that reads through client and keeps its
@@ -244,7 +263,7 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 				fresh = false
 				break
 			}
-			verdicts[i] = Verdict{Known: true, Backed: backed, Named: entry.Named}
+			verdicts[i] = entry.verdict(backed)
 		}
 		if !fresh {
 			stale = append(stale, a)
@@ -252,11 +271,11 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 	}
 	b.mu.Unlock()
 
-	batchSize := backingReadBatch
-	if wiki != "en" {
-		batchSize = backingRevBatch
+	var local map[string]string
+	if wiki != "en" && len(stale) > 0 {
+		local = b.localTitles(ctx, wiki, stale, byArticle, claims)
 	}
-	for _, batch := range titleBatches(stale, batchSize) {
+	for _, batch := range titleBatches(stale, backingReadBatch) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -272,11 +291,13 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 		b.mu.Lock()
 		for a, page := range pages {
 			entry := backingEntry{Rev: page.rev, Rules: backingRules, Verdicts: map[string]bool{},
-				Named: page.named()}
+				Named: page.named(), Mentioned: page.mentioned, Blind: page.blind}
 			for _, i := range byArticle[a] {
-				backed := placeBacked(page.text, page.links, page.shotIn, claims[i])
-				entry.Verdicts[claims[i].key()] = backed
-				verdicts[i] = Verdict{Known: true, Backed: backed, Named: entry.Named}
+				c := claims[i]
+				backed := placeBacked(page.text, page.links, page.shotIn, c) ||
+					page.filmedHere(local[c.Place], c.Label)
+				entry.Verdicts[c.key()] = backed
+				verdicts[i] = entry.verdict(backed)
 			}
 			b.cache[cacheKey(wiki, a)] = entry
 		}
@@ -307,6 +328,35 @@ func titleBatches(titles []string, size int) [][]string {
 	return batches
 }
 
+// localTitles returns, keyed by English article title, the title of each
+// claimed place's own article on the Wikipedia with language code wiki, for
+// the claims of the stale articles. A failed lookup leaves the places out,
+// so only their English names are matched.
+func (b *Backing) localTitles(ctx context.Context, wiki string, stale []string, byArticle map[string][]int,
+	claims []Claim) map[string]string {
+	seen := map[string]bool{}
+	var places []string
+	for _, a := range stale {
+		for _, i := range byArticle[a] {
+			if p := claims[i].Place; p != "" && !seen[p] {
+				seen[p] = true
+				places = append(places, p)
+			}
+		}
+	}
+	sort.Strings(places)
+	var local map[string]string
+	err := b.patiently(ctx, func() (err error) {
+		local, err = b.client.langTitles(ctx, places, wiki)
+		return err
+	})
+	if err != nil {
+		logutil.FromContext(ctx).Warn("local place titles incomplete: matching English names only",
+			"wiki", wiki, "err", err)
+	}
+	return local
+}
+
 // cacheKey names an article's saved verdicts: its title alone in English,
 // and its language code and title elsewhere.
 func cacheKey(wiki, article string) string {
@@ -327,6 +377,39 @@ type readPage struct {
 	links []sectionLink
 	// shotIn holds the places its shot-in categories name.
 	shotIn map[string]bool
+	// mentioned lists the names that can only confirm a place.
+	mentioned []string
+	// filmLines holds, folded, the sentences about the shoot of an article
+	// read in another language.
+	filmLines []string
+	// filmLinks holds the titles of the links in filmLines.
+	filmLinks []string
+	// unspaced reports a language written without spaces between words.
+	unspaced bool
+	// blind reports an article in a language whose sentences are not read.
+	blind bool
+}
+
+// filmedHere reports whether a sentence about the shoot, in an article read
+// in another language, names a place by its own article title there or by
+// its name.
+func (p readPage) filmedHere(names ...string) bool {
+	for _, name := range names {
+		bare, _, _ := strings.Cut(name, " (")
+		if bare = fold.Name(bare); bare == "" {
+			continue
+		}
+		if slices.ContainsFunc(p.filmLinks, func(l string) bool { return l == name }) {
+			return true
+		}
+		for _, line := range p.filmLines {
+			if p.unspaced && strings.Contains(line, bare) ||
+				strings.Contains(" "+line+" ", " "+bare+" ") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // named returns the English titles of the places the page puts the shoot
@@ -354,7 +437,7 @@ func (p readPage) named() []string {
 // its shot-in categories only, through their English equivalents.
 func (c *HTTPClient) readPages(ctx context.Context, wiki string, titles []string) (map[string]readPage, error) {
 	if wiki != "en" {
-		return c.foreignShotIn(ctx, titles)
+		return c.foreignRead(ctx, wiki, titles)
 	}
 	texts, err := c.contents(ctx, titles)
 	if err != nil {
@@ -363,7 +446,8 @@ func (c *HTTPClient) readPages(ctx context.Context, wiki string, titles []string
 	pages := make(map[string]readPage, len(texts))
 	for a, page := range texts {
 		text, links := plainText(storyless(page.text))
-		pages[a] = readPage{rev: page.rev, text: text, links: links, shotIn: shotInCategories(page.text)}
+		pages[a] = readPage{rev: page.rev, text: text, links: links, shotIn: shotInCategories(page.text),
+			mentioned: mentions(text, links)}
 	}
 	return pages, nil
 }

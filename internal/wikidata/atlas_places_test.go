@@ -115,6 +115,39 @@ func TestChoosePlace(t *testing.T) {
 	}
 }
 
+// TestHubsFor checks a place takes in a hub named for it that stands
+// outside it, and not a namesake's hub or one already inside it.
+func TestHubsFor(t *testing.T) {
+	t.Parallel()
+	data := &atlasData{Spots: []atlasSpot{
+		{Label: "Marseille", Within: []string{"Q23482", "Q3240", "Q142"}},
+		{Label: "Marseille Provence Airport", Within: []string{"Q1", "Q2", "Q3240", "Q142"}},
+		{Label: "Marseille Saint-Charles station", Within: []string{"Q5", "Q23482", "Q3240", "Q142"}},
+		{Label: "Lagos", Within: []string{"Q193008", "Q4", "Q45"}},
+		{Label: "Lagos Airport", Within: []string{"Q3", "Q8673", "Q1033"}},
+		{Label: "Marseille Street", Within: []string{"Q6", "Q3240", "Q142"}},
+	}}
+	tests := []struct {
+		Item       string
+		WantResult []string
+	}{{ // Test 0: The airport outside Marseille counts, the station inside it
+		// is already on its page, and a street is no hub.
+		Item: "Q23482", WantResult: []string{"Q1"},
+	}, { // Test 1: Another country's Lagos Airport is not Lagos, Portugal's.
+		Item: "Q193008", WantResult: nil,
+	}, { // Test 2: A place with no spot of its own takes in nothing.
+		Item: "Q999", WantResult: nil,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, data.hubsFor(test.Item), cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestCutQualifier checks a name splits at its last comma.
 func TestCutQualifier(t *testing.T) {
 	t.Parallel()

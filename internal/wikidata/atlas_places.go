@@ -86,6 +86,9 @@ func (a *Atlas) choosePlace(ctx context.Context, data *atlasData, place string) 
 	}
 	choice = placeChoice{main: main, namesakes: namesakes}
 	choice.items = append(slices.Clone(main), a.includes[fold.Name(place)]...)
+	for _, m := range main {
+		choice.items = append(choice.items, data.hubsFor(m)...)
+	}
 
 	a.choiceMu.Lock()
 	if a.choicesFor == data {
@@ -96,6 +99,35 @@ func (a *Atlas) choosePlace(ctx context.Context, data *atlasData, place string) 
 	}
 	a.choiceMu.Unlock()
 	return choice, nil
+}
+
+// hubsFor returns the airports, ports, and stations named for a place that
+// stand outside it, such as Marseille Provence Airport in Marignane for
+// Marseille, so their films show on its page. A hub counts only when it lies
+// within every place the named one does, which keeps a namesake city's
+// airport off the page.
+func (d *atlasData) hubsFor(item string) []string {
+	var label string
+	var around []string
+	for _, s := range d.Spots {
+		if len(s.Within) > 0 && s.Within[0] == item {
+			label, around = s.Label, s.Within[1:]
+			break
+		}
+	}
+	if label == "" {
+		return nil
+	}
+	var hubs []string
+	for _, s := range d.Spots {
+		if len(s.Within) == 0 || slices.Contains(s.Within, item) || !namedFor(s.Label, label) {
+			continue
+		}
+		if !slices.ContainsFunc(around, func(p string) bool { return !slices.Contains(s.Within, p) }) {
+			hubs = append(hubs, s.Within[0])
+		}
+	}
+	return hubs
 }
 
 // mainPlace returns the place a name means and its namesakes.

@@ -289,32 +289,68 @@ func TestNamed(t *testing.T) {
 	}
 }
 
-// TestBackedForeign checks an article in another language counts through
-// the English equivalents of its shot-in categories, across a cut answer,
-// and that a claim with a bad language code stays unknown.
-func TestBackedForeign(t *testing.T) {
-	t.Parallel()
-	var asks atomic.Int32
+// foreignServer returns a server for an article read in another language,
+// answering each title asked about with the same revision, content, and
+// categories, and counting requests in asks.
+func foreignServer(t *testing.T, content string, asks *atomic.Int32) *httptest.Server {
+	t.Helper()
+	english := map[string]string{
+		"Category:A": "Category:Films shot in Seoul", "Category:B": "Category:Korean films",
+		"\uc81c\uc8fc\ub3c4": "Jeju Island",
+	}
+	local := map[string]string{"Busan": "\ubd80\uc0b0", "Seoul": "\uc11c\uc6b8"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asks.Add(1)
 		q := r.URL.Query()
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case q.Get("prop") == "revisions":
-			_, _ = w.Write([]byte(`{"query":{"pages":[{"title":"Wang","revisions":[{"revid":7}]}]}}`))
-		case q.Get("prop") == "langlinks":
-			_, _ = w.Write([]byte(`{"query":{"pages":[` +
-				`{"title":"Category:A","langlinks":[{"lang":"en","title":"Category:Films shot in Seoul"}]},` +
-				`{"title":"Category:B","langlinks":[{"lang":"en","title":"Category:Korean films"}]}]}}`))
-		case q.Get("clcontinue") == "":
-			_, _ = w.Write([]byte(`{"continue":{"clcontinue":"next","continue":"||"},"query":{"pages":[` +
-				`{"title":"Wang","revisions":[{"revid":7}],"categories":[{"title":"Category:A"}]}]}}`))
-		default:
-			_, _ = w.Write([]byte(`{"query":{"pages":[{"title":"Wang","categories":[{"title":"Category:B"}]}]}}`))
+		titles := strings.Split(q.Get("titles"), "|")
+		var pages []map[string]any
+		for _, title := range titles {
+			page := map[string]any{"title": title}
+			switch {
+			case q.Get("prop") == "langlinks":
+				links := english
+				if q.Get("lllang") == "ko" {
+					links = local
+				}
+				if to, ok := links[title]; ok {
+					page["langlinks"] = []map[string]string{{"title": to}}
+				}
+			case q.Get("prop") == "revisions":
+				page["revisions"] = []map[string]any{{"revid": 7}}
+			case q.Get("clcontinue") == "":
+				page["revisions"] = []map[string]any{{"revid": 7, "slots": map[string]any{
+					"main": map[string]string{"content": content}}}}
+				page["categories"] = []map[string]string{{"title": "Category:A"}}
+			default:
+				page["categories"] = []map[string]string{{"title": "Category:B"}}
+			}
+			pages = append(pages, page)
 		}
+		out := map[string]any{"query": map[string]any{"pages": pages}}
+		if strings.Contains(q.Get("prop"), "categories") && q.Get("clcontinue") == "" {
+			out["continue"] = map[string]string{"clcontinue": "next", "continue": "||"}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
 	}))
 	t.Cleanup(srv.Close)
-	b := NewBacking(New(WithHTTPClient(srv.Client())), "")
+	return srv
+}
+
+// TestBackedForeign checks an article in another language counts through
+// the English equivalents of its shot-in categories, across a cut answer,
+// and through its sentences about the shoot: a place's own local title in
+// one confirms it, and a link in one is mentioned by its English title. A
+// place named only outside such a sentence is not confirmed, and a claim
+// with a bad language code stays unknown.
+func TestBackedForeign(t *testing.T) {
+	t.Parallel()
+	var asks atomic.Int32
+	content := "\ubd80\uc0b0 \ud574\uc6b4\ub300\uc5d0\uc11c \ucd2c\uc601\ub418\uc5c8\ub2e4. " +
+		"[[\uc81c\uc8fc\ub3c4]]\uc5d0\uc11c\ub3c4 \ucd2c\uc601\ud588\ub2e4. " +
+		"\uc904\uac70\ub9ac\ub294 \ub300\uad6c\uc5d0\uc11c \uc2dc\uc791\ud55c\ub2e4."
+	srv := foreignServer(t, content, &asks)
+	b := NewBacking(New(WithHTTPClient(srv.Client()), WithEndpoint(srv.URL)), "")
 	b.endpointFor = func(wiki string) string {
 		if wiki != "ko" {
 			t.Errorf("asked for wiki %q, want ko", wiki)
@@ -324,22 +360,102 @@ func TestBackedForeign(t *testing.T) {
 	claims := []Claim{
 		{Article: "Wang", Wiki: "ko", Place: "Seoul", Label: "Seoul"},
 		{Article: "Wang", Wiki: "ko", Place: "Busan", Label: "Busan"},
+		{Article: "Wang", Wiki: "ko", Place: "Daegu", Label: "Daegu"},
 		{Article: "Wang", Wiki: "ko.evil/x", Place: "Seoul", Label: "Seoul"},
 	}
 	got, err := b.Backed(t.Context(), claims)
 	if err != nil {
 		t.Fatalf("Backed: %v", err)
 	}
-	named := []string{"Seoul"}
-	want := []Verdict{{Known: true, Backed: true, Named: named}, {Known: true, Named: named}, {}}
+	named, mentioned := []string{"Seoul"}, []string{"Jeju Island"}
+	want := []Verdict{
+		{Known: true, Backed: true, Named: named, Mentioned: mentioned},
+		{Known: true, Backed: true, Named: named, Mentioned: mentioned},
+		{Known: true, Named: named, Mentioned: mentioned},
+		{},
+	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
-	if n := asks.Load(); n != 4 {
-		t.Errorf("made %d requests, want 4", n)
+	if n := asks.Load(); n != 5 {
+		t.Errorf("made %d requests, want 5", n)
 	}
 	if _, ok := b.cache["ko:Wang"]; !ok {
 		t.Errorf("verdicts not saved under ko:Wang")
+	}
+}
+
+// TestBackedForeignBlind checks that an article in a language whose
+// sentences are not read confirms a place its categories name and leaves
+// every other place unknown, from a fresh read and from memory.
+func TestBackedForeignBlind(t *testing.T) {
+	t.Parallel()
+	var asks atomic.Int32
+	srv := foreignServer(t, "", &asks)
+	b := NewBacking(New(WithHTTPClient(srv.Client()), WithEndpoint(srv.URL)), "")
+	b.endpointFor = func(string) string { return srv.URL }
+	claims := []Claim{
+		{Article: "Nikos", Wiki: "el", Place: "Seoul", Label: "Seoul"},
+		{Article: "Nikos", Wiki: "el", Place: "Athens", Label: "Athens"},
+	}
+	want := []Verdict{{Known: true, Backed: true, Named: []string{"Seoul"}}, {Named: []string{"Seoul"}}}
+	for read := range 2 {
+		got, err := b.Backed(t.Context(), claims)
+		if err != nil {
+			t.Fatalf("Backed: %v", err)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("read %d mismatch (-want +got):\n%s", read, diff)
+		}
+	}
+}
+
+// TestMentions checks which unlinked names a sentence about the shoot puts
+// it at.
+func TestMentions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         string
+		WantResult []string
+	}{{ // Test 0: Names near the shoot count, and months do not.
+		In:         "Filming took place from 22 February to April 1958 near Zürich and Chur.",
+		WantResult: []string{"Chur", "Zürich"},
+	}, { // Test 1: An airport named for a city is one name.
+		In:         "Most of the film was shot on location in London and at Marseille Airport.",
+		WantResult: []string{"London", "Marseille Airport"},
+	}, { // Test 2: A stand-in and the setting do not count.
+		In:         "It was filmed in Toronto, standing in for Chicago. The story is set in Boston.",
+		WantResult: []string{"Toronto"},
+	}, { // Test 3: A sentence with no filming phrase names nothing.
+		In:         "The family moves to Ohio.",
+		WantResult: nil,
+	}, { // Test 4: A short form's period does not end the sentence.
+		In:         "Most of it was shot in London, including St. Luke's Mews, and Putney.",
+		WantResult: []string{"London", "Luke's Mews", "Putney", "St"},
+	}, { // Test 5: A denied shoot names nothing, and the okina stays in a name.
+		In:         "The film was not shot in Kauaʻi. Some scenes were shot on Kauaʻi's north shore.",
+		WantResult: []string{"Kauaʻi"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			text, links := plainText(test.In)
+			if diff := cmp.Diff(test.WantResult, mentions(text, links), cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestMentionsLinks checks a link the strict reading takes is left to it,
+// and one it passes over is mentioned by its title and its shown text.
+func TestMentionsLinks(t *testing.T) {
+	t.Parallel()
+	text, links := plainText("Filming took place in [[Chur]] and Davos. " +
+		"It was shot in Putney, a mile down the road, and [[Aéroport de Marseille Provence|Marseille Airport]].")
+	want := []string{"Aéroport de Marseille Provence", "Davos", "Marseille Airport", "Putney"}
+	if diff := cmp.Diff(want, mentions(text, links)); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
 
