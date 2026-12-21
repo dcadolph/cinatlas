@@ -20,6 +20,9 @@ import (
 // title with only an item id for a name.
 func atlasRows(query string) string {
 	switch {
+	case strings.Contains(query, "wdt:P840"), strings.Contains(query, "schema:about"),
+		strings.Contains(query, "wd:Q202866"):
+		return `{"results":{"bindings":[]}}`
 	case strings.Contains(query, "MIN(?released)"):
 		return `{"results":{"bindings":[` +
 			`{"film":{"value":"` + entityPrefix + `Q10"},"date":{"value":"2010-07-08T00:00:00Z"}},` +
@@ -427,6 +430,48 @@ func TestPlainCredit(t *testing.T) {
 			t.Parallel()
 			if diff := cmp.Diff(test.WantResult, plainCredit(test.In)); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestAtlasRunOldRules checks that a fresh copy built under older rules is
+// pulled again at once, and that a copy built under the current rules waits.
+func TestAtlasRunOldRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Rules     int
+		WantPulls bool
+	}{{ // Test 0: Older rules pull at once.
+		Rules: atlasRules - 1, WantPulls: true,
+	}, { // Test 1: Current rules wait out the interval.
+		Rules: atlasRules, WantPulls: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			atlas := newAtlasWorld(t, "")
+			if err := atlas.Refresh(context.Background()); err != nil {
+				t.Fatalf("Refresh: %v", err)
+			}
+			atlas.mu.Lock()
+			atlas.data.Rules = test.Rules
+			built := atlas.data.Built
+			atlas.mu.Unlock()
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				atlas.Run(ctx, time.Hour)
+			}()
+			deadline := time.Now().Add(500 * time.Millisecond)
+			for time.Now().Before(deadline) && !atlas.Built().After(built) {
+				time.Sleep(time.Millisecond)
+			}
+			cancel()
+			<-done
+			if pulled := atlas.Built().After(built); pulled != test.WantPulls {
+				t.Errorf("pulled = %v, want %v", pulled, test.WantPulls)
 			}
 		})
 	}

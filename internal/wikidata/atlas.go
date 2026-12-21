@@ -91,6 +91,110 @@ const atlasAncestryQuery = `SELECT DISTINCT ?spot ?anc WHERE {
   { ?spot wdt:P131* ?anc . } UNION { ?spot wdt:P17 ?anc . }
 }`
 
+// atlasSettingsQuery pulls the story settings of every title with a recorded
+// filming location, so a filming place that is only where the story is set
+// can be caught.
+const atlasSettingsQuery = `SELECT ?film ?set WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P840 ?set .
+}`
+
+// atlasSettingAncestryQuery pulls every place each story setting lies within,
+// the setting itself included, so a filming place that contains the setting
+// is caught too.
+const atlasSettingAncestryQuery = `SELECT DISTINCT ?set ?anc WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P840 ?set .
+  { ?set wdt:P131* ?anc . } UNION { ?set wdt:P17 ?anc . }
+}`
+
+// atlasArticlesQuery pulls the English Wikipedia article of every title with a
+// recorded filming location, the second source a doubtful place is checked
+// against.
+const atlasArticlesQuery = `SELECT ?film ?article WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
+  ?article schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> .
+}`
+
+// atlasSpotArticlesQuery pulls the English Wikipedia article of every filming
+// spot, so a check can match the article's links to the spot exactly.
+const atlasSpotArticlesQuery = `SELECT DISTINCT ?spot ?article WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
+  ?article schema:about ?spot ; schema:isPartOf <https://en.wikipedia.org/> .
+}`
+
+// atlasAnimatedQuery pulls every animated title with a recorded filming
+// location. Nothing in an animated title is shot on location.
+const atlasAnimatedQuery = `SELECT DISTINCT ?film WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
+  VALUES ?kind { wd:Q202866 wd:Q29168811 wd:Q581714 wd:Q117467246 }
+  { ?film wdt:P31 ?kind . } UNION { ?film wdt:P136 ?kind . }
+}`
+
+// atlasRules is the version of the rules a copy was built under. A saved copy
+// built under older rules is pulled again at once.
+const atlasRules = 1
+
+// Reasons a filming place is left out of the atlas.
+const (
+	// DropSet marks a place that is only where the story is set: it is the
+	// setting or contains it, and the title's article does not say it was
+	// shot there.
+	DropSet = "set"
+	// DropAnimated marks every place of an animated title.
+	DropAnimated = "animated"
+	// DropWrong marks a place on the hand-checked list of wrong pairs.
+	DropWrong = "wrong"
+)
+
+// SetClaim is one filming place that is also the story's setting, or
+// contains it, to be checked against the title's own article.
+type SetClaim struct {
+	// Article is the title's English Wikipedia article.
+	Article string
+	// Place is the place's own English Wikipedia article, empty when none.
+	Place string
+	// Label is the place's name.
+	Label string
+}
+
+// SetVerdict is what a title's article says about one SetClaim.
+type SetVerdict struct {
+	// Known reports whether the article was read.
+	Known bool
+	// Backed reports whether the article says the title was shot there.
+	Backed bool
+}
+
+// Backer checks set claims against the titles' articles, returning one
+// verdict per claim in order.
+type Backer interface {
+	Backed(ctx context.Context, claims []SetClaim) ([]SetVerdict, error)
+}
+
+// BackerFunc adapts a function to the Backer interface.
+type BackerFunc func(ctx context.Context, claims []SetClaim) ([]SetVerdict, error)
+
+// Backed calls the underlying function.
+func (f BackerFunc) Backed(ctx context.Context, claims []SetClaim) ([]SetVerdict, error) {
+	return f(ctx, claims)
+}
+
+// WrongPair is a title and a place known not to go together. The atlas
+// leaves out every filming place of the title at or within the place.
+type WrongPair struct {
+	// IMDBID is the title's IMDB id.
+	IMDBID string
+	// Place is the place's Wikidata item id.
+	Place string
+}
+
+// Dropped is one filming place the atlas left out for a title.
+type Dropped struct {
+	// Label is the place's name.
+	Label string
+	// Why is the reason, one of DropSet, DropAnimated, or DropWrong.
+	Why string
+}
+
 // Atlas answers which films were shot at a place from its own copy of every
 // filming location on Wikidata, held in memory, saved to disk, and refreshed
 // daily. Asking Wikidata live meant walking every street and building inside
@@ -108,6 +212,11 @@ type Atlas struct {
 	// retryFirst, retryMax, and retryLoaded are the waits after a failed
 	// pull, fields so tests can shorten them.
 	retryFirst, retryMax, retryLoaded time.Duration
+	// backer checks doubtful places against articles. Without one, a doubtful
+	// place with an article stays in.
+	backer Backer
+	// wrong maps an IMDB id to the place items its wrong pairs name.
+	wrong map[string][]string
 
 	// mu guards data.
 	mu sync.RWMutex
@@ -127,6 +236,22 @@ func WithAtlasFile(path string) AtlasOption {
 // tests.
 func WithAtlasPullClient(h *http.Client) AtlasOption {
 	return func(a *Atlas) { a.pull = h }
+}
+
+// WithBacker checks each filming place that is also the story's setting
+// against the title's article, and leaves out those the article does not back.
+func WithBacker(b Backer) AtlasOption {
+	return func(a *Atlas) { a.backer = b }
+}
+
+// WithWrongPairs leaves out the filming places of each pair.
+func WithWrongPairs(pairs []WrongPair) AtlasOption {
+	return func(a *Atlas) {
+		a.wrong = map[string][]string{}
+		for _, p := range pairs {
+			a.wrong[p.IMDBID] = append(a.wrong[p.IMDBID], p.Place)
+		}
+	}
 }
 
 // NewAtlas returns an Atlas that resolves names and asks live through client
@@ -156,12 +281,31 @@ type atlasData struct {
 	Films []atlasFilm `json:"films"`
 	// Spots lists every filming spot, indexed by atlasFilm.Spots.
 	Spots []atlasSpot `json:"spots"`
+	// Rules is the atlasRules version the copy was built under.
+	Rules int `json:"rules"`
+	// Dropped lists the filming places left out, and why.
+	Dropped []atlasDrop `json:"dropped"`
 
 	// places maps a Wikidata item id to the titles filmed within it, most
 	// famous first, each with the first of its spots inside.
 	places map[string][]atlasHit
 	// spotFilms counts the titles filmed at each spot, by spot index.
 	spotFilms []int
+	// droppedAt maps a Wikidata item id to the drops within it, as indexes
+	// into Dropped.
+	droppedAt map[string][]int
+	// droppedFor maps an IMDB id to its drops, as indexes into Dropped.
+	droppedFor map[string][]int
+}
+
+// atlasDrop is one filming place left out of the copy.
+type atlasDrop struct {
+	// IMDBID is the title's IMDB id.
+	IMDBID string `json:"i"`
+	// Spot indexes the place in atlasData.Spots.
+	Spot int32 `json:"s"`
+	// Why is the reason.
+	Why string `json:"w"`
 }
 
 // atlasFilm is one title in the copy.
@@ -214,6 +358,17 @@ func (d *atlasData) index() {
 			}
 		}
 	}
+	d.droppedAt = map[string][]int{}
+	d.droppedFor = map[string][]int{}
+	for i, drop := range d.Dropped {
+		if int(drop.Spot) >= len(d.Spots) {
+			continue
+		}
+		d.droppedFor[drop.IMDBID] = append(d.droppedFor[drop.IMDBID], i)
+		for _, place := range d.Spots[drop.Spot].Within {
+			d.droppedAt[place] = append(d.droppedAt[place], i)
+		}
+	}
 }
 
 // filmsAt answers the titles filmed within any of the given places, most
@@ -259,6 +414,52 @@ func (a *Atlas) FilmsAt(ctx context.Context, place string) ([]Film, error) {
 		return nil, err
 	}
 	return data.filmsAt(ids), nil
+}
+
+// DroppedFor returns the filming places left out for a title, by IMDB id, or
+// nothing while no copy is loaded.
+func (a *Atlas) DroppedFor(imdbID string) []Dropped {
+	a.mu.RLock()
+	data := a.data
+	a.mu.RUnlock()
+	if data == nil {
+		return nil
+	}
+	var out []Dropped
+	for _, i := range data.droppedFor[imdbID] {
+		drop := data.Dropped[i]
+		if label := data.Spots[drop.Spot].Label; label != "" {
+			out = append(out, Dropped{Label: label, Why: drop.Why})
+		}
+	}
+	return out
+}
+
+// DroppedAt counts, by reason, the titles whose filming places at the named
+// place were left out. It counts nothing while no copy is loaded.
+func (a *Atlas) DroppedAt(ctx context.Context, place string) (map[string]int, error) {
+	a.mu.RLock()
+	data := a.data
+	a.mu.RUnlock()
+	if data == nil {
+		return nil, nil
+	}
+	ids, err := a.client.searchEntities(ctx, strings.TrimSpace(place))
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	counts := map[string]int{}
+	for _, id := range ids {
+		for _, i := range data.droppedAt[id] {
+			drop := data.Dropped[i]
+			if key := drop.IMDBID + "|" + drop.Why; !seen[key] {
+				seen[key] = true
+				counts[drop.Why]++
+			}
+		}
+	}
+	return counts, nil
 }
 
 // Built returns when the loaded copy was pulled, or the zero time when none
@@ -307,7 +508,8 @@ func (a *Atlas) swap(data *atlasData) {
 
 // atlasPulls holds the answers to every atlas pull.
 type atlasPulls struct {
-	films, filmLabels, spotLabels, dates, series, ancestry sparqlResponse
+	films, filmLabels, spotLabels, dates, series, ancestry      sparqlResponse
+	settings, settingAncestry, articles, spotArticles, animated sparqlResponse
 }
 
 // Refresh pulls a fresh copy, installs it, and saves it. On any failure the
@@ -316,23 +518,35 @@ type atlasPulls struct {
 func (a *Atlas) Refresh(ctx context.Context) error {
 	var p atlasPulls
 	pulls := []struct {
-		name  string
-		query string
-		out   *sparqlResponse
+		name     string
+		query    string
+		out      *sparqlResponse
+		optional bool
 	}{
-		{"films", atlasFilmsQuery, &p.films},
-		{"film labels", atlasFilmLabelsQuery, &p.filmLabels},
-		{"spot labels", atlasSpotLabelsQuery, &p.spotLabels},
-		{"dates", atlasDatesQuery, &p.dates},
-		{"series", atlasSeriesQuery, &p.series},
-		{"ancestry", atlasAncestryQuery, &p.ancestry},
+		{"films", atlasFilmsQuery, &p.films, false},
+		{"film labels", atlasFilmLabelsQuery, &p.filmLabels, false},
+		{"spot labels", atlasSpotLabelsQuery, &p.spotLabels, false},
+		{"dates", atlasDatesQuery, &p.dates, false},
+		{"series", atlasSeriesQuery, &p.series, false},
+		{"ancestry", atlasAncestryQuery, &p.ancestry, false},
+		{"settings", atlasSettingsQuery, &p.settings, false},
+		{"setting ancestry", atlasSettingAncestryQuery, &p.settingAncestry, false},
+		{"articles", atlasArticlesQuery, &p.articles, false},
+		{"spot articles", atlasSpotArticlesQuery, &p.spotArticles, true},
+		{"animated", atlasAnimatedQuery, &p.animated, false},
 	}
+	log := logutil.FromContext(ctx)
 	for _, pull := range pulls {
-		if err := a.query(ctx, pull.query, pull.out); err != nil {
+		err := a.query(ctx, pull.query, pull.out)
+		switch {
+		case err != nil && pull.optional:
+			log.Warn("atlas optional pull failed: checking places by name only", "pull", pull.name, "err", err)
+		case err != nil:
 			return fmt.Errorf("atlas %s pull: %w", pull.name, err)
 		}
 	}
-	data := assembleAtlas(time.Now().UTC(), &p)
+	drops := a.decideDrops(ctx, &p)
+	data := assembleAtlas(time.Now().UTC(), &p, drops, a.wrong)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)
 	}
@@ -348,7 +562,10 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 func (a *Atlas) Run(ctx context.Context, every time.Duration) {
 	log := logutil.FromContext(ctx)
 	var wait time.Duration
-	if built := a.Built(); !built.IsZero() {
+	a.mu.RLock()
+	current := a.data != nil && a.data.Rules == atlasRules
+	a.mu.RUnlock()
+	if built := a.Built(); !built.IsZero() && current {
 		wait = max(every-time.Since(built), 0)
 	}
 	backoff := a.retryFirst
@@ -460,8 +677,11 @@ type atlasEntry struct {
 
 // assembleAtlas joins the pulls into one copy. An episode counts as its
 // series, under the series' name, fame, and first year. Titles are ordered
-// by fame, then newest first, then by name.
-func assembleAtlas(built time.Time, p *atlasPulls) *atlasData {
+// by fame, then newest first, then by name. A pair of title item and spot
+// item in drops, or a spot at or within a place wrong pairs give for the
+// title's IMDB id, is left out and recorded with its reason. A title left
+// with no spots is left out.
+func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wrong map[string][]string) *atlasData {
 	filmLabels := labelsOf(p.filmLabels, "film", "filmLabel")
 	spotLabels := labelsOf(p.spotLabels, "spot", "spotLabel")
 	released := map[string]int{}
@@ -482,6 +702,16 @@ func assembleAtlas(built time.Time, p *atlasPulls) *atlasData {
 		within[spot] = append(within[spot], itemID(row["anc"].Value))
 	}
 
+	type dropped struct {
+		// imdbID is the title's IMDB id.
+		imdbID string
+		// spot is the spot item.
+		spot string
+		// why is the reason.
+		why string
+	}
+	var left []dropped
+	leftSeen := map[string]bool{}
 	byIMDB := map[string]*atlasEntry{}
 	var entries []*atlasEntry
 	for _, row := range p.films.Results.Bindings {
@@ -498,6 +728,17 @@ func assembleAtlas(built time.Time, p *atlasPulls) *atlasData {
 			continue
 		}
 		spot := itemID(row["spot"].Value)
+		why := drops[pairKey(film, spot)]
+		if why == "" && wrongPlace(spot, within[spot], wrong[imdbID]) {
+			why = DropWrong
+		}
+		if why != "" {
+			if key := imdbID + "|" + spot; !leftSeen[key] {
+				leftSeen[key] = true
+				left = append(left, dropped{imdbID: imdbID, spot: spot, why: why})
+			}
+			continue
+		}
 		e, ok := byIMDB[imdbID]
 		if !ok {
 			e = &atlasEntry{film: atlasFilm{Title: title, Year: year, IMDBID: imdbID},
@@ -524,24 +765,41 @@ func assembleAtlas(built time.Time, p *atlasPulls) *atlasData {
 		return a.film.Title < b.film.Title
 	})
 
-	data := &atlasData{Built: built, Films: make([]atlasFilm, 0, len(entries))}
+	data := &atlasData{Built: built, Rules: atlasRules, Films: make([]atlasFilm, 0, len(entries))}
 	spotAt := map[string]int32{}
+	spotIndex := func(spot string) int32 {
+		si, ok := spotAt[spot]
+		if !ok {
+			si = int32(len(data.Spots))
+			spotAt[spot] = si
+			data.Spots = append(data.Spots, atlasSpot{
+				Label: readableLabel(spotLabels[spot]), Within: spotWithin(spot, within[spot]),
+			})
+		}
+		return si
+	}
 	for _, e := range entries {
 		film := e.film
 		for _, spot := range e.spots {
-			si, ok := spotAt[spot]
-			if !ok {
-				si = int32(len(data.Spots))
-				spotAt[spot] = si
-				data.Spots = append(data.Spots, atlasSpot{
-					Label: readableLabel(spotLabels[spot]), Within: spotWithin(spot, within[spot]),
-				})
-			}
-			film.Spots = append(film.Spots, si)
+			film.Spots = append(film.Spots, spotIndex(spot))
 		}
 		data.Films = append(data.Films, film)
 	}
+	for _, d := range left {
+		data.Dropped = append(data.Dropped, atlasDrop{IMDBID: d.imdbID, Spot: spotIndex(d.spot), Why: d.why})
+	}
 	return data
+}
+
+// wrongPlace reports whether a spot, or a place it lies within, is one of
+// the places a title's wrong pairs name.
+func wrongPlace(spot string, within, wrong []string) bool {
+	for _, place := range wrong {
+		if place == spot || slices.Contains(within, place) {
+			return true
+		}
+	}
+	return false
 }
 
 // labelsOf maps each item id in a label pull to its label.
