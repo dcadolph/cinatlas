@@ -719,6 +719,53 @@ func (a standInAtlas) Locate(context.Context, string) (*locate.Located, error) {
 	return &located, nil
 }
 
+// TestTitlePageNamesNearbySettings checks the stand-in lede names the
+// title's settings in one region and the pills say what they measure to.
+func TestTitlePageNamesNearbySettings(t *testing.T) {
+	t.Parallel()
+	prague := model.ResolvedLocation("Prague", "wikidata", 50.08, 14.43)
+	paris := model.ResolvedLocation("Paris", "wikidata", 48.86, 2.35)
+	tests := []struct {
+		Nearby     []string
+		WantLede   string
+		WantPill   string
+		WantPlayed string
+	}{{ // Test 0: One setting renders as it always has.
+		WantLede: "On screen this is <strong>Paris</strong>.", WantPill: "Prague <em>885 km away</em>",
+		WantPlayed: `"played":"Paris"`,
+	}, { // Test 1: Two settings name both, and the pill says where it measures to.
+		Nearby: []string{"Versailles"}, WantLede: "On screen this is <strong>Paris and Versailles</strong>.",
+		WantPill: "Prague <em>885 km from Paris</em>", WantPlayed: `"played":"Paris and Versailles"`,
+	}, { // Test 2: Three settings say places nearby.
+		Nearby:   []string{"Versailles", "Saint-Denis"},
+		WantLede: "On screen this is <strong>Paris and places nearby</strong>.",
+		WantPill: "Prague <em>885 km from Paris</em>", WantPlayed: `"played":"Paris and places nearby"`,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			located := locate.Located{
+				Filming:  []model.Location{prague},
+				StandIns: []model.StandIn{{Shot: prague, Played: paris, KM: 885, Nearby: test.Nearby}},
+			}
+			s := newTestServer(t)
+			s.locator = standInAtlas{located: located}
+			site := httptest.NewServer(s.Routes())
+			t.Cleanup(site.Close)
+			_, body := fetch(t, site, "/movie?id=1")
+			for _, want := range []string{test.WantLede, test.WantPill} {
+				if !strings.Contains(body, want) {
+					t.Errorf("title page lacks %q", want)
+				}
+			}
+			_, globe := fetch(t, site, "/globe?id=1")
+			if !strings.Contains(globe, test.WantPlayed) {
+				t.Errorf("globe pins lack %s", test.WantPlayed)
+			}
+		})
+	}
+}
+
 // TestTitlePageLeadsWithArticleStandIn checks a title page leads its
 // stand-ins with the pair the title's article names, the pair a shelf card
 // linking there implies.

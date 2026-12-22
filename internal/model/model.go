@@ -266,6 +266,22 @@ type StandIn struct {
 	Played Location `json:"played"`
 	// KM is the great-circle distance between the two.
 	KM float64 `json:"km"`
+	// Nearby names the title's other settings in Played's region, nearest
+	// first, any of which the shoot may have played instead.
+	Nearby []string `json:"nearby,omitempty"`
+}
+
+// Story names the place on screen the way a page says it: the played place
+// alone, with its one nearby setting, or with "places nearby" for more.
+func (s StandIn) Story() string {
+	switch len(s.Nearby) {
+	case 0:
+		return s.Played.Name
+	case 1:
+		return s.Played.Name + " and " + s.Nearby[0]
+	default:
+		return s.Played.Name + " and places nearby"
+	}
 }
 
 // Access kinds rank how a service offers a title, cheapest for the viewer

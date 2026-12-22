@@ -647,7 +647,7 @@
         byName[p.name] = p;
         played.push(p);
       }
-      p.shots.push({ name: st.shot.name, km: st.km });
+      p.shots.push({ name: st.shot.name, km: st.km, from: st.nearby && st.nearby.length ? st.played.name : "" });
       var shot = shotByName[st.shot.name];
       if (!shot) {
         shot = { name: st.shot.name, lat: st.shot.latitude, lon: st.shot.longitude, dir: [0, 0] };
@@ -1577,7 +1577,7 @@
       line.appendChild(document.createTextNode(s.name));
       var far = document.createElement("span");
       far.className = "pile-place";
-      far.textContent = " · " + Math.round(s.km).toLocaleString("en-US") + " km away";
+      far.textContent = " · " + Math.round(s.km).toLocaleString("en-US") + (s.from ? " km from " + s.from : " km away");
       line.appendChild(far);
       return line;
     })));

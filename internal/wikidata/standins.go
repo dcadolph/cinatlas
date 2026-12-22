@@ -149,10 +149,11 @@ func (r sparqlResponse) standIns() []model.StandIn {
 	for _, id := range sets {
 		ev.settings[standInFilm] = append(ev.settings[standInFilm], setting{id: id, coord: places[id].coord})
 	}
-	played := standInTarget(ev, sets, places)
+	played, region := standInTarget(ev, sets, places)
 	if played == nil {
 		return nil
 	}
+	nearby := nearbySettings(played, region)
 	playedLat, playedLon, _ := parsePoint(played.coord)
 	out := make([]model.StandIn, 0, len(shots))
 	for _, id := range shots {
@@ -169,6 +170,7 @@ func (r sparqlResponse) standIns() []model.StandIn {
 			Shot:   model.ResolvedLocation(shot.name, "wikidata", lat, lon),
 			Played: model.ResolvedLocation(played.name, "wikidata", playedLat, playedLon),
 			KM:     haversine(shot.coord, played.coord),
+			Nearby: nearby,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].KM > out[j].KM })
@@ -197,10 +199,11 @@ func heldBySetting(ev evidence, shot string, sets []string) bool {
 	return false
 }
 
-// standInTarget returns the one setting every stand-in played, or nil when the
-// title's settings do not settle on one region. Among several specific
-// settings in one region it picks the most central, so arcs meet at one point.
-func standInTarget(ev evidence, sets []string, places map[string]*standInPlace) *standInPlace {
+// standInTarget returns the one setting every stand-in played and the
+// title's specific settings in its region, or nil when the settings do not
+// settle on one region. Among several specific settings in one region it
+// picks the most central, so arcs meet at one point.
+func standInTarget(ev evidence, sets []string, places map[string]*standInPlace) (*standInPlace, []*standInPlace) {
 	var region []*standInPlace
 	for _, id := range sets {
 		p := places[id]
@@ -215,7 +218,7 @@ func standInTarget(ev evidence, sets []string, places map[string]*standInPlace) 
 		}
 	}
 	if len(region) == 0 {
-		return nil
+		return nil, nil
 	}
 	best, bestSum := region[0], -1.0
 	for _, p := range region {
@@ -227,7 +230,29 @@ func standInTarget(ev evidence, sets []string, places map[string]*standInPlace) 
 			best, bestSum = p, sum
 		}
 	}
-	return best
+	return best, region
+}
+
+// nearbySettings returns the names of the region's settings other than the
+// played one, nearest to it first.
+func nearbySettings(played *standInPlace, region []*standInPlace) []string {
+	others := make([]*standInPlace, 0, len(region))
+	for _, p := range region {
+		if p != played {
+			others = append(others, p)
+		}
+	}
+	sort.SliceStable(others, func(i, j int) bool {
+		return haversine(played.coord, others[i].coord) < haversine(played.coord, others[j].coord)
+	})
+	names := make([]string, 0, len(others))
+	for _, p := range others {
+		names = append(names, p.name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return names
 }
 
 // broadSetting reports whether a setting holds another of the title's

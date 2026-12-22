@@ -120,6 +120,10 @@ func Where(w io.Writer, m model.Movie) error {
 	if len(m.StandIns) > 0 {
 		p.println("Stood in:")
 		for _, s := range m.StandIns {
+			if len(s.Nearby) > 0 {
+				p.printf("  %s played %s, %s from %s\n", s.Shot.Name, s.Story(), model.FormatKM(s.KM), s.Played.Name)
+				continue
+			}
 			p.printf("  %s played %s, %s away\n", s.Shot.Name, s.Played.Name, model.FormatKM(s.KM))
 		}
 	}

@@ -1189,7 +1189,8 @@ type globePin struct {
 	MovieURL string `json:"movieUrl,omitempty"`
 	// Role is the person's character or job on the title, person mode only.
 	Role string `json:"role,omitempty"`
-	// Played is the place in the story this shoot stood in for, movie mode only.
+	// Played names the place in the story this shoot stood in for, with any
+	// nearby settings, movie mode only.
 	Played string `json:"played,omitempty"`
 }
 
@@ -1243,7 +1244,7 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 
 	played := make(map[string]string, len(movie.StandIns))
 	for _, st := range movie.StandIns {
-		played[st.Shot.Name] = st.Played.Name
+		played[st.Shot.Name] = st.Story()
 	}
 	pins := make([]globePin, 0, len(movie.Locations))
 	for _, loc := range movie.Locations {

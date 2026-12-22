@@ -209,3 +209,36 @@ func TestResolveKeepsPlacesWhenStandInsFail(t *testing.T) {
 		t.Errorf("StandIns = %+v, want none after a failed lookup", got.StandIns)
 	}
 }
+
+// TestStandInsNearby checks that each stand-in names the title's other
+// settings in the played place's region, nearest first.
+func TestStandInsNearby(t *testing.T) {
+	t.Parallel()
+	paris := testPlace{Kind: "setting", ID: "Q90", Name: "Paris", Lat: 48.86, Lon: 2.35, Country: []string{"Q142"}}
+	versailles := testPlace{Kind: "setting", ID: "Q621", Name: "Versailles", Lat: 48.80, Lon: 2.13,
+		Country: []string{"Q142"}}
+	reims := testPlace{Kind: "setting", ID: "Q41876", Name: "Reims", Lat: 49.26, Lon: 4.03, Country: []string{"Q142"}}
+	prague := testPlace{Kind: "filming", ID: "Q1085", Name: "Prague", Lat: 50.09, Lon: 14.42, Country: []string{"Q213"}}
+	tests := []struct {
+		Places     []testPlace
+		WantNearby []string
+	}{{ // Test 0: One setting has nothing nearby.
+		Places: []testPlace{paris, prague},
+	}, { // Test 1: Two settings name the other one.
+		Places: []testPlace{paris, versailles, prague}, WantNearby: []string{"Versailles"},
+	}, { // Test 2: Three settings name the other two, nearest to the played place first.
+		Places: []testPlace{reims, paris, versailles, prague}, WantNearby: []string{"Versailles", "Reims"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := standInRows(test.Places...).standIns()
+			if len(got) != 1 || got[0].Shot.Name != "Prague" || got[0].Played.Name != "Paris" {
+				t.Fatalf("stand-ins = %+v, want Prague playing Paris", got)
+			}
+			if diff := cmp.Diff(test.WantNearby, got[0].Nearby, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("nearby mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

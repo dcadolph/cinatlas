@@ -359,11 +359,11 @@
 
       {{if .StandIns}}
       <h2>Stand-ins</h2>
-      <p class="standin-lede">On screen this is <strong>{{(index .StandIns 0).Played.Name}}</strong>.
+      <p class="standin-lede">On screen this is <strong>{{(index .StandIns 0).Story}}</strong>.
         The camera was really here:</p>
       <div class="alternates standins">
         {{range .StandIns}}
-        <a class="alt-pill" href="{{.Shot.MapsURL}}"><span>{{.Shot.Name}} <em>{{km .KM}} away</em></span></a>
+        <a class="alt-pill" href="{{.Shot.MapsURL}}"><span>{{.Shot.Name}} <em>{{km .KM}} {{if .Nearby}}from {{.Played.Name}}{{else}}away{{end}}</em></span></a>
         {{end}}
       </div>
       {{end}}

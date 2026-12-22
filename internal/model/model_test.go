@@ -390,3 +390,27 @@ func TestCreditRoleFor(t *testing.T) {
 		})
 	}
 }
+
+// TestStandInStory checks how a stand-in names the place on screen.
+func TestStandInStory(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		WantStory string
+		Nearby    []string
+	}{{ // Test 0: One setting names the played place alone.
+		WantStory: "Paris",
+	}, { // Test 1: Two settings name both, the played place first.
+		Nearby: []string{"Versailles"}, WantStory: "Paris and Versailles",
+	}, { // Test 2: Three or more settings name the played place and places nearby.
+		Nearby: []string{"Versailles", "Saint-Denis"}, WantStory: "Paris and places nearby",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			st := StandIn{Played: Location{Name: "Paris"}, Nearby: test.Nearby}
+			if got := st.Story(); got != test.WantStory {
+				t.Errorf("Story() = %q, want %q", got, test.WantStory)
+			}
+		})
+	}
+}
