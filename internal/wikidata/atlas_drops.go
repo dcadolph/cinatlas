@@ -35,6 +35,9 @@ type dropCheck struct {
 	// own reports a second check, against the title's own-language article,
 	// whose loose names are always looked up: they can still keep the pair.
 	own bool
+	// contrast reports that the title's English article states it was not
+	// shot at the spot.
+	contrast bool
 }
 
 // dropTally counts how the checked pairs came out, for the log.
@@ -61,6 +64,11 @@ type dropTally struct {
 	// own counts pairs the English article spoke against, or an animated
 	// title's it did not confirm, kept by the title's own-language article.
 	own int
+	// contrast counts pairs dropped because the English article states the
+	// title was not shot there.
+	contrast int
+	// unconfirmed counts pairs kept unconfirmed.
+	unconfirmed int
 }
 
 // finding is what one article says about a claimed filming place.
@@ -100,7 +108,9 @@ const (
 // read, and with one that names no filming place it can place. An airport,
 // port, or station named for the place counts as inside it, and so does an
 // unlinked name, or a link in another language, that is the place, inside
-// it, or around it.
+// it, or around it. A set-only pair the English article states a contrast
+// against, and that nothing keeps, drops for good. Any other set-only pair
+// the article speaks against stays, unconfirmed.
 func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]string {
 	log := logutil.FromContext(ctx)
 	articles := make(map[string]SetClaim, len(p.articles))
@@ -155,12 +165,14 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 	}
 
 	var again []int
-	for i, found := range a.judge(ctx, claims, checks, p.ancestry) {
+	findings, contrasts := a.judge(ctx, claims, checks, p.ancestry)
+	for i, found := range findings {
+		checks[i].contrast = contrasts[i]
 		switch {
 		case found == findInside:
 			tally.inside++
 		case found == findBacked:
-		case checks[i].animated, found == findElsewhere:
+		case checks[i].animated, found == findElsewhere, contrasts[i] && found == findUnnamed:
 			again = append(again, i)
 		case found == findUnread:
 			tally.unknown++
@@ -176,7 +188,8 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
 		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
 		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
-		"unread_kept", tally.unknown, "own_article_kept", tally.own, "flagged", len(drops))
+		"unread_kept", tally.unknown, "own_article_kept", tally.own, "unconfirmed", tally.unconfirmed,
+		"contrast_dropped", tally.contrast, "flagged", len(drops))
 	return drops
 }
 
@@ -185,7 +198,10 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 // keeps. An animated place is kept only by an article that confirms it. A
 // set-only place is kept by any article that names a filming place at,
 // inside, or around it, by one that could not be read, and when the pull of
-// own-language articles failed, since what they say is then unknown.
+// own-language articles failed, since what they say is then unknown, though
+// one the English article states a contrast against is then unconfirmed. A
+// set-only place none of them keeps drops on a stated contrast and is
+// unconfirmed otherwise.
 func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, checks []dropCheck, again []int,
 	own map[string][]SetClaim, drops map[string]string, tally *dropTally) {
 	var ownClaims []SetClaim
@@ -200,7 +216,8 @@ func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, 
 		}
 	}
 	kept := map[string]bool{}
-	for i, found := range a.judge(ctx, ownClaims, ownChecks, p.ancestry) {
+	findings, _ := a.judge(ctx, ownClaims, ownChecks, p.ancestry)
+	for i, found := range findings {
 		confirmed := found == findBacked || found == findInside
 		open := found != findElsewhere && found != findUnnamed
 		if confirmed || !ownChecks[i].animated && open {
@@ -214,21 +231,33 @@ func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, 
 			tally.own++
 		case check.animated:
 			drops[check.key] = DropAnimated
+		case p.ownArticlesFailed && check.contrast:
+			drops[check.key] = DropSet
+			tally.unconfirmed++
 		case p.ownArticlesFailed:
 			tally.unknown++
+		case check.contrast:
+			drops[check.key] = DropContrast
+			tally.contrast++
 		default:
 			drops[check.key] = DropSet
+			tally.unconfirmed++
 		}
 	}
 }
 
-// judge returns what each claim's article says about its place, in order.
-// Named places are looked up together, and the names that can only confirm a
-// place only for the claims every named place speaks against.
+// judge returns what each claim's article says about its place, in order,
+// and whether it states a contrast against the place that nothing in it
+// outweighs. Named places are looked up together, and the names that can
+// only confirm a place only for the claims every named place speaks against
+// or a contrast is stated against. A name the article says the title was
+// filmed at instead states a contrast only when it is a place, and only
+// when no name it gives is at, inside, or around the claimed place.
 func (a *Atlas) judge(ctx context.Context, claims []SetClaim, checks []dropCheck,
-	spotWithin map[string][]string) []finding {
+	spotWithin map[string][]string) ([]finding, []bool) {
 	log := logutil.FromContext(ctx)
 	findings := make([]finding, len(claims))
+	contrasts := make([]bool, len(claims))
 	verdicts := make([]SetVerdict, len(claims))
 	if a.backer != nil && len(claims) > 0 {
 		got, err := a.backer.Backed(ctx, claims)
@@ -274,14 +303,19 @@ func (a *Atlas) judge(ctx context.Context, claims []SetClaim, checks []dropCheck
 			findings[i] = findUnread
 		case around:
 			findings[i] = findAround
-		case elsewhere || len(v.Mentioned) > 0 && checks[i].own:
-			findings[i] = findElsewhere
-			pending = append(pending, i)
-			names = append(names, v.Mentioned...)
+		default:
+			if elsewhere || len(v.Mentioned) > 0 && checks[i].own {
+				findings[i] = findElsewhere
+			}
+			if findings[i] == findElsewhere || v.Contrast || len(v.Instead) > 0 {
+				pending = append(pending, i)
+				names = append(names, v.Mentioned...)
+				names = append(names, v.Instead...)
+			}
 		}
 	}
 	if len(pending) == 0 {
-		return findings
+		return findings, contrasts
 	}
 	mentioned, err := a.placesMentioned(ctx, names)
 	if err != nil {
@@ -290,7 +324,7 @@ func (a *Atlas) judge(ctx context.Context, claims []SetClaim, checks []dropCheck
 	for _, i := range pending {
 		v, spot := verdicts[i], checks[i].spot
 		keep := err != nil && len(v.Mentioned) > 0
-		for _, name := range slices.Concat(v.Named, v.Mentioned) {
+		for _, name := range slices.Concat(v.Named, v.Mentioned, v.Instead) {
 			keep = keep || namedFor(name, claims[i].Label)
 			for _, place := range mentioned[fold.Name(name)] {
 				keep = keep || place.item == spot || slices.Contains(place.within, spot) ||
@@ -299,9 +333,13 @@ func (a *Atlas) judge(ctx context.Context, claims []SetClaim, checks []dropCheck
 		}
 		if keep {
 			findings[i] = findMentioned
+			continue
 		}
+		contrasts[i] = v.Contrast || slices.ContainsFunc(v.Instead, func(name string) bool {
+			return len(mentioned[fold.Name(name)]) > 0
+		})
 	}
-	return findings
+	return findings, contrasts
 }
 
 // hubWord marks a place, folded, that serves a city it is named for, though

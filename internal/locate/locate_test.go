@@ -437,11 +437,15 @@ func TestWithoutDropped(t *testing.T) {
 		WantFilm:   []string{"Toronto"},
 		WantSetIn:  []string{"Los Angeles"},
 		WantStands: 1,
-	}, { // Test 2: A wrong place leaves and goes nowhere.
+	}, { // Test 2: A setting its article says was shot elsewhere moves to the settings too.
+		Drops:     []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropContrast}},
+		WantFilm:  []string{"Los Angeles"},
+		WantSetIn: []string{"Los Angeles", "Toronto"},
+	}, { // Test 3: A wrong place leaves and goes nowhere.
 		Drops:     []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropWrong}},
 		WantFilm:  []string{"Los Angeles"},
 		WantSetIn: []string{"Los Angeles"},
-	}, { // Test 3: Nothing dropped changes nothing.
+	}, { // Test 4: Nothing dropped changes nothing.
 		WantFilm:   []string{"Los Angeles", "Toronto"},
 		WantSetIn:  []string{"Los Angeles"},
 		WantStands: 1,

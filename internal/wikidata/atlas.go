@@ -161,7 +161,7 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 5
+const atlasRules = 6
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -171,6 +171,11 @@ const (
 	DropSet = "set"
 	// DropAnimated marks a place of an animated title that no source confirms.
 	DropAnimated = "animated"
+	// DropContrast marks a place that is only where the story is set, whose
+	// English article states the title was not shot there: another place
+	// stood in for it, the title was not filmed there, or the title was
+	// filmed somewhere else.
+	DropContrast = "contrast"
 	// DropWrong marks a place on the hand-checked list of wrong pairs.
 	DropWrong = "wrong"
 )
@@ -201,6 +206,13 @@ type SetVerdict struct {
 	// Mentioned lists names and English article titles that can confirm a
 	// place but never rule one out.
 	Mentioned []string
+	// Contrast reports an English sentence that says another place stood in
+	// for the place, or that the title was not filmed there.
+	Contrast bool
+	// Instead lists the names an English sentence says the title was filmed
+	// at, beside one that sets the story at the place. Each states a contrast
+	// when it is a place apart from the claimed one.
+	Instead []string
 }
 
 // Backer checks set claims against the titles' articles, returning one
@@ -230,7 +242,8 @@ type WrongPair struct {
 type Dropped struct {
 	// Label is the place's name.
 	Label string
-	// Why is the reason, one of DropSet, DropAnimated, or DropWrong.
+	// Why is the reason, one of DropSet, DropAnimated, DropContrast, or
+	// DropWrong.
 	Why string
 }
 
@@ -655,7 +668,8 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		dropped[d.Why]++
 	}
 	log.Info("atlas pairs decided", "unconfirmed", len(data.Unconfirmed),
-		"dropped_wrong", dropped[DropWrong], "dropped_animated", dropped[DropAnimated])
+		"dropped_contrast", dropped[DropContrast], "dropped_wrong", dropped[DropWrong],
+		"dropped_animated", dropped[DropAnimated])
 	data.index()
 	a.swap(data)
 	return a.save(data)

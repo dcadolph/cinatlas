@@ -378,6 +378,90 @@ func TestDecideDropsSources(t *testing.T) {
 		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true} },
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
+	}, { // Test 19: A stated contrast drops Albuquerque for good, while New
+		// Mexico, with only a place elsewhere named, stays unconfirmed.
+		Verdict: func(c SetClaim) SetVerdict {
+			v := elsewhere(c)
+			v.Contrast = c.Label == "Albuquerque"
+			return v
+		},
+		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 20: A stated contrast drops Albuquerque though the article
+		// names no filming place, and New Mexico, with nothing said, stays.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Contrast: c.Label == "Albuquerque"}
+		},
+		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 21: Set in Albuquerque and filmed instead at a place elsewhere.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Mentioned: []string{"Salt Lake City"}, Instead: []string{"Salt Lake City"}}
+		},
+		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q53|Q1558": DropContrast, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 22: Filmed instead in something that is no place states nothing.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Mentioned: []string{"CinemaScope"}, Instead: []string{"CinemaScope"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 23: Filmed instead at a place inside Albuquerque keeps both.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Instead: []string{"Old Town Albuquerque"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 24: A name inside the place outweighs a stated contrast.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Contrast: true, Mentioned: []string{"Old Town Albuquerque"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 25: A place named around Albuquerque outweighs a stated contrast.
+		Verdict: func(c SetClaim) SetVerdict {
+			return SetVerdict{Known: true, Contrast: true, Named: []string{"New Mexico"}}
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 26: The own-language article keeps a place the English one
+		// states a contrast against.
+		World: frenchArticle,
+		Verdict: func(c SetClaim) SetVerdict {
+			if c.Wiki == "fr" {
+				return SetVerdict{Known: true, Backed: true}
+			}
+			v := elsewhere(c)
+			v.Contrast = true
+			return v
+		},
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 5,
+	}, { // Test 27: With the own-language pull failed, a stated contrast leaves
+		// the place unconfirmed.
+		World: func(_ *testing.T, p *atlasPulls) { p.ownArticlesFailed = true },
+		Verdict: func(c SetClaim) SetVerdict {
+			v := elsewhere(c)
+			v.Contrast = c.Label == "Albuquerque"
+			return v
+		},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 28: A documentary keeps a place its article states a contrast against.
+		World: func(t *testing.T, p *atlasPulls) {
+			feed(t, p, "nonfiction", map[string]string{"film": "Q53"})
+		},
+		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true, Contrast: true} },
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 1,
+	}, { // Test 29: An animated title's place drops as animated, not on a contrast.
+		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true, Contrast: true} },
+		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q53|Q1558": DropContrast, "Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 30: An article that backs the place outweighs a stated contrast.
+		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true, Backed: true, Contrast: true} },
+		WantDrops:  map[string]string{},
+		WantClaims: 3,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

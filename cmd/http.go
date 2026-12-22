@@ -155,7 +155,7 @@ func atlasBacker(b *wikipedia.Backing) wikidata.Backer {
 		out := make([]wikidata.SetVerdict, len(verdicts))
 		for i, v := range verdicts {
 			out[i] = wikidata.SetVerdict{Known: v.Known, Backed: v.Backed, Named: v.Named,
-				Mentioned: v.Mentioned}
+				Mentioned: v.Mentioned, Contrast: v.Contrast.Stated, Instead: v.Contrast.Instead}
 		}
 		return out, err
 	})
