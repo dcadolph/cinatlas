@@ -378,27 +378,28 @@ func TestDecideDropsSources(t *testing.T) {
 		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true} },
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
-	}, { // Test 19: A stated contrast drops Albuquerque for good, while New
-		// Mexico, with only a place elsewhere named, stays unconfirmed.
+	}, { // Test 19: A stated contrast leaves Albuquerque unconfirmed, never
+		// dropped, beside New Mexico, with only a place elsewhere named.
 		Verdict: func(c SetClaim) SetVerdict {
 			v := elsewhere(c)
 			v.Contrast = c.Label == "Albuquerque"
 			return v
 		},
-		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
 		WantClaims: 3,
-	}, { // Test 20: A stated contrast drops Albuquerque though the article
-		// names no filming place, and New Mexico, with nothing said, stays.
+	}, { // Test 20: A stated contrast leaves Albuquerque unconfirmed though
+		// the article names no filming place, and New Mexico, with nothing
+		// said, stays.
 		Verdict: func(c SetClaim) SetVerdict {
 			return SetVerdict{Known: true, Contrast: c.Label == "Albuquerque"}
 		},
-		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q126|Q51": DropAnimated},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q126|Q51": DropAnimated},
 		WantClaims: 3,
 	}, { // Test 21: Set in Albuquerque and filmed instead at a place elsewhere.
 		Verdict: func(c SetClaim) SetVerdict {
 			return SetVerdict{Known: true, Mentioned: []string{"Salt Lake City"}, Instead: []string{"Salt Lake City"}}
 		},
-		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q53|Q1558": DropContrast, "Q126|Q51": DropAnimated},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
 		WantClaims: 3,
 	}, { // Test 22: Filmed instead in something that is no place states nothing.
 		Verdict: func(c SetClaim) SetVerdict {
@@ -456,7 +457,7 @@ func TestDecideDropsSources(t *testing.T) {
 		WantClaims: 1,
 	}, { // Test 29: An animated title's place drops as animated, not on a contrast.
 		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true, Contrast: true} },
-		WantDrops:  map[string]string{"Q53|Q34": DropContrast, "Q53|Q1558": DropContrast, "Q126|Q51": DropAnimated},
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated},
 		WantClaims: 3,
 	}, { // Test 30: An article that backs the place outweighs a stated contrast.
 		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true, Backed: true, Contrast: true} },

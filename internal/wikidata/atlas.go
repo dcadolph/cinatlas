@@ -171,11 +171,6 @@ const (
 	DropSet = "set"
 	// DropAnimated marks a place of an animated title that no source confirms.
 	DropAnimated = "animated"
-	// DropContrast marks a place that is only where the story is set, whose
-	// English article states the title was not shot there: another place
-	// stood in for it, the title was not filmed there, or the title was
-	// filmed somewhere else.
-	DropContrast = "contrast"
 	// DropWrong marks a place on the hand-checked list of wrong pairs.
 	DropWrong = "wrong"
 )
@@ -242,8 +237,7 @@ type WrongPair struct {
 type Dropped struct {
 	// Label is the place's name.
 	Label string
-	// Why is the reason, one of DropSet, DropAnimated, DropContrast, or
-	// DropWrong.
+	// Why is the reason, one of DropSet, DropAnimated, or DropWrong.
 	Why string
 }
 
@@ -668,7 +662,7 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		dropped[d.Why]++
 	}
 	log.Info("atlas pairs decided", "unconfirmed", len(data.Unconfirmed),
-		"dropped_contrast", dropped[DropContrast], "dropped_wrong", dropped[DropWrong],
+		"dropped_wrong", dropped[DropWrong],
 		"dropped_animated", dropped[DropAnimated])
 	data.index()
 	a.swap(data)

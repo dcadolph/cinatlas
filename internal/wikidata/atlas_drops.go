@@ -64,8 +64,8 @@ type dropTally struct {
 	// own counts pairs the English article spoke against, or an animated
 	// title's it did not confirm, kept by the title's own-language article.
 	own int
-	// contrast counts pairs dropped because the English article states the
-	// title was not shot there.
+	// contrast counts unconfirmed pairs the English article states the title
+	// was not shot at.
 	contrast int
 	// unconfirmed counts pairs kept unconfirmed.
 	unconfirmed int
@@ -108,9 +108,9 @@ const (
 // read, and with one that names no filming place it can place. An airport,
 // port, or station named for the place counts as inside it, and so does an
 // unlinked name, or a link in another language, that is the place, inside
-// it, or around it. A set-only pair the English article states a contrast
-// against, and that nothing keeps, drops for good. Any other set-only pair
-// the article speaks against stays, unconfirmed.
+// it, or around it. A set-only pair the article speaks against, by naming
+// only places elsewhere or by stating a contrast, stays, unconfirmed. A
+// stated contrast never drops a pair.
 func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]string {
 	log := logutil.FromContext(ctx)
 	articles := make(map[string]SetClaim, len(p.articles))
@@ -189,7 +189,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
 		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
 		"unread_kept", tally.unknown, "own_article_kept", tally.own, "unconfirmed", tally.unconfirmed,
-		"contrast_dropped", tally.contrast, "flagged", len(drops))
+		"contrast_unconfirmed", tally.contrast, "flagged", len(drops))
 	return drops
 }
 
@@ -198,10 +198,9 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 // keeps. An animated place is kept only by an article that confirms it. A
 // set-only place is kept by any article that names a filming place at,
 // inside, or around it, by one that could not be read, and when the pull of
-// own-language articles failed, since what they say is then unknown, though
-// one the English article states a contrast against is then unconfirmed. A
-// set-only place none of them keeps drops on a stated contrast and is
-// unconfirmed otherwise.
+// own-language articles failed, since what they say is then unknown, unless
+// the English article states a contrast against it. A set-only place none of
+// them keeps is unconfirmed.
 func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, checks []dropCheck, again []int,
 	own map[string][]SetClaim, drops map[string]string, tally *dropTally) {
 	var ownClaims []SetClaim
@@ -231,17 +230,14 @@ func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, 
 			tally.own++
 		case check.animated:
 			drops[check.key] = DropAnimated
-		case p.ownArticlesFailed && check.contrast:
-			drops[check.key] = DropSet
-			tally.unconfirmed++
-		case p.ownArticlesFailed:
+		case p.ownArticlesFailed && !check.contrast:
 			tally.unknown++
-		case check.contrast:
-			drops[check.key] = DropContrast
-			tally.contrast++
 		default:
 			drops[check.key] = DropSet
 			tally.unconfirmed++
+			if check.contrast {
+				tally.contrast++
+			}
 		}
 	}
 }

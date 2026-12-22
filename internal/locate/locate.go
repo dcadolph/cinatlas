@@ -564,9 +564,8 @@ func Confirmed(located *Located) *Located {
 
 // WithoutDropped returns a copy of located with the filming places the atlas
 // left out taken away, matched by name, along with any stand-in shot at one.
-// A place left out as only the story's setting, or as a setting its article
-// says was shot elsewhere, moves to the settings when they do not already
-// name it. It returns located itself when nothing is
+// A place left out as only the story's setting moves to the settings when
+// they do not already name it. It returns located itself when nothing is
 // dropped.
 func WithoutDropped(located *Located, drops []wikidata.Dropped) *Located {
 	if located == nil || len(drops) == 0 {
@@ -590,7 +589,7 @@ func WithoutDropped(located *Located, drops []wikidata.Dropped) *Located {
 			out.Filming = append(out.Filming, loc)
 			continue
 		}
-		if (reason == wikidata.DropSet || reason == wikidata.DropContrast) && !set[key] {
+		if reason == wikidata.DropSet && !set[key] {
 			set[key] = true
 			out.SetIn = append(out.SetIn, loc)
 		}

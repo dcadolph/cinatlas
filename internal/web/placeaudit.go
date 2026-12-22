@@ -138,8 +138,8 @@ func (s *Server) auditPlaces(ctx context.Context) {
 		if !seen[place] {
 			seen[place] = true
 			s.log.Info("place audited", "place", place, "films", len(confirmed),
-				"unconfirmed", len(films)-len(confirmed), "contrast", dropped[wikidata.DropContrast],
-				"animated", dropped[wikidata.DropAnimated], "wrong", dropped[wikidata.DropWrong])
+				"unconfirmed", len(films)-len(confirmed), "animated", dropped[wikidata.DropAnimated],
+				"wrong", dropped[wikidata.DropWrong])
 		}
 		return confirmed, true
 	}

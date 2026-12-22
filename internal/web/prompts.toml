@@ -237,6 +237,10 @@ wrong_pairs = [
   { title = "tt0366548", place = "Q51", reason = "Happy Feet is animated, and only its story is set in Antarctica." },
   { title = "tt0475293", place = "Q34804", reason = "High School Musical is set in Albuquerque and was shot in Salt Lake City." },
   { title = "tt0972534", place = "Q5083", reason = "iCarly is set in Seattle and was shot on a Hollywood stage." },
+  { title = "tt1280822", place = "Q65", reason = "Drop Dead Diva is set in Los Angeles and was filmed in Peachtree City and Senoia, Georgia." },
+  { title = "tt0079672", place = "Q60", reason = "Opening Night is set in New Haven and New York City and was shot in Los Angeles and Pasadena." },
+  { title = "tt1315328", place = "Q65", reason = "El Rostro de Analía is set in Los Angeles and was filmed in Miami." },
+  { title = "tt0144640", place = "Q1297", reason = "Three to Tango is set in Chicago and was filmed in Toronto." },
 ]
 
 # Titles a source shows were shot at a place the drop check doubts. The atlas keeps
