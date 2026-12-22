@@ -10,6 +10,9 @@ primary_region = "dfw"
   # The volume is 3 GB. A 512 MB cap filled within days and evicted
   # lookups minutes after they were stored.
   CINATLAS_CACHE_MAX_MB = "2048"
+  # The runtime collects harder as the heap nears this, so a busy moment
+  # never takes the memory the system and its disk cache need.
+  GOMEMLIMIT = "320MiB"
 
 # The response cache lives on a volume so it survives deploys. On the
 # machine's own disk every deploy emptied it, and every title went cold.
