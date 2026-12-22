@@ -81,6 +81,9 @@ func (c *HTTPClient) Doubles(ctx context.Context, place string, reverse bool) ([
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	if ids, err = c.samePlace(ctx, ids); err != nil {
+		return nil, err
+	}
 	type ancestry struct {
 		// ids are the places that hold a candidate.
 		ids map[string]bool
@@ -112,6 +115,43 @@ func (c *HTTPClient) Doubles(ctx context.Context, place string, reverse bool) ([
 		drop[id] = true
 	}
 	return rows.genuine(ev).stands(place, reverse, drop), nil
+}
+
+// samePlace returns the best known of the given places, by how many wikis
+// cover it, and those among the rest that hold it, sit inside it, or lie
+// within sameCityKM of it. A name alone would answer for Venice, Italy with
+// films shot in Venice, Los Angeles.
+func (c *HTTPClient) samePlace(ctx context.Context, ids []string) ([]string, error) {
+	if len(ids) < 2 {
+		return ids, nil
+	}
+	rows, err := c.query(ctx, `SELECT ?x ?links ?coord ?holder WHERE {
+  VALUES ?x { `+entityValues(ids)+` }
+  ?x wikibase:sitelinks ?links .
+  OPTIONAL { ?x wdt:P625 ?coord . }
+  OPTIONAL { ?x wdt:P131+ ?holder . VALUES ?holder { `+entityValues(ids)+` } }
+}`)
+	if err != nil {
+		return nil, fmt.Errorf("place lookup failed: %w", err)
+	}
+	coords, held := make(map[string]string), make(map[[2]string]bool)
+	best, most := "", -1
+	for _, row := range rows.Results.Bindings {
+		id := entityID(row["x"].Value)
+		coords[id] = row["coord"].Value
+		held[[2]string{id, entityID(row["holder"].Value)}] = true
+		if links, err := strconv.Atoi(row["links"].Value); err == nil && links > most && coords[id] != "" {
+			best, most = id, links
+		}
+	}
+	if best == "" {
+		return ids, nil
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		km := haversine(coords[best], coords[id])
+		near := km > 0 && km < sameCityKM
+		return id != best && !near && !held[[2]string{id, best}] && !held[[2]string{best, id}]
+	}), nil
 }
 
 // holders returns the ids of every place that administratively holds any of

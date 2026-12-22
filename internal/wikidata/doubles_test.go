@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 // row builds one stand-in binding for the tests.
@@ -378,6 +380,49 @@ func TestGenuine(t *testing.T) {
 			}}
 			if got := len(r.genuine(ev).Results.Bindings) == 1; got != test.WantResult {
 				t.Errorf("genuine kept the pairing = %v, want %v", got, test.WantResult)
+			}
+		})
+	}
+}
+
+// TestSamePlace checks that a name shared by places far apart answers for the
+// best known alone, together with what holds it, sits inside it, or lies beside it.
+func TestSamePlace(t *testing.T) {
+	t.Parallel()
+	const wd = "http://www.wikidata.org/entity/"
+	row := func(id, links, coord, holder string) string {
+		return `{"x":{"value":"` + wd + id + `"},"links":{"value":"` + links + `"},` +
+			`"coord":{"value":"` + coord + `"},"holder":{"value":"` + holder + `"}}`
+	}
+	tests := []struct {
+		Rows    []string
+		IDs     []string
+		WantIDs []string
+	}{{ // Test 0: Venice, Los Angeles is not Venice, Italy.
+		IDs: []string{"Q773853", "Q641"}, WantIDs: []string{"Q641"},
+		Rows: []string{row("Q773853", "40", "Point(-118.46 33.99)", ""), row("Q641", "250", "Point(12.33 45.44)", "")},
+	}, { // Test 1: The state around New York City stays.
+		IDs: []string{"Q60", "Q1384"}, WantIDs: []string{"Q60", "Q1384"},
+		Rows: []string{row("Q60", "300", "Point(-74 40.7)", wd+"Q1384"), row("Q1384", "240", "Point(-75 43)", "")},
+	}, { // Test 2: A second item for the same spot stays.
+		IDs: []string{"Q1", "Q2"}, WantIDs: []string{"Q1", "Q2"},
+		Rows: []string{row("Q1", "9", "Point(10 50)", ""), row("Q2", "3", "Point(10.1 50)", "")},
+	}, { // Test 3: One candidate needs no lookup.
+		IDs: []string{"Q641"}, WantIDs: []string{"Q641"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			sparql := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"results":{"bindings":[` + strings.Join(test.Rows, ",") + `]}}`))
+			}))
+			t.Cleanup(sparql.Close)
+			got, err := New(WithEndpoint(sparql.URL), WithHTTPClient(sparql.Client())).samePlace(t.Context(), test.IDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(test.WantIDs, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
