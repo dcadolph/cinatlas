@@ -1,6 +1,6 @@
 // globe.js drives the cinatlas globe in four modes. Movie mode reads its pins
-// from an inline JSON block, and draws an arc from every shoot that stood in
-// for another place to the place it played. Person mode fetches every filming pin across a
+// from an inline JSON block, and draws an arc from every shoot far from
+// the story's setting to that setting. Person mode fetches every filming pin across a
 // person's scoped filmography from /globe/pins and supports live filtering and
 // a focused/all scope toggle. Landing mode shows a slowly turning globe behind
 // the "whose atlas?" prompt. Home mode turns a globe of famous filming places
@@ -626,8 +626,8 @@
     pointCards("spot", pins, buildSpotPopup, function (pin) { return pin.place; });
   }
 
-  // addStandIns draws an arc from every shoot that stood in for another place
-  // to the place it played, marks the played places in a cool blue ring, and
+  // addStandIns draws an arc from every shoot far from the story's setting
+  // to that setting, marks the settings in a cool blue ring, and
   // labels both ends. The arcs stay hidden until play runs, which draws them
   // out from the shoot and then sends a pulse along each one, shoot to story,
   // over and over. It returns the played places, so the camera can frame them
@@ -776,7 +776,7 @@
   }
 
   // addArcLabels names both ends of the arcs on the globe: where the camera
-  // was, in gold, and where the story says it is, in blue. The labels keep
+  // was, in gold, and where the story is set, in blue. The labels keep
   // clear of each other and of the pins, and drop out when there is no room.
   function addArcLabels(shots, played) {
     var feats = [];
@@ -1536,7 +1536,7 @@
     if (pin.played) {
       var played = document.createElement("div");
       played.className = "played";
-      played.textContent = "Played " + pin.played + " on screen.";
+      played.textContent = "The story is set in " + pin.played + ".";
       box.appendChild(played);
     }
     var links = document.createElement("div");
@@ -1557,7 +1557,7 @@
   }
 
   // buildPlayedPopup renders the hover card for a place a film's story is set
-  // in, naming the shoots that stood in for it and how far away they were.
+  // in, naming where else the film was shot and how far away that was.
   function buildPlayedPopup(p) {
     var box = document.createElement("div");
     box.className = "pin-popup";
@@ -1566,11 +1566,11 @@
     box.appendChild(name);
     var note = document.createElement("div");
     note.className = "played";
-    note.textContent = "Where the story says it is.";
+    note.textContent = "Where the story is set.";
     box.appendChild(note);
     var lead = document.createElement("div");
     lead.className = "film";
-    lead.textContent = "Shot instead in:";
+    lead.textContent = "Also filmed in:";
     box.appendChild(lead);
     box.appendChild(bulletList(p.shots.map(function (s) {
       var line = document.createElement("span");

@@ -29,18 +29,18 @@ func TestDoubles(t *testing.T) {
 		Reverse  bool
 		Want     []string
 		WantNone []string
-	}{{ // Test 0: Forward reads as the place doing the pretending.
+	}{{ // Test 0: Forward lists where the films shot there are set.
 		Name: "forward", Reverse: false,
 		Want: []string{
-			"Vancouver has played:", "New York City  (4 films, 3,904 km apart)",
+			"Filmed in Vancouver, set in:", "New York City  (4 films, 3,904 km apart)",
 			"Titanic (1997)", "and 1 more", "Seattle  (1 film)",
 		},
-		WantNone: []string{"has been played by", "Seattle  (1 film,"},
+		WantNone: []string{"also filmed in", "Seattle  (1 film,"},
 	}, { // Test 1: Reverse reads as the place being impersonated, and names the
 		// other side of each pair.
 		Name: "reverse", Reverse: true,
-		Want:     []string{"Vancouver has been played by:", "Vancouver  (4 films"},
-		WantNone: []string{"Vancouver has played:"},
+		Want:     []string{"Set in Vancouver, also filmed in:", "Vancouver  (4 films"},
+		WantNone: []string{"Filmed in Vancouver, set in:"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d %s", testNum, test.Name), func(t *testing.T) {

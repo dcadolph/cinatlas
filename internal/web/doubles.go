@@ -16,8 +16,8 @@ const maxDoublesPairs = 24
 // films made the swap and trimming first would make it report the cap.
 const maxStandFilms = 6
 
-// handleDoubles answers the stand-ins page: the places a named place has
-// stood in for, or with reverse set, the places that have stood in for it.
+// handleDoubles answers the stand-ins page: where films shot at a named place
+// are set, or with reverse set, where films set there were also shot.
 func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
 	query := placeName(r.URL.Query().Get("q"))
 	reverse := r.URL.Query().Get("reverse") != ""

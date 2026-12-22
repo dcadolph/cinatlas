@@ -23,18 +23,18 @@ func TestDoublesPage(t *testing.T) {
 		WantNone   []string
 	}{{ // Test 0: The bare page offers the form and seeds some places to try.
 		Name: "empty form", Path: "/doubles", WantStatus: http.StatusOK,
-		Want: []string{"Stand-ins", "What it pretended to be", "/doubles?q=Malta"},
+		Want: []string{"Stand-ins", "Filmed here, set elsewhere", "/doubles?q=Malta"},
 		// The results heading, not the prose, since the page description names
 		// Vancouver as an example whether or not anything was searched.
 		WantNone: []string{`class="doubles-head"`, `class="doubles-count"`},
-	}, { // Test 1: A place reports what it has pretended to be.
+	}, { // Test 1: A place reports where its films are set.
 		Name: "forward", Path: "/doubles?q=Vancouver", WantStatus: http.StatusOK,
-		Want:     []string{"Vancouver pretended to be", "New York City", "3,904 km apart", "Titanic"},
-		WantNone: []string{"Places that pretended to be Vancouver"},
-	}, { // Test 2: The flipped question reports who pretended to be it.
+		Want:     []string{"Filmed in Vancouver, set in", "New York City", "3,904 km apart", "Titanic"},
+		WantNone: []string{"Set in Vancouver, also filmed in"},
+	}, { // Test 2: The flipped question reports where films set there were shot.
 		Name: "reverse", Path: "/doubles?q=Vancouver&reverse=1", WantStatus: http.StatusOK,
-		Want:     []string{"Places that pretended to be Vancouver", "New York City"},
-		WantNone: []string{"Vancouver pretended to be"},
+		Want:     []string{"Set in Vancouver, also filmed in", "New York City"},
+		WantNone: []string{"Filmed in Vancouver, set in"},
 	}, { // Test 3: A place with nothing recorded says so rather than showing an
 		// empty page, and explains why the data is thin.
 		Name: "no stand-ins", Path: "/doubles?q=nowhere", WantStatus: http.StatusNotFound,

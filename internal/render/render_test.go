@@ -50,8 +50,8 @@ func TestWhere(t *testing.T) {
 		"  Bismarck  https://maps/x\n" +
 		"Set in:\n" +
 		"  Fargo\n" +
-		"Stood in:\n" +
-		"  Bismarck played Fargo, 1,305 km away\n" +
+		"Set in one place, filmed in another:\n" +
+		"  Set in Fargo, filmed in Bismarck, 1,305 km away\n" +
 		"IMDB: https://www.imdb.com/title/tt0116282/\n"
 	var b bytes.Buffer
 	if err := Where(&b, m); err != nil {
@@ -78,8 +78,8 @@ func TestWhereNearbySettings(t *testing.T) {
 	want := "Marie Antoinette (2006)\n" +
 		"Filmed in:\n" +
 		"  Prague  https://maps/p\n" +
-		"Stood in:\n" +
-		"  Prague played Paris and Versailles, 885 km from Paris\n"
+		"Set in one place, filmed in another:\n" +
+		"  Set in Paris and Versailles, filmed in Prague, 885 km from Paris\n"
 	var b bytes.Buffer
 	if err := Where(&b, m); err != nil {
 		t.Fatalf("unexpected error: %v", err)

@@ -11,7 +11,7 @@ to coordinates and link straight to Google Maps and Google Earth.
 ## What it answers
 
 - Where a movie or series was filmed, on a map.
-- Which places a place has stood in for, and which places have stood in for it.
+- Where the films shot in a place are set, and where the films set there were shot.
 - Who is in a movie or series, and who directed or created it.
 - Where a movie or series is streaming right now, and which services you already pay for.
 - What else a person was in or directed.
@@ -86,13 +86,12 @@ locations, and where it streams.
 locations there. Coverage mirrors Wikidata, so film hubs are rich and small
 towns can be empty.
 
-`doubles` reports where a place has pretended to be somewhere else, ranked by
-how many films made the swap, with the distance between the two. Vancouver has
-played New York twenty times over. `--played-by` flips the question and lists
-who has stood in for the place you named instead, which is how you find that
-New York is most often played by Los Angeles. Only films whose filming location
-and narrative setting disagree are counted, so a film shot where it is set
-never appears.
+`doubles` reports where the films shot at a place are set, when that is somewhere
+else, ranked by how many films share the pair, with the distance between the two.
+`--played-by` flips the question and lists where the films set in a place were also
+shot. Only films whose filming location and narrative setting disagree are counted,
+so a film shot where it is set never appears. A disagreement alone does not prove one
+place stood in for the other, so the output says only where each film was set and shot.
 
 `watch` reports where a title streams now, split into what a subscription
 already covers and what costs extra to rent or buy. Set `--region` (default

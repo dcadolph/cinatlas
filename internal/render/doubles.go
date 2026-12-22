@@ -13,14 +13,14 @@ import (
 // the rest are summarized as a count.
 const maxDoublesTitles = 3
 
-// Doubles writes the places a place has stood in for, most-used pairing first.
-// Reverse flips the heading to read as the place being impersonated.
+// Doubles writes where the films shot at a place are set, most-used pairing
+// first. Reverse flips it to where the films set there were also shot.
 func Doubles(w io.Writer, place string, stands []wikidata.Stand, reverse bool) error {
 	p := newPrinter(w)
 	if reverse {
-		p.printf("%s has been played by:\n", place)
+		p.printf("Set in %s, also filmed in:\n", place)
 	} else {
-		p.printf("%s has played:\n", place)
+		p.printf("Filmed in %s, set in:\n", place)
 	}
 	for _, s := range stands {
 		other, count := s.Played, len(s.Films)

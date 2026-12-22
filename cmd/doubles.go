@@ -15,13 +15,13 @@ import (
 // told otherwise.
 const defaultDoublesLimit = 15
 
-// runDoubles reports the places a named place has stood in for on screen, or
-// with --played-by, the places that have stood in for it.
+// runDoubles reports where the films shot at a named place are set, or with
+// --played-by, where the films set there were also shot.
 func runDoubles(ctx context.Context, args []string) int {
 	var opt options
 	fs := newFlagSet("doubles", &opt)
 	limit := fs.Int("limit", defaultDoublesLimit, "max pairings to print, 0 for all")
-	reverse := fs.Bool("played-by", false, "flip the question: who has stood in for this place")
+	reverse := fs.Bool("played-by", false, "flip the question: where films set in this place were also shot")
 	if err := fs.Parse(args); err != nil {
 		return CodeUsage
 	}

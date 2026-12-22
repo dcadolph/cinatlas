@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cinatlas · stand-ins</title>
-<meta name="description" content="Films often shoot in one place and pretend it is another. Vancouver played New York in Elf.">
+<meta name="description" content="Films often shoot in one place and set the story in another. See which, and how far apart.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="cinatlas · stand-ins">
-<meta property="og:description" content="Films often shoot in one place and pretend it is another.">
+<meta property="og:description" content="Films often shoot in one place and set the story in another.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -24,14 +24,13 @@
   <section class="find-panel">
     <h1 class="find-head">Stand-ins</h1>
     <p class="find-sub">
-      Films often shoot in one place and pretend it is another. Vancouver played New York
-      in Elf. Name a place to see what it has pretended to be, or which places have
-      pretended to be it.
+      Films often shoot in one place and set the story in another. Name a place to see
+      where the films shot there are set, or where the films set there were shot.
     </p>
     <form class="find-form" action="/doubles" method="get">
       <div class="doubles-tabs" role="radiogroup" aria-label="Which way">
-        <label><input type="radio" name="reverse" value="" {{if not .Reverse}}checked{{end}}>What it pretended to be</label>
-        <label><input type="radio" name="reverse" value="1" {{if .Reverse}}checked{{end}}>Who pretended to be it</label>
+        <label><input type="radio" name="reverse" value="" {{if not .Reverse}}checked{{end}}>Filmed here, set elsewhere</label>
+        <label><input type="radio" name="reverse" value="1" {{if .Reverse}}checked{{end}}>Set here, filmed elsewhere</label>
       </div>
       <input class="find-input" name="q" value="{{.Query}}" autofocus required
         placeholder="Vancouver, Malta, Toronto, Almería" aria-label="Place name">
@@ -43,7 +42,7 @@
       <a href="/doubles?q=Vancouver">Vancouver</a>,
       <a href="/doubles?q=Malta">Malta</a>,
       <a href="/doubles?q=Toronto">Toronto</a>, or
-      <a href="/doubles?q=New+York+City&amp;reverse=1">who has pretended to be New York</a>.
+      <a href="/doubles?q=New+York+City&amp;reverse=1">films set in New York and shot elsewhere</a>.
     </p>
     {{end}}
   </section>
@@ -53,7 +52,7 @@
   {{if .Stands}}
   <section class="doubles">
     <h2 class="doubles-head">
-      {{if .Reverse}}Places that pretended to be {{.PlaceName}}{{else}}{{.PlaceName}} pretended to be{{end}}
+      {{if .Reverse}}Set in {{.PlaceName}}, also filmed in{{else}}Filmed in {{.PlaceName}}, set in{{end}}
     </h2>
     <p class="doubles-count">
       {{.StandsTotal}} {{if eq .StandsTotal 1}}place{{else}}places{{end}}

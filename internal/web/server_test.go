@@ -302,8 +302,8 @@ func TestPages(t *testing.T) {
 	}, { // Test 2: Movie page by id skips search.
 		Path: "/movie?id=1", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Heat", "Al Pacino", "Stand-ins", "On screen this is <strong>Chicago</strong>",
-			"Toronto <em>701 km away</em>", "with lines to where the story says it is", "See it on the globe", "/globe?id=1",
+			"Heat", "Al Pacino", "Set in one place, filmed in another", "Set in <strong>Chicago</strong>",
+			"Toronto <em>701 km away</em>", "with lines to where the story is set", "See it on the globe", "/globe?id=1",
 			"Watch the trailer", `data-trailer="heatTrailer"`, "https://www.youtube.com/watch?v=heatTrailer",
 		},
 	}, { // Test 3: Person page renders a poster-shelf filmography with movie
@@ -329,7 +329,7 @@ func TestPages(t *testing.T) {
 			"maplibre-gl", "Los Angeles", "Venice Beach",
 			"back to the film", "/movie?id=1",
 			`"played":"Chicago"`, `id="movie-standins"`, `"km":701`,
-			"Where the camera was", "Where the story says it is",
+			"Where the camera was", "Where the story is set",
 		},
 	}, { // Test 8: Place page renders the shelf, pagination, and controls.
 		Path: "/place?q=los+angeles", WantStatus: http.StatusOK,
@@ -731,14 +731,14 @@ func TestTitlePageNamesNearbySettings(t *testing.T) {
 		WantPill   string
 		WantPlayed string
 	}{{ // Test 0: One setting renders as it always has.
-		WantLede: "On screen this is <strong>Paris</strong>.", WantPill: "Prague <em>885 km away</em>",
+		WantLede: "Set in <strong>Paris</strong>.", WantPill: "Prague <em>885 km away</em>",
 		WantPlayed: `"played":"Paris"`,
 	}, { // Test 1: Two settings name both, and the pill says where it measures to.
-		Nearby: []string{"Versailles"}, WantLede: "On screen this is <strong>Paris and Versailles</strong>.",
+		Nearby: []string{"Versailles"}, WantLede: "Set in <strong>Paris and Versailles</strong>.",
 		WantPill: "Prague <em>885 km from Paris</em>", WantPlayed: `"played":"Paris and Versailles"`,
 	}, { // Test 2: Three settings say places nearby.
 		Nearby:   []string{"Versailles", "Saint-Denis"},
-		WantLede: "On screen this is <strong>Paris and places nearby</strong>.",
+		WantLede: "Set in <strong>Paris and places nearby</strong>.",
 		WantPill: "Prague <em>885 km from Paris</em>", WantPlayed: `"played":"Paris and places nearby"`,
 	}}
 	for testNum, test := range tests {
@@ -785,7 +785,7 @@ func TestTitlePageLeadsWithArticleStandIn(t *testing.T) {
 	site := httptest.NewServer(s.Routes())
 	t.Cleanup(site.Close)
 	_, body := fetch(t, site, "/movie?id=1")
-	if !strings.Contains(body, "On screen this is <strong>Paris</strong>") {
+	if !strings.Contains(body, "Set in <strong>Paris</strong>") {
 		t.Error("page does not lead with the article's stand-in")
 	}
 	pragueAt, budapestAt := strings.Index(body, "Prague <em>"), strings.Index(body, "Budapest <em>")
