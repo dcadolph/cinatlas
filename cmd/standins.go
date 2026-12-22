@@ -69,10 +69,10 @@ func runStandIns(ctx context.Context, args []string) int {
 		counts[r.Outcome]++
 	}
 	_, err = fmt.Fprintf(os.Stdout, "titles that could hold a stand-in: %d\narticles read: %d\npairs in the data: %d\n"+
-		"  proven by an article: %d\n  read by hand: %d\nleft out, the plot goes there: %d\n"+
+		"found by the reader, to read by hand: %d\nleft out, the plot goes there: %d\n"+
 		"left out, the synopsis goes there: %d\nleft out, a more specific pair is proven: %d\n"+
-		"left out, not on TMDB: %d\n", result.Titles, result.Read, len(result.Data.Entries), counts[gather.Proven],
-		counts[gather.ByHand], counts[gather.InPlot], counts[gather.InOverview], counts[gather.Wider],
+		"left out, not on TMDB: %d\n", result.Titles, result.Read, len(result.Data.Entries), counts[gather.Found],
+		counts[gather.InPlot], counts[gather.InOverview], counts[gather.Wider],
 		counts[gather.NoTitle])
 	return outputCode(err)
 }

@@ -97,9 +97,9 @@ func TestRunOffline(t *testing.T) {
 		Wrong       []wikidata.WrongPair
 		WantOutcome map[string]Outcome
 		WantEntries int
-	}{{ // Test 0: The article proves the pair.
+	}{{ // Test 0: The article matches, and the pair waits for a person to read it.
 		Pairs: []string{"tt1 Film Q172 Q60"}, Article: played, Overview: map[string]string{"tt1": "A cop."},
-		WantOutcome: map[string]Outcome{"Toronto as New York City": Proven}, WantEntries: 1,
+		WantOutcome: map[string]Outcome{"Toronto as New York City": Found},
 	}, { // Test 1: The overview goes to the filming place.
 		Pairs: []string{"tt1 Film Q172 Q60"}, Article: played, Overview: map[string]string{"tt1": "Lost in Toronto."},
 		WantOutcome: map[string]Outcome{"Toronto as New York City": InOverview},
@@ -113,11 +113,11 @@ func TestRunOffline(t *testing.T) {
 	}, { // Test 4: A name shared with a place elsewhere vetoes nothing.
 		Pairs: []string{"tt1 Film Q1904 Q60"}, Article: "== Production ==\nOntario stood in for New York.",
 		Overview:    map[string]string{"tt1": "A spy leaves Paris."},
-		WantOutcome: map[string]Outcome{"Ontario as New York City": Proven}, WantEntries: 1,
-	}, { // Test 5: The more specific of two proven pairs stays.
+		WantOutcome: map[string]Outcome{"Ontario as New York City": Found},
+	}, { // Test 5: The more specific of two found pairs stays.
 		Pairs: []string{"tt1 Film Q172 Q60", "tt1 Film Q1066 Q60"}, Article: castle,
-		Overview: map[string]string{"tt1": "A cop."}, WantEntries: 1,
-		WantOutcome: map[string]Outcome{"Toronto as New York City": Wider, "Casa Loma as New York City": Proven},
+		Overview:    map[string]string{"tt1": "A cop."},
+		WantOutcome: map[string]Outcome{"Toronto as New York City": Wider, "Casa Loma as New York City": Found},
 	}, { // Test 6: A pair read by hand overrides the plot.
 		Pairs: []string{"tt1 Film Q172 Q60"}, Article: "== Plot ==\nShe flees to Toronto.\n" + played,
 		Overview: map[string]string{"tt1": "Lost in Toronto."}, WantEntries: 1,
@@ -202,7 +202,8 @@ func TestRunFetches(t *testing.T) {
 	defer host.Close()
 	dir := t.TempDir()
 	for range 2 {
-		g := newGatherer(Config{Dir: dir, Titles: testTitles(map[string]string{"tt1": "A cop."})})
+		g := newGatherer(Config{Dir: dir, Titles: testTitles(map[string]string{"tt1": "A cop."}),
+			Hand: []Hand{{IMDBID: "tt1", Shot: "Q172", Story: "Q60", Article: "https://en.wikipedia.org/wiki/Film"}}})
 		g.source.Wikidata, g.source.Wikipedia = host.URL, host.URL
 		g.source.Sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
 		result, err := g.run(t.Context())
@@ -211,6 +212,9 @@ func TestRunFetches(t *testing.T) {
 		}
 		if len(result.Data.Entries) != 1 || len(result.Data.Places) != 2 {
 			t.Fatalf("data = %+v", result.Data)
+		}
+		if len(result.Readings) != 1 || result.Readings[0].Words != "Toronto stood in for New York City." {
+			t.Errorf("readings = %+v, want the hand-read pair with its sentence", result.Readings)
 		}
 	}
 	if len(waits) == 0 || waits[0] != 47*time.Second {

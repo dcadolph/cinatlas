@@ -2161,12 +2161,7 @@ a.btn-ghost.devil-btn { font-size: 15px; }
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 4px 18px;
 }
-.stand-films li {
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.stand-films li { font-size: 14px; }
 .stand-year {
   color: var(--dim);
   font-variant-numeric: tabular-nums;

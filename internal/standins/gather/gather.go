@@ -1,7 +1,8 @@
 // Package gather builds the stand-in data the site reads. It lists every
 // title filmed in one place and set in another, reads each title's article
 // for words that say the one place played the other, and leaves out pairs the
-// story itself explains. Every stage keeps its answers in a work folder, so a
+// story itself explains. What it finds is for a person to read: only pairs on
+// the hand-read list reach the data. Every stage keeps its answers in a work folder, so a
 // stopped run picks up where it left off, and an empty folder starts afresh.
 package gather
 
@@ -67,9 +68,10 @@ type Config struct {
 type Outcome string
 
 const (
-	// Proven marks a pair in the data.
-	Proven Outcome = "proven"
-	// ByHand marks a pair in the data because it is on the hand-read list.
+	// Found marks a pair the reader found and nobody has read yet. It stays
+	// out of the data.
+	Found Outcome = "found"
+	// ByHand marks a pair on the hand-read list, the only kind in the data.
 	ByHand Outcome = "hand"
 	// InPlot marks a pair left out because the plot names the filming place.
 	InPlot Outcome = "plot"
@@ -199,11 +201,16 @@ func (g *gatherer) run(ctx context.Context) (*Result, error) {
 // ones found by reading, ordered by title and places.
 func (g *gatherer) withHand(matches []match) []match {
 	for _, h := range g.Hand {
+		var words string
 		matches = slices.DeleteFunc(matches, func(m match) bool {
-			return m.title.imdbID == h.IMDBID && m.shot == h.Shot && m.story == h.Story
+			same := m.title.imdbID == h.IMDBID && m.shot == h.Shot && m.story == h.Story
+			if same {
+				words = m.words
+			}
+			return same
 		})
 		matches = append(matches, match{
-			candidate: candidate{shot: h.Shot, story: h.Story}, outcome: ByHand, link: h.Article,
+			candidate: candidate{shot: h.Shot, story: h.Story}, outcome: ByHand, link: h.Article, words: words,
 			title: title{imdbID: h.IMDBID, article: h.Article},
 		})
 	}
@@ -227,7 +234,7 @@ func (g *gatherer) lookUp(ctx context.Context, places atlas, matches []match) (m
 	inside := places.insideNames()
 	for i := range matches {
 		m := &matches[i]
-		if m.outcome != Proven && m.outcome != ByHand {
+		if m.outcome != Found && m.outcome != ByHand {
 			continue
 		}
 		id := m.title.imdbID
@@ -249,7 +256,7 @@ func (g *gatherer) lookUp(ctx context.Context, places atlas, matches []match) (m
 		switch {
 		case movie == nil:
 			m.outcome = NoTitle
-		case m.outcome == Proven && wikipedia.NamesPlace(movie.Overview, inside(m.shot, m.title.shots)...):
+		case m.outcome == Found && wikipedia.NamesPlace(movie.Overview, inside(m.shot, m.title.shots)...):
 			m.outcome = InOverview
 		}
 	}
@@ -259,10 +266,10 @@ func (g *gatherer) lookUp(ctx context.Context, places atlas, matches []match) (m
 // markWider turns away each match whose title proves a pair at least as
 // specific on both sides.
 func (m atlas) markWider(matches []match) {
-	stands := func(o Outcome) bool { return o == Proven || o == ByHand }
+	stands := func(o Outcome) bool { return o == Found || o == ByHand }
 	for i := range matches {
 		a := &matches[i]
-		if a.outcome != Proven {
+		if a.outcome != Found {
 			continue
 		}
 		if slices.ContainsFunc(matches, func(b match) bool {
@@ -289,7 +296,7 @@ func (g *gatherer) data(ctx context.Context, places atlas, matches []match,
 	var data standins.Data
 	var named, holders []string
 	for _, m := range matches {
-		if m.outcome != Proven && m.outcome != ByHand {
+		if m.outcome != ByHand {
 			continue
 		}
 		for _, item := range []string{m.shot, m.story} {

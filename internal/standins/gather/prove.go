@@ -149,7 +149,7 @@ func (g *gatherer) readTitle(places atlas, inside namesInside, article *wikipedi
 		if !ok {
 			continue
 		}
-		outcome := Proven
+		outcome := Found
 		if article.PlotNames(inside(c.shot, j.shots)...) {
 			outcome = InPlot
 		}

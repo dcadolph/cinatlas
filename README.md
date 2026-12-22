@@ -98,7 +98,8 @@ output marks the services you already have. Availability comes from TMDB's
 JustWatch-backed data and rotates as licensing windows change, so it is cached
 for 6 hours instead of the usual 24.
 
-The website calls a place a stand-in only when a title's article says so. `/doubles`
+The website calls a place a stand-in only when a title's article says so and a person has
+read it there. `/doubles`
 leads with those proven pairs and folds the rest below them, and title pages, globes,
 and `where` show proven pairs alone.
 
@@ -118,10 +119,10 @@ thin sits out until it passes again.
 
 `cinatlas standins --work <folder>` rebuilds the stand-ins the site ships with.
 It lists every title filmed in one place and set in another, reads each title's
-English Wikipedia article, and keeps a pair only when the article says the one
-place played the other and neither the plot nor the synopsis goes to the filming
-place. The few read by hand live in `proven_standins` in
-`internal/web/prompts.toml`. A stopped run picks up from its work folder, and an
+English Wikipedia article, and finds the pairs whose article says the one place
+played the other while neither the plot nor the synopsis goes to the filming
+place. Those are for a person to read. Only the pairs in `proven_standins` in
+`internal/web/prompts.toml`, each read by hand, reach the site. A stopped run picks up from its work folder, and an
 empty folder starts afresh. The first run reads several thousand articles at the
 pace Wikipedia allows. It writes every matched sentence to `review.tsv` in the
 folder, so a person can check them.
