@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/standins/gather"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -307,6 +309,11 @@ type promptSlot struct {
 	Suffix string
 	// Fixed is the slot's original subject, shown when no subject passes.
 	Fixed promptEntry
+	// Reverse reports that a stand-ins slot asks what played the place.
+	Reverse bool
+	// Spare is the place a stand-ins slot falls back to while it asks the
+	// place question instead. It is empty on every other slot.
+	Spare promptEntry
 }
 
 // homePromptSlots lists the slots in the order the home page shows them.
@@ -314,13 +321,14 @@ var homePromptSlots = [promptSlots]promptSlot{
 	{Key: "place", Before: "What was shot in ", After: "?", Path: "/place",
 		Fixed: promptEntry{Name: "Wadi Rum"}},
 	{Key: "stood_in", Before: "What has ", After: " pretended to be?", Path: "/doubles",
-		Fixed: promptEntry{Name: "Vancouver"}},
+		Fixed: promptEntry{Name: "Vancouver"}, Spare: promptEntry{Name: "Iceland"}},
 	{Key: "played_by", Before: "Which cities have played ", After: "?", Path: "/doubles",
-		Suffix: "&reverse=1", Fixed: promptEntry{Name: "New York", Query: "New York City"}},
+		Suffix: "&reverse=1", Fixed: promptEntry{Name: "New York", Query: "New York City"},
+		Reverse: true, Spare: promptEntry{Name: "Dubrovnik"}},
 	{Key: "person", Before: "Everywhere ", After: " has filmed", Path: "/globe",
 		Fixed: promptEntry{Name: "Bryan Cranston"}},
 	{Key: "title", Before: "Where was ", After: " really filmed?", Path: "/movie",
-		Fixed: promptEntry{Name: "Fargo"}},
+		Fixed: promptEntry{Name: "Saving Private Ryan"}},
 }
 
 // homePrompt is one prompt as the home page renders it.
@@ -345,10 +353,39 @@ func (sl promptSlot) render(e promptEntry) homePrompt {
 	}
 }
 
+// provenSlots returns the slots and pools the board runs on. A stand-ins slot
+// keeps only the places with enough proven pairs, and while fewer than
+// floorStandInPool have them it asks the place question instead.
+func provenSlots(pools [promptSlots][]promptEntry, stands *standins.Set) ([promptSlots]promptSlot,
+	[promptSlots][]promptEntry) {
+	slots := homePromptSlots
+	for i, sl := range slots {
+		if sl.Spare.Name == "" {
+			continue
+		}
+		var proven []promptEntry
+		for _, e := range pools[i] {
+			if standInsMeetFloor(stands.Count(placeName(e.query()), sl.Reverse)) {
+				proven = append(proven, e)
+			}
+		}
+		if len(proven) < floorStandInPool {
+			slots[i], pools[i] = homePromptSlots[0], pools[0]
+			slots[i].Fixed = sl.Spare
+			continue
+		}
+		pools[i] = proven
+		if !slices.Contains(proven, sl.Fixed) {
+			slots[i].Fixed = proven[0]
+		}
+	}
+	return slots, pools
+}
+
 // fixedPrompts returns every slot's original prompt.
-func fixedPrompts() []homePrompt {
+func fixedPrompts(slots [promptSlots]promptSlot) []homePrompt {
 	out := make([]homePrompt, 0, promptSlots)
-	for _, sl := range homePromptSlots {
+	for _, sl := range slots {
 		out = append(out, sl.render(sl.Fixed))
 	}
 	return out
@@ -358,6 +395,8 @@ func fixedPrompts() []homePrompt {
 // day keeps its prompts across restarts and a slot never repeats a subject
 // within promptGapDays.
 type promptBoard struct {
+	// slots are the questions the board asks, in page order.
+	slots [promptSlots]promptSlot
 	// pools are the subjects each slot draws from.
 	pools [promptSlots][]promptEntry
 	// zone is the time zone whose midnight turns the prompts over.
@@ -375,14 +414,17 @@ type promptBoard struct {
 	history map[string][promptSlots]string
 }
 
-// newPromptBoard returns a board over the given pools with an empty history.
-func newPromptBoard(pools promptPools, log *slog.Logger) (*promptBoard, error) {
+// newPromptBoard returns a board asking slots about the subjects in pools,
+// with an empty history.
+func newPromptBoard(slots [promptSlots]promptSlot, pools [promptSlots][]promptEntry,
+	log *slog.Logger) (*promptBoard, error) {
 	zone, err := time.LoadLocation(promptZone)
 	if err != nil {
 		return nil, fmt.Errorf("prompt zone load failed: %w", err)
 	}
 	return &promptBoard{
-		pools:   pools.bySlot(),
+		slots:   slots,
+		pools:   pools,
 		zone:    zone,
 		log:     log,
 		history: make(map[string][promptSlots]string),
@@ -434,7 +476,7 @@ func (b *promptBoard) today(now time.Time) []homePrompt {
 	names, ok := b.history[day]
 	if !ok {
 		if b.passed == nil {
-			return fixedPrompts()
+			return fixedPrompts(b.slots)
 		}
 		names = b.pick(now)
 		b.history[day] = names
@@ -444,7 +486,7 @@ func (b *promptBoard) today(now time.Time) []homePrompt {
 		}
 	}
 	out := make([]homePrompt, 0, promptSlots)
-	for slot, sl := range homePromptSlots {
+	for slot, sl := range b.slots {
 		entry := sl.Fixed
 		for _, e := range b.pools[slot] {
 			if e.Name == names[slot] {
@@ -458,18 +500,26 @@ func (b *promptBoard) today(now time.Time) []homePrompt {
 }
 
 // pick chooses now's subject for every slot from the subjects that passed
-// the latest check and have not shown in the slot within promptGapDays. The
+// the latest check and that no slot asking the same question has shown within
+// promptGapDays. The
 // order is a hash of the day, slot, and name, so a day's pick depends only
 // on the date and what came before it. A slot with no such subject takes
 // its original one. The caller holds mu.
 func (b *promptBoard) pick(now time.Time) [promptSlots]string {
 	day := b.day(now)
 	var names [promptSlots]string
-	for slot, sl := range homePromptSlots {
+	for slot, sl := range b.slots {
 		recent := make(map[string]bool)
 		for d := 1; d < promptGapDays; d++ {
 			if past, ok := b.history[b.day(now.AddDate(0, 0, -d))]; ok {
-				recent[past[slot]] = true
+				for other, o := range b.slots {
+					recent[past[other]] = recent[past[other]] || o.Key == sl.Key
+				}
+			}
+		}
+		for other := range slot {
+			if b.slots[other].Key == sl.Key {
+				recent[names[other]] = true
 			}
 		}
 		names[slot] = sl.Fixed.Name

@@ -673,7 +673,7 @@
         byName[p.name] = p;
         played.push(p);
       }
-      p.shots.push({ name: st.shot.name, km: st.km, from: st.nearby && st.nearby.length ? st.played.name : "" });
+      p.shots.push({ name: st.shot.name, km: st.km });
       var shot = shotByName[st.shot.name];
       if (!shot) {
         shot = { name: st.shot.name, lat: st.shot.latitude, lon: st.shot.longitude, dir: [0, 0] };
@@ -1571,7 +1571,7 @@
     if (pin.played) {
       var played = document.createElement("div");
       played.className = "played";
-      played.textContent = "The story is set in " + pin.played + ".";
+      played.textContent = "On screen this is " + pin.played + ".";
       box.appendChild(played);
     }
     var links = document.createElement("div");
@@ -1605,14 +1605,14 @@
     box.appendChild(note);
     var lead = document.createElement("div");
     lead.className = "film";
-    lead.textContent = "Also filmed in:";
+    lead.textContent = "The camera was really here:";
     box.appendChild(lead);
     box.appendChild(bulletList(p.shots.map(function (s) {
       var line = document.createElement("span");
       line.appendChild(document.createTextNode(s.name));
       var far = document.createElement("span");
       far.className = "pile-place";
-      far.textContent = " · " + Math.round(s.km).toLocaleString("en-US") + (s.from ? " km from " + s.from : " km away");
+      far.textContent = " · " + Math.round(s.km).toLocaleString("en-US") + " km away";
       line.appendChild(far);
       return line;
     })));

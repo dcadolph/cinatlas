@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,11 +14,6 @@ import (
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/throttle"
 )
-
-// minTitleStandIns is how many filming places a title page must show
-// playing somewhere other than themselves for "Where was it really filmed?"
-// to ask about it. The page floors themselves are in floors.go.
-const minTitleStandIns = 1
 
 const (
 	// promptCheckPause spaces prompt checks apart, as warm pages are, so a
@@ -99,18 +95,25 @@ func (s *Server) CheckPrompts(ctx context.Context) {
 	s.auditPlaces(ctx)
 	var passed [promptSlots]map[string]bool
 	for slot, entries := range s.prompts.pools {
+		key := s.prompts.slots[slot].Key
+		// A slot asking the same question as an earlier one draws on the same
+		// subjects, so its check is already done.
+		if same := slices.IndexFunc(s.prompts.slots[:slot], func(sl promptSlot) bool { return sl.Key == key }); same >= 0 {
+			passed[slot] = passed[same]
+			continue
+		}
 		passed[slot] = make(map[string]bool, len(entries))
 		for _, e := range entries {
 			if ctx.Err() != nil {
 				return
 			}
-			verdict, err := s.checkPromptPatiently(ctx, slot, e, promptBusyWait)
+			verdict, err := s.checkPromptPatiently(ctx, key, e, promptBusyWait)
 			switch {
 			case err != nil:
-				s.log.Warn("prompt check failed", "slot", homePromptSlots[slot].Key,
+				s.log.Warn("prompt check failed", "slot", key,
 					"subject", e.Name, "err", err)
 			case !verdict.Pass:
-				s.log.Info("prompt sits out", "slot", homePromptSlots[slot].Key,
+				s.log.Info("prompt sits out", "slot", key,
 					"subject", e.Name, "shows", verdict.Detail)
 			default:
 				passed[slot][e.Name] = true
@@ -131,10 +134,10 @@ func (s *Server) CheckPrompts(ctx context.Context) {
 // checkPromptPatiently checks one subject, asking again after wait each time
 // a throttled source turns the check away as too busy, up to promptBusyTries
 // times.
-func (s *Server) checkPromptPatiently(ctx context.Context, slot int, e promptEntry,
+func (s *Server) checkPromptPatiently(ctx context.Context, key string, e promptEntry,
 	wait time.Duration) (promptVerdict, error) {
 	for try := 1; ; try++ {
-		verdict, err := s.checkPrompt(ctx, slot, e)
+		verdict, err := s.checkPrompt(ctx, key, e)
 		if !errors.Is(err, throttle.ErrBusy) || try == promptBusyTries {
 			return verdict, err
 		}
@@ -146,21 +149,22 @@ func (s *Server) checkPromptPatiently(ctx context.Context, slot int, e promptEnt
 	}
 }
 
-// checkPrompt measures one subject's page against its slot's minimum.
-func (s *Server) checkPrompt(ctx context.Context, slot int, e promptEntry) (promptVerdict, error) {
-	switch homePromptSlots[slot].Key {
+// checkPrompt measures one subject's page against the minimum of the slot
+// key names.
+func (s *Server) checkPrompt(ctx context.Context, key string, e promptEntry) (promptVerdict, error) {
+	switch key {
 	case "place":
 		return s.checkPlace(ctx, e.query())
 	case "stood_in":
-		return s.checkDoubles(ctx, e.query(), false)
+		return s.checkDoubles(e.query(), false), nil
 	case "played_by":
-		return s.checkDoubles(ctx, e.query(), true)
+		return s.checkDoubles(e.query(), true), nil
 	case "person":
 		return s.checkPerson(ctx, e.query())
 	case "title":
 		return s.checkTitle(ctx, e.query())
 	}
-	return promptVerdict{}, fmt.Errorf("unknown prompt slot %d", slot)
+	return promptVerdict{}, fmt.Errorf("unknown prompt slot %q", key)
 }
 
 // checkPlace counts the films the place page lists that a source confirms
@@ -177,26 +181,15 @@ func (s *Server) checkPlace(ctx context.Context, query string) (promptVerdict, e
 	}, nil
 }
 
-// checkDoubles counts the different places the stand-ins page names: the
-// places the subject played, or with reverse, the places that played it.
-func (s *Server) checkDoubles(ctx context.Context, query string, reverse bool) (promptVerdict, error) {
-	stands, err := s.locator.Doubles(ctx, placeName(query), reverse)
-	if err != nil {
-		return promptVerdict{}, fmt.Errorf("doubles lookup failed: %w", err)
-	}
-	places := make(map[string]bool, len(stands))
-	for _, st := range stands {
-		if reverse {
-			places[st.Shot] = true
-		} else {
-			places[st.Played] = true
-		}
-	}
+// checkDoubles counts the proven pairs the stand-ins page shows for a place:
+// those filmed there, or with reverse, those set there.
+func (s *Server) checkDoubles(query string, reverse bool) promptVerdict {
+	pairs := s.stands.Count(placeName(query), reverse)
 	return promptVerdict{
-		Pass:   standInsMeetFloor(len(places)),
-		Score:  len(places),
-		Detail: fmt.Sprintf("%d places", len(places)),
-	}, nil
+		Pass:   standInsMeetFloor(pairs),
+		Score:  pairs,
+		Detail: fmt.Sprintf("%d proven pairs", pairs),
+	}
 }
 
 // checkPerson counts the titles on the person's focused globe that have a
@@ -275,8 +268,8 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 	}, nil
 }
 
-// checkTitle counts the confirmed filming places the title page lists and
-// those that played somewhere else. It resolves the title the way the movie page does.
+// checkTitle counts the confirmed filming places the title page lists and its
+// proven stand-ins. It resolves the title the way the movie page does.
 // A title not yet released or too explicit for the general pages sits out,
 // whatever its page shows.
 func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, error) {
@@ -309,9 +302,10 @@ func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, e
 		return promptVerdict{}, fmt.Errorf("title places lookup failed: %w", err)
 	}
 	located = locate.Confirmed(located)
+	proven := len(s.stands.For(movie.IMDBID))
 	return promptVerdict{
-		Pass:   titleMeetsFloor(located) && len(located.StandIns) >= minTitleStandIns,
+		Pass:   titleMeetsFloor(located) && proven > 0,
 		Score:  len(located.Filming),
-		Detail: fmt.Sprintf("%d places, %d stand-ins", len(located.Filming), len(located.StandIns)),
+		Detail: fmt.Sprintf("%d places, %d stand-ins", len(located.Filming), proven),
 	}, nil
 }

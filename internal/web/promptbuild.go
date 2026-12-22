@@ -89,8 +89,8 @@ func (s *Server) BuildPromptPools(ctx context.Context, progress func(string)) ([
 // buildCheck checks one candidate and reports it to progress. A failed check
 // leaves the candidate out, as a subject that sits out would be.
 func (s *Server) buildCheck(ctx context.Context, slot int, e promptEntry, progress func(string)) promptVerdict {
-	verdict, err := s.checkPromptPatiently(ctx, slot, e, promptBusyWait)
 	key := homePromptSlots[slot].Key
+	verdict, err := s.checkPromptPatiently(ctx, key, e, promptBusyWait)
 	switch {
 	case err != nil:
 		progress(fmt.Sprintf("%s %s: check failed: %v", key, e.Name, err))
@@ -120,14 +120,14 @@ func (s *Server) buildPlaces(ctx context.Context, progress func(string)) ([]prom
 	return withFixed(kept, 0), nil
 }
 
-// buildDoubles ranks the home globe cities by how many places their
-// stand-ins page names in the slot's direction and keeps the best that pass.
+// buildDoubles ranks the home globe cities by how many proven pairs
+// their stand-ins page shows in the slot's direction and keeps the best that pass.
 func (s *Server) buildDoubles(ctx context.Context, slot int, progress func(string)) ([]promptEntry, error) {
 	type scored struct {
 		// entry is the candidate city.
 		entry promptEntry
-		// places is how many places its page names.
-		places int
+		// pairs is how many proven pairs its page shows.
+		pairs int
 	}
 	var passed []scored
 	for _, spot := range homePool() {
@@ -143,10 +143,10 @@ func (s *Server) buildDoubles(ctx context.Context, slot int, progress func(strin
 		}
 		verdict := s.buildCheck(ctx, slot, e, progress)
 		if verdict.Pass {
-			passed = append(passed, scored{entry: e, places: verdict.Score})
+			passed = append(passed, scored{entry: e, pairs: verdict.Score})
 		}
 	}
-	sort.SliceStable(passed, func(i, j int) bool { return passed[i].places > passed[j].places })
+	sort.SliceStable(passed, func(i, j int) bool { return passed[i].pairs > passed[j].pairs })
 	kept := make([]promptEntry, 0, buildDoublesPool)
 	for _, p := range passed[:min(len(passed), buildDoublesPool)] {
 		kept = append(kept, p.entry)

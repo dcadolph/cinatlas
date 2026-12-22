@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -410,41 +409,35 @@ func TestLocateShotIn(t *testing.T) {
 	}
 }
 
-// TestWithoutDropped checks that dropped places leave the filming list and
-// the stand-ins, that a place only set there moves to the settings once, and
+// TestWithoutDropped checks that dropped places leave the filming list, that a place only set there moves to the settings once, and
 // that a wrong place does not.
 func TestWithoutDropped(t *testing.T) {
 	t.Parallel()
 	la := model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24)
 	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
-	chicago := model.ResolvedLocation("Chicago", "wikidata", 41.88, -87.63)
 	base := &Located{
-		Filming:  []model.Location{la, toronto},
-		SetIn:    []model.Location{model.UnresolvedLocation("Los Angeles", "wikidata")},
-		StandIns: []model.StandIn{{Shot: toronto, Played: chicago, KM: 701}},
+		Filming: []model.Location{la, toronto},
+		SetIn:   []model.Location{model.UnresolvedLocation("Los Angeles", "wikidata")},
 	}
 	tests := []struct {
-		Drops      []wikidata.Dropped
-		WantFilm   []string
-		WantSetIn  []string
-		WantStands int
-	}{{ // Test 0: A set-only place moves to the settings and takes its stand-in.
+		Drops     []wikidata.Dropped
+		WantFilm  []string
+		WantSetIn []string
+	}{{ // Test 0: A set-only place moves to the settings.
 		Drops:     []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropSet}},
 		WantFilm:  []string{"Los Angeles"},
 		WantSetIn: []string{"Los Angeles", "Toronto"},
 	}, { // Test 1: A set-only place already among the settings is not added twice.
-		Drops:      []wikidata.Dropped{{Label: "los angeles", Why: wikidata.DropSet}},
-		WantFilm:   []string{"Toronto"},
-		WantSetIn:  []string{"Los Angeles"},
-		WantStands: 1,
+		Drops:     []wikidata.Dropped{{Label: "los angeles", Why: wikidata.DropSet}},
+		WantFilm:  []string{"Toronto"},
+		WantSetIn: []string{"Los Angeles"},
 	}, { // Test 2: A wrong place leaves and goes nowhere.
 		Drops:     []wikidata.Dropped{{Label: "Toronto", Why: wikidata.DropWrong}},
 		WantFilm:  []string{"Los Angeles"},
 		WantSetIn: []string{"Los Angeles"},
 	}, { // Test 3: Nothing dropped changes nothing.
-		WantFilm:   []string{"Los Angeles", "Toronto"},
-		WantSetIn:  []string{"Los Angeles"},
-		WantStands: 1,
+		WantFilm:  []string{"Los Angeles", "Toronto"},
+		WantSetIn: []string{"Los Angeles"},
 	}}
 	names := func(locs []model.Location) []string {
 		var out []string
@@ -463,10 +456,7 @@ func TestWithoutDropped(t *testing.T) {
 			if diff := cmp.Diff(test.WantSetIn, names(got.SetIn)); diff != "" {
 				t.Errorf("settings mismatch (-want +got):\n%s", diff)
 			}
-			if len(got.StandIns) != test.WantStands {
-				t.Errorf("stand-ins = %d, want %d", len(got.StandIns), test.WantStands)
-			}
-			if len(base.Filming) != 2 || len(base.SetIn) != 1 || len(base.StandIns) != 1 {
+			if len(base.Filming) != 2 || len(base.SetIn) != 1 {
 				t.Errorf("the original changed: %+v", base)
 			}
 		})
@@ -479,21 +469,18 @@ func TestConfirmed(t *testing.T) {
 	t.Parallel()
 	la := model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24)
 	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
-	chicago := model.ResolvedLocation("Chicago", "wikidata", 41.88, -87.63)
 	base := Located{
-		Filming:  []model.Location{la, toronto},
-		StandIns: []model.StandIn{{Shot: toronto, Played: chicago, KM: 701}},
+		Filming: []model.Location{la, toronto},
 	}
 	tests := []struct {
 		Unconfirmed []string
 		WantFilm    []string
-		WantStands  int
-	}{{ // Test 0: An unconfirmed place takes its stand-in with it.
+	}{{ // Test 0: An unconfirmed place leaves.
 		Unconfirmed: []string{"Toronto"}, WantFilm: []string{"Los Angeles"},
-	}, { // Test 1: An unconfirmed place with no stand-in leaves alone.
-		Unconfirmed: []string{"Los Angeles"}, WantFilm: []string{"Toronto"}, WantStands: 1,
+	}, { // Test 1: An unconfirmed place leaves alone.
+		Unconfirmed: []string{"Los Angeles"}, WantFilm: []string{"Toronto"},
 	}, { // Test 2: Nothing unconfirmed changes nothing.
-		WantFilm: []string{"Los Angeles", "Toronto"}, WantStands: 1,
+		WantFilm: []string{"Los Angeles", "Toronto"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -508,9 +495,6 @@ func TestConfirmed(t *testing.T) {
 			if diff := cmp.Diff(test.WantFilm, film); diff != "" {
 				t.Errorf("filming mismatch (-want +got):\n%s", diff)
 			}
-			if len(got.StandIns) != test.WantStands {
-				t.Errorf("kept %d stand-ins, want %d", len(got.StandIns), test.WantStands)
-			}
 			if len(got.Unconfirmed) != 0 {
 				t.Errorf("still unconfirmed: %v", got.Unconfirmed)
 			}
@@ -518,65 +502,5 @@ func TestConfirmed(t *testing.T) {
 	}
 	if Confirmed(nil) != nil {
 		t.Error("Confirmed(nil) is not nil")
-	}
-}
-
-// TestEvidenceFirst checks stand-ins line up article first, then recorded,
-// then unconfirmed, each group in its own order.
-func TestEvidenceFirst(t *testing.T) {
-	t.Parallel()
-	prague := model.Location{Name: "Prague", Source: "wikipedia"}
-	budapest := model.Location{Name: "Budapest", Source: "wikidata"}
-	montreal := model.Location{Name: "Montreal", Source: "wikipedia"}
-	paris := model.Location{Name: "Paris"}
-	tests := []struct {
-		In         *Located
-		WantShots  []string
-		WantLedArt bool
-	}{{ // Test 0: The article's pair moves ahead of a recorded one.
-		In: &Located{Filming: []model.Location{budapest, prague},
-			StandIns: []model.StandIn{{Shot: budapest, Played: paris}, {Shot: prague, Played: paris}}},
-		WantShots: []string{"Prague", "Budapest"}, WantLedArt: true,
-	}, { // Test 1: An unconfirmed article pair falls behind a recorded one.
-		In: &Located{Filming: []model.Location{prague, budapest}, Unconfirmed: []string{"Prague"},
-			StandIns: []model.StandIn{{Shot: prague, Played: paris}, {Shot: budapest, Played: paris}}},
-		WantShots: []string{"Budapest", "Prague"},
-	}, { // Test 2: Two article pairs keep their order.
-		In: &Located{Filming: []model.Location{montreal, prague},
-			StandIns: []model.StandIn{{Shot: montreal, Played: paris}, {Shot: prague, Played: paris}}},
-		WantShots: []string{"Montreal", "Prague"}, WantLedArt: true,
-	}, { // Test 3: A lone recorded pair leads without article evidence.
-		In: &Located{Filming: []model.Location{budapest},
-			StandIns: []model.StandIn{{Shot: budapest, Played: paris}}},
-		WantShots: []string{"Budapest"},
-	}, { // Test 4: A lone unconfirmed article pair is not article led.
-		In: &Located{Filming: []model.Location{prague}, Unconfirmed: []string{"prague"},
-			StandIns: []model.StandIn{{Shot: prague, Played: paris}}},
-		WantShots: []string{"Prague"},
-	}, { // Test 5: No stand-ins.
-		In: &Located{Filming: []model.Location{prague}},
-	}}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			before := slices.Clone(test.In.StandIns)
-			got := EvidenceFirst(test.In)
-			var shots []string
-			for _, st := range got.StandIns {
-				shots = append(shots, st.Shot.Name)
-			}
-			if diff := cmp.Diff(test.WantShots, shots); diff != "" {
-				t.Errorf("order mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(before, test.In.StandIns); diff != "" {
-				t.Errorf("input changed (-want +got):\n%s", diff)
-			}
-			if got := ArticleLed(test.In); got != test.WantLedArt {
-				t.Errorf("ArticleLed = %v, want %v", got, test.WantLedArt)
-			}
-		})
-	}
-	if EvidenceFirst(nil) != nil || ArticleLed(nil) {
-		t.Error("nil located is not left alone")
 	}
 }

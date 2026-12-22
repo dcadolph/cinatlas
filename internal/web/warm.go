@@ -27,7 +27,7 @@ const (
 func warmPages(now time.Time, prompts []homePrompt) []string {
 	pages := []string{
 		"/",
-		"/doubles?q=Malta",
+		"/doubles?q=Berlin",
 		"/doubles?q=Toronto",
 	}
 	for _, p := range prompts {

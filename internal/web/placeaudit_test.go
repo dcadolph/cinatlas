@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
@@ -289,44 +289,6 @@ func TestSurpriseShelf(t *testing.T) {
 	}
 }
 
-// TestArticleSurprise checks a surprise needs a stand-in shot at a place the
-// title's article names.
-func TestArticleSurprise(t *testing.T) {
-	t.Parallel()
-	toronto := model.Location{Name: "Toronto", Source: "wikipedia"}
-	recorded := model.Location{Name: "Toronto", Source: "wikidata"}
-	boston := model.Location{Name: "Boston"}
-	montreal := model.Location{Name: "Montreal", Source: "wikidata"}
-	tests := []struct {
-		In         *locate.Located
-		WantResult bool
-	}{{ // Test 0: The article names where it was shot.
-		In: &locate.Located{Filming: []model.Location{toronto},
-			StandIns: []model.StandIn{{Shot: toronto, Played: boston}}}, WantResult: true,
-	}, { // Test 1: Only Wikidata records it.
-		In: &locate.Located{Filming: []model.Location{recorded},
-			StandIns: []model.StandIn{{Shot: recorded, Played: boston}}},
-	}, { // Test 2: The article names a place that played itself.
-		In: &locate.Located{Filming: []model.Location{toronto}},
-	}, { // Test 3: The article's pair is not first but the page leads with it.
-		In: &locate.Located{Filming: []model.Location{montreal, toronto},
-			StandIns: []model.StandIn{{Shot: montreal, Played: boston}, {Shot: toronto, Played: boston}}},
-		WantResult: true,
-	}, { // Test 4: The article's pair is unconfirmed.
-		In: &locate.Located{Filming: []model.Location{montreal, toronto}, Unconfirmed: []string{"Toronto"},
-			StandIns: []model.StandIn{{Shot: toronto, Played: boston}, {Shot: montreal, Played: boston}}},
-	}, { // Test 5: Nothing located.
-	}}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			if got := articleSurprise(test.In); got != test.WantResult {
-				t.Errorf("articleSurprise = %v, want %v", got, test.WantResult)
-			}
-		})
-	}
-}
-
 // TestSubjectsChecked checks a finished check wakes the shelf build once,
 // however many finish before it runs, and never blocks.
 func TestSubjectsChecked(t *testing.T) {
@@ -410,35 +372,59 @@ func TestSurpriseDue(t *testing.T) {
 	}
 }
 
-// TestShelfTitlesSettled checks a surprise pick settles only when there were
-// subjects and every title it checked came back in full.
-func TestShelfTitlesSettled(t *testing.T) {
+// TestShelfSurpriseSettled checks a surprise pick settles only when every
+// title it checked came back in full.
+func TestShelfSurpriseSettled(t *testing.T) {
 	t.Parallel()
-	heat := []promptEntry{{Name: "Heat"}}
 	tests := []struct {
-		Entries     []promptEntry
+		Data        standins.Data
 		Err         error
 		Partial     bool
 		WantSettled bool
-	}{{  // Test 0: No subjects yet, before the first check.
+	}{{ // Test 0: Nothing proven leaves nothing to retry.
+		WantSettled: true,
 	}, { // Test 1: Every title checked in full.
-		Entries: heat, WantSettled: true,
+		Data: heatStands(), WantSettled: true,
 	}, { // Test 2: A Wikipedia source failed, so the answer was partial.
-		Entries: heat, Partial: true,
+		Data: heatStands(), Partial: true,
 	}, { // Test 3: The lookup failed outright.
-		Entries: heat, Err: errors.New("throttle: host too busy"),
-	}, { // Test 4: The subject has no title, which a retry cannot change.
-		Entries: []promptEntry{{Name: "zzz"}}, WantSettled: true,
+		Data: heatStands(), Err: errors.New("throttle: host too busy"),
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			s := newTestServer(t)
+			s.stands = testStands(t, test.Data)
 			s.locator = testAtlas{calls: new(atomic.Int32), err: test.Err, partial: test.Partial}
-			_, settled := s.shelfTitles(t.Context(), test.Entries)
-			if settled != test.WantSettled {
+			if _, settled := s.shelfSurprise(t.Context(), "2026-12-22"); settled != test.WantSettled {
 				t.Errorf("settled = %v, want %v", settled, test.WantSettled)
 			}
 		})
+	}
+}
+
+// TestSurpriseCandidates checks the shelf draws each proven film once, never
+// a series, in an order that turns with the day.
+func TestSurpriseCandidates(t *testing.T) {
+	t.Parallel()
+	data := heatStands()
+	data.Entries = nil
+	for i := range 20 {
+		data.Entries = append(data.Entries, standins.Entry{IMDBID: fmt.Sprintf("tt%d", i+1), TMDBID: i + 1,
+			Title: "Film", Shot: "Q172", Story: "Q1297"})
+	}
+	data.Entries = append(data.Entries, data.Entries[0],
+		standins.Entry{IMDBID: "tt99", TMDBID: 99, Title: "Show", Media: model.MediaTV, Shot: "Q172", Story: "Q1297"})
+	s := newTestServer(t)
+	s.stands = testStands(t, data)
+	first, again, next := s.surpriseCandidates("d1"), s.surpriseCandidates("d1"), s.surpriseCandidates("d2")
+	if len(first) != 20 {
+		t.Errorf("%d candidates, want 20", len(first))
+	}
+	if diff := cmp.Diff(first, again); diff != "" {
+		t.Errorf("a day's order changed (-want +got):\n%s", diff)
+	}
+	if cmp.Equal(first, next) {
+		t.Error("the order did not turn with the day")
 	}
 }

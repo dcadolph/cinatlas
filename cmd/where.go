@@ -9,6 +9,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/render"
+	"github.com/dcadolph/cinatlas/internal/standins"
 )
 
 // runWhere reports where a movie was filmed and where its story is set.
@@ -43,8 +44,8 @@ func runWhere(ctx context.Context, args []string) int {
 	} else {
 		movie.Locations = located.Filming
 		movie.SetIn = located.SetIn
-		movie.StandIns = located.StandIns
 	}
+	standins.Default().Attach(movie)
 	result := whereResult(movie)
 	if opt.JSON {
 		return emit(result, opt.Pretty)

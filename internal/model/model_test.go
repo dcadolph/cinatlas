@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 // TestTagOwnership checks service matching, the tagged count, and that
@@ -391,25 +393,28 @@ func TestCreditRoleFor(t *testing.T) {
 	}
 }
 
-// TestStandInStory checks how a stand-in names the place on screen.
-func TestStandInStory(t *testing.T) {
+// TestDisguises checks a title's stand-ins group by the place they played.
+func TestDisguises(t *testing.T) {
 	t.Parallel()
+	stand := func(shot, played string) StandIn {
+		return StandIn{Shot: Location{Name: shot}, Played: Location{Name: played}}
+	}
+	aspen, belfast, coast := stand("Park City", "Aspen"), stand("Dublin", "Belfast"), stand("Breckenridge", "Aspen")
 	tests := []struct {
-		WantStory string
-		Nearby    []string
-	}{{ // Test 0: One setting names the played place alone.
-		WantStory: "Paris",
-	}, { // Test 1: Two settings name both, the played place first.
-		Nearby: []string{"Versailles"}, WantStory: "Paris and Versailles",
-	}, { // Test 2: Three or more settings name the played place and places nearby.
-		Nearby: []string{"Versailles", "Saint-Denis"}, WantStory: "Paris and places nearby",
+		In         []StandIn
+		WantResult []Disguise
+	}{{  // Test 0: Nothing proven.
+	}, { // Test 1: Two places played Aspen and one played Belfast.
+		In: []StandIn{aspen, belfast, coast},
+		WantResult: []Disguise{
+			{Story: "Aspen", Shots: []StandIn{aspen, coast}}, {Story: "Belfast", Shots: []StandIn{belfast}},
+		},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			st := StandIn{Played: Location{Name: "Paris"}, Nearby: test.Nearby}
-			if got := st.Story(); got != test.WantStory {
-				t.Errorf("Story() = %q, want %q", got, test.WantStory)
+			if diff := cmp.Diff(test.WantResult, Movie{StandIns: test.In}.Disguises()); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

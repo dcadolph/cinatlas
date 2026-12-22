@@ -25,8 +25,11 @@ const (
 	// surpriseLead is how many cards the surprise shelf needs to come first
 	// on the home page. With fewer it follows the people shelf.
 	surpriseLead = 8
-	// personSlot and titleSlot index the person and title prompt pools.
-	personSlot, titleSlot = 3, 4
+	// surprisePool is how many of the best known proven films the surprise
+	// shelf draws from.
+	surprisePool = 120
+	// personSlot indexes the person prompt pool.
+	personSlot = 3
 )
 
 // homeShelves holds the home page's shelves as the latest build left them.
@@ -116,9 +119,9 @@ func (s *Server) RunShelves(ctx context.Context) {
 
 // buildShelves builds every home shelf. A trending or in-theaters title
 // stays only if its page meets the title floor, and a shelf left with fewer
-// than floorShelfCards hides. The people and surprise shelves draw from the
-// prompt pools' subjects that passed the latest nightly check, in the day's
-// order. People are picked once per prompt day. Surprise is picked again on
+// than floorShelfCards hides. The people shelf draws from the prompt pool's
+// subjects that passed the latest nightly check, and the surprise shelf from
+// the proven stand-ins, each in the day's order. People are picked once per prompt day. Surprise is picked again on
 // each build of the day until a pick checks every title in full, since a
 // source refusing the checks would otherwise hide the shelf all day. A feed
 // that fails keeps its shelf as it was.
@@ -147,7 +150,7 @@ func (s *Server) buildShelves(ctx context.Context) {
 	pickSurprise := s.shelves.surpriseDue(day)
 	settled := true
 	if pickSurprise {
-		surprise, settled = s.shelfTitles(ctx, s.prompts.rotation(now, titleSlot))
+		surprise, settled = s.shelfSurprise(ctx, day)
 	}
 	if ctx.Err() != nil {
 		return
@@ -191,20 +194,27 @@ func flooredTitles(ctx context.Context, movies []model.Movie, meets func(context
 }
 
 // titleFloored reports whether a title's page meets the title floor and the
-// title is fit for the general pages. A title whose explicit check fails sits
-// out, so a source outage never lets one through.
+// title is fit for the general pages.
 func (s *Server) titleFloored(ctx context.Context, m model.Movie) bool {
+	meets, _ := s.titleChecked(ctx, m)
+	return meets
+}
+
+// titleChecked answers titleFloored. A title whose explicit check fails sits
+// out, so a source outage never lets one through. settled is false when a
+// source failed, so the answer may change on a later try.
+func (s *Server) titleChecked(ctx context.Context, m model.Movie) (meets, settled bool) {
 	explicit, err := s.explicitTitle(ctx, m.TMDBID, m.IMDBID)
 	if err != nil {
 		s.log.Warn("shelf title explicit check failed", "title", m.Title, "err", err)
-		return false
+		return false, false
 	}
 	if explicit {
 		s.log.Info("shelf title explicit", "title", m.Title)
-		return false
+		return false, true
 	}
-	located, _ := s.shelfLocated(ctx, m)
-	return located != nil && titleMeetsFloor(located)
+	located, settled := s.shelfLocated(ctx, m)
+	return located != nil && titleMeetsFloor(located), settled
 }
 
 // shelfLocated returns the confirmed places a title's page shows, or nil
@@ -251,58 +261,53 @@ func (s *Server) shelfPeople(ctx context.Context, entries []promptEntry) []model
 	return people
 }
 
-// shelfTitles resolves each subject to its title, as the title prompt does,
-// and keeps those whose article confirms a surprise, up to maxShelf. It keeps
-// none when fewer than floorShelfCards qualify. A place only Wikidata records
-// may be the story's setting, which looks just like a surprise, so only the
-// title's own article counts. It logs how many titles had stand-ins and
-// which led with an article's place. settled is false when there were no
-// subjects to check yet or a source failed on any title checked.
-func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) (movies []model.Movie, settled bool) {
-	settled = len(entries) > 0
-	var found []model.Movie
-	for _, e := range entries {
-		if ctx.Err() != nil {
+// surpriseCandidates returns the films the day's surprise shelf is picked
+// from: the surprisePool most voted with a proven stand-in, in the order a
+// hash of the day and the title gives.
+func (s *Server) surpriseCandidates(day string) []model.Movie {
+	type ranked struct {
+		movie model.Movie
+		rank  uint64
+	}
+	var pool []ranked
+	seen := map[string]bool{}
+	for _, p := range s.stands.All() {
+		if len(pool) == surprisePool {
 			break
 		}
-		results, err := s.tmdb.SearchMovie(ctx, e.query())
-		if err != nil {
-			settled = false
+		if p.Media == model.MediaTV || seen[p.IMDBID] {
 			continue
 		}
-		if len(results) > 0 {
-			found = append(found, results[0])
-		}
+		seen[p.IMDBID] = true
+		h := fnv.New64a()
+		h.Write([]byte(day + "|surprise|" + p.IMDBID))
+		pool = append(pool, ranked{rank: h.Sum64(), movie: model.Movie{
+			TMDBID: p.TMDBID, IMDBID: p.IMDBID, Title: p.Title, Year: p.Year, PosterURL: p.Poster}})
 	}
-	var checked, standIns int
-	var led []string
-	confirmed := func(ctx context.Context, m model.Movie) bool {
-		checked++
-		located, ok := s.shelfLocated(ctx, m)
-		settled = settled && ok
-		if located == nil {
-			return false
-		}
-		if len(located.StandIns) > 0 {
-			standIns++
-		}
-		if !articleSurprise(located) {
-			return false
-		}
-		led = append(led, m.Title)
-		return true
+	slices.SortFunc(pool, func(a, b ranked) int { return cmp.Compare(a.rank, b.rank) })
+	movies := make([]model.Movie, len(pool))
+	for i, r := range pool {
+		movies[i] = r.movie
 	}
-	movies = flooredTitles(ctx, found, confirmed)
-	s.log.Info("surprise titles checked", "subjects", len(entries), "found", len(found),
-		"checked", checked, "with_stand_ins", standIns, "article_led", len(led), "led", led)
-	return movies, settled
+	return movies
 }
 
-// articleSurprise reports whether the stand-in a title page leads with, the
-// pair a shelf card linking there implies, was shot at a confirmed place the
-// title's article names.
-func articleSurprise(located *locate.Located) bool {
-	return locate.ArticleLed(located)
+// shelfSurprise keeps the day's candidates whose pages meet the title floor,
+// up to maxShelf, and none when fewer than floorShelfCards do. settled is
+// false when a source failed on any title checked.
+func (s *Server) shelfSurprise(ctx context.Context, day string) (movies []model.Movie, settled bool) {
+	settled = true
+	checked := 0
+	candidates := s.surpriseCandidates(day)
+	movies = flooredTitles(ctx, candidates, func(ctx context.Context, m model.Movie) bool {
+		checked++
+		meets, ok := s.titleChecked(ctx, m)
+		settled = settled && ok
+		return meets
+	})
+	s.log.Info("surprise titles checked", "candidates", len(candidates), "checked", checked,
+		"cards", len(movies))
+	return movies, settled
 }
 
 // rotation returns the slot's subjects that passed the latest check, in the

@@ -18,6 +18,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -25,8 +26,8 @@ import (
 // fakeAtlas answers fixed place facts in both directions.
 type fakeAtlas struct{}
 
-// Locate returns fixed filming and setting facts, with Toronto standing in
-// for Chicago.
+// Locate returns fixed filming and setting facts, Toronto among
+// them.
 func (fakeAtlas) Locate(_ context.Context, _ string) (*locate.Located, error) {
 	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
 	venice := model.ResolvedLocation("Venice Beach", "wikipedia", 33.985, -118.47)
@@ -38,9 +39,6 @@ func (fakeAtlas) Locate(_ context.Context, _ string) (*locate.Located, error) {
 			toronto,
 		},
 		SetIn: []model.Location{model.UnresolvedLocation("Los Angeles", "wikidata")},
-		StandIns: []model.StandIn{{
-			Shot: toronto, Played: model.ResolvedLocation("Chicago", "wikidata", 41.88, -87.63), KM: 701,
-		}},
 	}, nil
 }
 
@@ -97,6 +95,28 @@ func newSite(t *testing.T) *httptest.Server {
 	site := httptest.NewServer(newTestServer(t).Routes())
 	t.Cleanup(site.Close)
 	return site
+}
+
+// heatStands is Heat's proven stand-in: Toronto as Chicago.
+func heatStands() standins.Data {
+	return standins.Data{
+		Places: []standins.Place{
+			{Item: "Q172", Name: "Toronto", Lat: 43.65, Lon: -79.38},
+			{Item: "Q1297", Name: "Chicago", Lat: 41.88, Lon: -87.63},
+		},
+		Entries: []standins.Entry{{IMDBID: heatIMDB, TMDBID: 1, Title: "Heat", Year: 1995, Votes: 9,
+			Shot: "Q172", Story: "Q1297", Article: "https://en.wikipedia.org/wiki/Heat_(1995_film)"}},
+	}
+}
+
+// testStands indexes stand-in data for a test server.
+func testStands(t *testing.T, data standins.Data) *standins.Set {
+	t.Helper()
+	set, err := standins.New(data)
+	if err != nil {
+		t.Fatalf("standins.New: %v", err)
+	}
+	return set
 }
 
 // newTestServer returns a server backed by a fake TMDB and a fixed location
@@ -246,6 +266,7 @@ func newTestServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatalf("web.New: %v", err)
 	}
+	server.stands = testStands(t, heatStands())
 	return server
 }
 
@@ -278,7 +299,7 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"cin", "atlas", "Every frame", `data-mode="home"`, `id="home-pins"`,
 			`"spots":[{"name":"`, "/static/globe.js", "/static/globe.css",
-			"/doubles?q=New&#43;York&#43;City&amp;reverse=1", "/globe?q=Bryan&#43;Cranston",
+			"/movie?q=Saving&#43;Private&#43;Ryan", "/globe?q=Bryan&#43;Cranston",
 		},
 	}, { // Test 1: Movie page renders hero, chips, cast, locations, map, globe
 		// link, set-in, source badges, similar, and alternates.
@@ -302,7 +323,7 @@ func TestPages(t *testing.T) {
 	}, { // Test 2: Movie page by id skips search.
 		Path: "/movie?id=1", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Heat", "Al Pacino", "Set in one place, filmed in another", "Set in <strong>Chicago</strong>",
+			"Heat", "Al Pacino", "<h2>Stand-ins</h2>", "On screen this is <strong>Chicago</strong>. The camera was really here:",
 			"Toronto <em>701 km away</em>", "with lines to where the story is set", "See it on the globe", "/globe?id=1",
 			"Watch the trailer", `data-trailer="heatTrailer"`, "https://www.youtube.com/watch?v=heatTrailer",
 		},
@@ -594,7 +615,7 @@ func TestLocateTitleUnconfirmed(t *testing.T) {
 		WantUnconfirmed []string
 		WantVerdict     string
 	}{{ // Test 0: Toronto stays on the page but not in the title check.
-		WantUnconfirmed: []string{"Toronto"}, WantVerdict: "2 places, 0 stand-ins",
+		WantUnconfirmed: []string{"Toronto"}, WantVerdict: "2 places, 1 stand-ins",
 	}, { // Test 1: A documentary is shot where its subject is.
 		Genres: []string{"Documentary"},
 	}}
@@ -607,9 +628,8 @@ func TestLocateTitleUnconfirmed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("locateTitle: %v", err)
 			}
-			if len(located.Filming) != 3 || len(located.StandIns) != 1 {
-				t.Errorf("page shows %d places and %d stand-ins, want 3 and 1",
-					len(located.Filming), len(located.StandIns))
+			if len(located.Filming) != 3 {
+				t.Errorf("page shows %d places, want 3", len(located.Filming))
 			}
 			if diff := cmp.Diff(test.WantUnconfirmed, located.Unconfirmed); diff != "" {
 				t.Errorf("unconfirmed mismatch (-want +got):\n%s", diff)
@@ -648,9 +668,6 @@ func TestLocateTitleDrops(t *testing.T) {
 			if loc.Name == "Toronto" {
 				t.Errorf("read %d still films in Toronto", read)
 			}
-		}
-		if len(located.StandIns) != 0 {
-			t.Errorf("read %d kept %d stand-ins shot in Toronto", read, len(located.StandIns))
 		}
 	}
 }
@@ -706,93 +723,24 @@ func TestAttachPlacesAnimated(t *testing.T) {
 	}
 }
 
-// standInAtlas answers every title with a fixed set of places.
-type standInAtlas struct {
-	fakeAtlas
-	// located is the answer for every title.
-	located locate.Located
-}
-
-// Locate returns a copy of the fixed answer.
-func (a standInAtlas) Locate(context.Context, string) (*locate.Located, error) {
-	located := a.located
-	return &located, nil
-}
-
-// TestTitlePageNamesNearbySettings checks the stand-in lede names the
-// title's settings in one region and the pills say what they measure to.
-func TestTitlePageNamesNearbySettings(t *testing.T) {
+// TestTitlePageProvenOnly checks a title with nothing proven shows no
+// stand-ins, whatever Wikidata records, and draws no line on its globe.
+func TestTitlePageProvenOnly(t *testing.T) {
 	t.Parallel()
-	prague := model.ResolvedLocation("Prague", "wikidata", 50.08, 14.43)
-	paris := model.ResolvedLocation("Paris", "wikidata", 48.86, 2.35)
-	tests := []struct {
-		Nearby     []string
-		WantLede   string
-		WantPill   string
-		WantPlayed string
-	}{{ // Test 0: One setting renders as it always has.
-		WantLede: "Set in <strong>Paris</strong>.", WantPill: "Prague <em>885 km away</em>",
-		WantPlayed: `"played":"Paris"`,
-	}, { // Test 1: Two settings name both, and the pill says where it measures to.
-		Nearby: []string{"Versailles"}, WantLede: "Set in <strong>Paris and Versailles</strong>.",
-		WantPill: "Prague <em>885 km from Paris</em>", WantPlayed: `"played":"Paris and Versailles"`,
-	}, { // Test 2: Three settings say places nearby.
-		Nearby:   []string{"Versailles", "Saint-Denis"},
-		WantLede: "Set in <strong>Paris and places nearby</strong>.",
-		WantPill: "Prague <em>885 km from Paris</em>", WantPlayed: `"played":"Paris and places nearby"`,
-	}}
-	for testNum, test := range tests {
-		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
-			t.Parallel()
-			located := locate.Located{
-				Filming:  []model.Location{prague},
-				StandIns: []model.StandIn{{Shot: prague, Played: paris, KM: 885, Nearby: test.Nearby}},
-			}
-			s := newTestServer(t)
-			s.locator = standInAtlas{located: located}
-			site := httptest.NewServer(s.Routes())
-			t.Cleanup(site.Close)
-			_, body := fetch(t, site, "/movie?id=1")
-			for _, want := range []string{test.WantLede, test.WantPill} {
-				if !strings.Contains(body, want) {
-					t.Errorf("title page lacks %q", want)
-				}
-			}
-			_, globe := fetch(t, site, "/globe?id=1")
-			if !strings.Contains(globe, test.WantPlayed) {
-				t.Errorf("globe pins lack %s", test.WantPlayed)
-			}
-		})
-	}
-}
-
-// TestTitlePageLeadsWithArticleStandIn checks a title page leads its
-// stand-ins with the pair the title's article names, the pair a shelf card
-// linking there implies.
-func TestTitlePageLeadsWithArticleStandIn(t *testing.T) {
-	t.Parallel()
-	budapest := model.ResolvedLocation("Budapest", "wikidata", 47.5, 19.04)
-	prague := model.ResolvedLocation("Prague", "wikipedia", 50.08, 14.43)
-	located := locate.Located{
-		Filming: []model.Location{budapest, prague},
-		StandIns: []model.StandIn{
-			{Shot: budapest, Played: model.Location{Name: "Vienna"}, KM: 214},
-			{Shot: prague, Played: model.Location{Name: "Paris"}, KM: 885},
-		},
-	}
 	s := newTestServer(t)
-	s.locator = standInAtlas{located: located}
+	s.stands = testStands(t, standins.Data{})
 	site := httptest.NewServer(s.Routes())
 	t.Cleanup(site.Close)
 	_, body := fetch(t, site, "/movie?id=1")
-	if !strings.Contains(body, "Set in <strong>Paris</strong>") {
-		t.Error("page does not lead with the article's stand-in")
+	for _, none := range []string{"Stand-ins</h2>", "really here", "with lines to where"} {
+		if strings.Contains(body, none) {
+			t.Errorf("title page says %q with nothing proven", none)
+		}
 	}
-	pragueAt, budapestAt := strings.Index(body, "Prague <em>"), strings.Index(body, "Budapest <em>")
-	if pragueAt < 0 || budapestAt < 0 || pragueAt > budapestAt {
-		t.Errorf("stand-in pills at Prague %d, Budapest %d, want Prague first", pragueAt, budapestAt)
-	}
-	if !articleSurprise(locate.Confirmed(&located)) {
-		t.Error("the shelf would not take the title its page leads with an article pair")
+	_, globe := fetch(t, site, "/globe?id=1")
+	for _, none := range []string{`"played":`, "Where the story is set"} {
+		if strings.Contains(globe, none) {
+			t.Errorf("globe says %q with nothing proven", none)
+		}
 	}
 }

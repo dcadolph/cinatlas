@@ -358,14 +358,16 @@
       {{end}}
 
       {{if .StandIns}}
-      <h2>Set in one place, filmed in another</h2>
-      <p class="standin-lede">Set in <strong>{{(index .StandIns 0).Story}}</strong>.
-        Also filmed in:</p>
+      <h2>Stand-ins</h2>
+      {{range .Disguises}}
+      <p class="standin-lede">On screen this is <strong>{{.Story}}</strong>. The camera was really here:</p>
       <div class="alternates standins">
-        {{range .StandIns}}
-        <a class="alt-pill" href="{{.Shot.MapsURL}}"><span>{{.Shot.Name}} <em>{{km .KM}} {{if .Nearby}}from {{.Played.Name}}{{else}}away{{end}}</em></span></a>
+        {{range .Shots}}
+        <a class="alt-pill" href="{{.Shot.MapsURL}}"><span>{{.Shot.Name}} <em>{{km .KM}} away</em></span></a>
         {{end}}
       </div>
+      {{end}}
+      <p class="muted"><a href="{{(index .StandIns 0).Article}}" target="_blank" rel="noopener">How we know ↗</a></p>
       {{end}}
 
       {{if .Cast}}

@@ -27,6 +27,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/sin"
+	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/taste"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -94,6 +95,8 @@ type Server struct {
 	// explicitHand holds the IMDB ids of the titles kept off the general
 	// pages by hand.
 	explicitHand map[string]bool
+	// stands holds the proven stand-ins, the only ones a page may call that.
+	stands *standins.Set
 	// shelves holds the home shelves the background build left.
 	shelves *homeShelves
 	// countries maps places to countries for the person prompt check, nil
@@ -137,7 +140,6 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"shortDate": formatShortDate,
 		"km":        model.FormatKM,
 		"count":     model.FormatCount,
-		"first":     firstFilms,
 		"add":       func(a, b int) int { return a + b },
 		"sub":       func(a, b int) int { return a - b },
 	}).ParseFS(siteFS, "templates/*.html")
@@ -148,7 +150,9 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 	if err != nil {
 		return nil, fmt.Errorf("web: %w", err)
 	}
-	prompts, err := newPromptBoard(pools, log)
+	stands := standins.Default()
+	slots, subjects := provenSlots(pools.bySlot(), stands)
+	prompts, err := newPromptBoard(slots, subjects, log)
 	if err != nil {
 		return nil, fmt.Errorf("web: %w", err)
 	}
@@ -168,6 +172,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 		prompts:      prompts,
 		explicitHand: pools.explicitTitles(),
+		stands:       stands,
 		pinGaps:      &pinGaps{},
 		shelves:      newHomeShelves(),
 	}, nil
@@ -268,10 +273,12 @@ type pageData struct {
 	// PlaceAlso lists the other places with films that share the place's
 	// name, each qualified so its own page opens.
 	PlaceAlso []wikidata.Namesake
-	// Stands are the stand-in pairings for the doubles page.
+	// Doubles are the proven stand-ins for the doubles page.
+	Doubles []standins.Double
+	// DoublesTotal counts the proven title and place pairs behind Doubles.
+	DoublesTotal int
+	// Stands are the pairings no article confirms, for the doubles page.
 	Stands []wikidata.Stand
-	// StandsTotal counts every pairing found, which can exceed the page.
-	StandsTotal int
 	// Reverse reports that the doubles page is answering the flipped
 	// question, which places stood in for the one named.
 	Reverse bool
@@ -688,12 +695,13 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	s.render(w, http.StatusOK, "index.html", data)
 }
 
-// attachPlaces fills filming and setting facts on the movie, best effort. It
-// reports whether a failed source may have left the places short.
+// attachPlaces fills filming and setting facts on the movie, best effort. Its
+// stand-ins are the proven ones, which need no source to answer. It reports whether a failed source may have left the places short.
 func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	if movie.IMDBID == "" {
 		return false
 	}
+	defer s.stands.Attach(movie)
 	located, err := s.locateTitle(ctx, movie.IMDBID, movie.Genres)
 	if err != nil {
 		s.log.Error("location lookup failed", "imdbId", movie.IMDBID, "err", err)
@@ -701,7 +709,6 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	}
 	movie.SetIn = located.SetIn
 	movie.Locations = located.Filming
-	movie.StandIns = locate.EvidenceFirst(located).StandIns
 	return located.Partial
 }
 
@@ -1193,8 +1200,8 @@ type globePin struct {
 	MovieURL string `json:"movieUrl,omitempty"`
 	// Role is the person's character or job on the title, person mode only.
 	Role string `json:"role,omitempty"`
-	// Played names the place in the story this shoot stood in for, with any
-	// nearby settings, movie mode only.
+	// Played names the places in the story this shoot is proven to have
+	// played, movie mode only.
 	Played string `json:"played,omitempty"`
 }
 
@@ -1246,9 +1253,9 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.attachPlaces(ctx, movie)
 
-	played := make(map[string]string, len(movie.StandIns))
+	played := make(map[string][]string, len(movie.StandIns))
 	for _, st := range movie.StandIns {
-		played[st.Shot.Name] = st.Story()
+		played[st.Shot.Name] = append(played[st.Shot.Name], st.Played.Name)
 	}
 	pins := make([]globePin, 0, len(movie.Locations))
 	for _, loc := range movie.Locations {
@@ -1259,7 +1266,7 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
 			Lat: loc.Latitude, Lon: loc.Longitude,
 			Maps: loc.MapsURL, Earth: loc.EarthURL,
-			Played: played[loc.Name],
+			Played: strings.Join(played[loc.Name], ", "),
 		})
 	}
 	raw, err := json.Marshal(pins)

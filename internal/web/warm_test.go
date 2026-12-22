@@ -34,12 +34,12 @@ func TestWarmOnceBuildsEveryPage(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	built := server.warmOnce(context.Background(), routes, 0)
-	wantPaths := len(warmPages(time.Now(), fixedPrompts())) + 2*len(warmPeople())
+	wantPaths := len(warmPages(time.Now(), fixedPrompts(server.prompts.slots))) + 2*len(warmPeople())
 	if len(seen) != wantPaths {
 		t.Fatalf("warmOnce requested %d pages, want %d: %v", len(seen), wantPaths, seen)
 	}
 	doubles := 0
-	for _, path := range warmPages(time.Now(), fixedPrompts()) {
+	for _, path := range warmPages(time.Now(), fixedPrompts(server.prompts.slots)) {
 		if strings.HasPrefix(path, "/doubles") {
 			doubles++
 		}
@@ -77,7 +77,7 @@ func TestWarmOnceStopsWhenCanceled(t *testing.T) {
 func TestWarmPagesAnswer(t *testing.T) {
 	t.Parallel()
 	routes := newTestServer(t).Routes()
-	for _, path := range warmPages(time.Now(), fixedPrompts()) {
+	for _, path := range warmPages(time.Now(), fixedPrompts(homePromptSlots)) {
 		rec := httptest.NewRecorder()
 		routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {

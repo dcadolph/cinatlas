@@ -20,8 +20,11 @@ const (
 	// floorTitlePlaces is how many precise filming places a title page must
 	// list: places smaller than a state.
 	floorTitlePlaces = 3
-	// floorStandIns is how many different places a stand-ins page must name.
-	floorStandIns = 5
+	// floorStandIns is how many proven pairs a stand-ins page must show.
+	floorStandIns = 3
+	// floorStandInPool is how many places must meet floorStandIns before a
+	// home prompt asks about stand-ins at all.
+	floorStandInPool = 10
 	// floorShelfCards is how many cards a home shelf must keep, after its
 	// titles are held to the title floor, to show at all.
 	floorShelfCards = 6
@@ -39,10 +42,10 @@ func personMeetsFloor(titles, countries int) bool {
 	return titles >= floorPersonTitles && countries >= floorPersonCountries
 }
 
-// standInsMeetFloor reports whether a stand-ins page naming places
-// different places meets its floor.
-func standInsMeetFloor(places int) bool {
-	return places >= floorStandIns
+// standInsMeetFloor reports whether a stand-ins page with pairs proven pairs
+// meets its floor.
+func standInsMeetFloor(pairs int) bool {
+	return pairs >= floorStandIns
 }
 
 // titleMeetsFloor reports whether a title page with located's places meets

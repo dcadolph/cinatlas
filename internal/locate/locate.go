@@ -6,10 +6,8 @@
 package locate
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,8 +31,6 @@ type Located struct {
 	Filming []model.Location
 	// SetIn lists where the story takes place.
 	SetIn []model.Location
-	// StandIns lists the filming places that played a different place in the story.
-	StandIns []model.StandIn
 	// Partial reports that a Wikipedia source failed, so the places may be
 	// missing some that a later lookup would find.
 	Partial bool
@@ -339,7 +335,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if len(merged) > maxLocations {
 		merged = merged[:maxLocations]
 	}
-	return &Located{Filming: merged, SetIn: facts.SetIn, StandIns: facts.StandIns, Partial: partial}, nil
+	return &Located{Filming: merged, SetIn: facts.SetIn, Partial: partial}, nil
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such
@@ -455,100 +451,23 @@ func locationKey(name string) string {
 }
 
 // ArticleConfirmed returns located with only the filming places the title's
-// Wikipedia article confirms, and the stand-ins shot at one of them. An
-// animated title keeps those: a real place its article names was shot.
+// Wikipedia article confirms. An animated title keeps those: a real place its article names was shot.
 func ArticleConfirmed(located *Located) *Located {
 	if located == nil {
 		return nil
 	}
 	out := *located
 	out.Filming = nil
-	kept := map[string]bool{}
 	for _, loc := range located.Filming {
 		if loc.Source == "wikipedia" {
 			out.Filming = append(out.Filming, loc)
-			kept[locationKey(loc.Name)] = true
-		}
-	}
-	out.StandIns = nil
-	for _, st := range located.StandIns {
-		if kept[locationKey(st.Shot.Name)] {
-			out.StandIns = append(out.StandIns, st)
 		}
 	}
 	return &out
 }
 
-// Stand-in evidence ranks, best first, for the order a title page lists its
-// stand-ins in.
-const (
-	// standInArticle is a stand-in shot at a confirmed place the title's
-	// article names.
-	standInArticle = iota
-	// standInRecorded is a stand-in shot at a confirmed place only another
-	// source records.
-	standInRecorded
-	// standInUnsure is a stand-in shot at an unconfirmed place.
-	standInUnsure
-)
-
-// standInRank returns a function giving each of located's stand-ins its
-// evidence rank.
-func standInRank(located *Located) func(model.StandIn) int {
-	article := map[string]bool{}
-	for _, loc := range located.Filming {
-		if loc.Source == "wikipedia" {
-			article[locationKey(loc.Name)] = true
-		}
-	}
-	unsure := make(map[string]bool, len(located.Unconfirmed))
-	for _, name := range located.Unconfirmed {
-		unsure[locationKey(name)] = true
-	}
-	return func(st model.StandIn) int {
-		key := locationKey(st.Shot.Name)
-		switch {
-		case unsure[key]:
-			return standInUnsure
-		case article[key]:
-			return standInArticle
-		default:
-			return standInRecorded
-		}
-	}
-}
-
-// EvidenceFirst returns a copy of located with its stand-ins ordered by
-// evidence: those shot at a confirmed place the title's article names, then
-// those shot at another confirmed place, then those shot at an unconfirmed
-// one. Each group keeps its order. A title page leads with the first, so it
-// is the pair a link to the page implies.
-func EvidenceFirst(located *Located) *Located {
-	if located == nil || len(located.StandIns) < 2 {
-		return located
-	}
-	rank := standInRank(located)
-	out := *located
-	out.StandIns = slices.Clone(located.StandIns)
-	slices.SortStableFunc(out.StandIns, func(a, b model.StandIn) int {
-		return cmp.Compare(rank(a), rank(b))
-	})
-	return &out
-}
-
-// ArticleLed reports whether the stand-in located's title page leads with
-// was shot at a confirmed place the title's article names.
-func ArticleLed(located *Located) bool {
-	led := EvidenceFirst(located)
-	if led == nil || len(led.StandIns) == 0 {
-		return false
-	}
-	return standInRank(led)(led.StandIns[0]) == standInArticle
-}
-
-// Confirmed returns a copy of located without its unconfirmed filming places
-// and any stand-in shot at one, for what the site shows unasked. It returns
-// located itself when none is unconfirmed.
+// Confirmed returns a copy of located without its unconfirmed filming
+// places, for what the site shows unasked. It returns located itself when none is unconfirmed.
 func Confirmed(located *Located) *Located {
 	if located == nil || len(located.Unconfirmed) == 0 {
 		return located
@@ -563,7 +482,7 @@ func Confirmed(located *Located) *Located {
 }
 
 // WithoutDropped returns a copy of located with the filming places the atlas
-// left out taken away, matched by name, along with any stand-in shot at one.
+// left out taken away, matched by name.
 // A place left out as only the story's setting moves to the settings when
 // they do not already name it. It returns located itself when nothing is
 // dropped.
@@ -592,12 +511,6 @@ func WithoutDropped(located *Located, drops []wikidata.Dropped) *Located {
 		if reason == wikidata.DropSet && !set[key] {
 			set[key] = true
 			out.SetIn = append(out.SetIn, loc)
-		}
-	}
-	out.StandIns = nil
-	for _, st := range located.StandIns {
-		if _, ok := why[locationKey(st.Shot.Name)]; !ok {
-			out.StandIns = append(out.StandIns, st)
 		}
 	}
 	return &out

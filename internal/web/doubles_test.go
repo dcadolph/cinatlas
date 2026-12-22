@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 // TestDoublesPage checks both directions, the empty form, and the case where a
@@ -23,20 +21,21 @@ func TestDoublesPage(t *testing.T) {
 		WantNone   []string
 	}{{ // Test 0: The bare page offers the form and seeds some places to try.
 		Name: "empty form", Path: "/doubles", WantStatus: http.StatusOK,
-		Want: []string{"Stand-ins", "Filmed here, set elsewhere", "/doubles?q=Malta"},
-		// The results heading, not the prose, since the page description names
-		// Vancouver as an example whether or not anything was searched.
+		Want:     []string{"Stand-ins", "Filmed here, set elsewhere", "/doubles?q=Berlin"},
 		WantNone: []string{`class="doubles-head"`, `class="doubles-count"`},
-	}, { // Test 1: A place reports where its films are set.
-		Name: "forward", Path: "/doubles?q=Vancouver", WantStatus: http.StatusOK,
-		Want:     []string{"Filmed in Vancouver, set in", "New York City", "3,904 km apart", "Titanic"},
-		WantNone: []string{"Set in Vancouver, also filmed in"},
-	}, { // Test 2: The flipped question reports where films set there were shot.
-		Name: "reverse", Path: "/doubles?q=Vancouver&reverse=1", WantStatus: http.StatusOK,
-		Want:     []string{"Set in Vancouver, also filmed in", "New York City"},
-		WantNone: []string{"Filmed in Vancouver, set in"},
-	}, { // Test 3: A place with nothing recorded says so rather than showing an
-		// empty page, and explains why the data is thin.
+	}, { // Test 1: A proven pair leads and the rest are folded below it.
+		Name: "forward", Path: "/doubles?q=Toronto", WantStatus: http.StatusOK,
+		Want: []string{"What Toronto has pretended to be", "1 confirmed stand-in\n", "Toronto as Chicago", "Heat",
+			`<details class="unproven">`, "We haven't confirmed", "Set in New York City", "Titanic"},
+		WantNone: []string{"What has pretended to be Toronto"},
+	}, { // Test 2: The flipped question.
+		Name: "reverse", Path: "/doubles?q=Chicago&reverse=1", WantStatus: http.StatusOK,
+		Want: []string{"What has pretended to be Chicago", "Toronto as Chicago", "Filmed in New York City"},
+	}, { // Test 3: Nothing proven says so, and the claim words stay off the rest.
+		Name: "unproven only", Path: "/doubles?q=Vancouver", WantStatus: http.StatusOK,
+		Want:     []string{"No confirmed stand-ins yet", "Set in New York City", "Titanic", "3,904 km apart"},
+		WantNone: []string{"Vancouver as "},
+	}, { // Test 4: A place with nothing recorded says so and why.
 		Name: "no stand-ins", Path: "/doubles?q=nowhere", WantStatus: http.StatusNotFound,
 		Want: []string{"No recorded stand-ins", "thin outside film hubs"},
 	}}
@@ -58,27 +57,5 @@ func TestDoublesPage(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestDoublesCountsAllFilms checks that a card reports how many films made the
-// swap rather than how many it had room to list, which trimming the slice
-// before rendering would silently break.
-func TestDoublesCountsAllFilms(t *testing.T) {
-	t.Parallel()
-	films := make([]wikidata.Film, 20)
-	for i := range films {
-		films[i] = wikidata.Film{Title: fmt.Sprintf("Film %d", i), IMDBID: fmt.Sprintf("tt%07d", i)}
-	}
-	got := firstFilms(maxStandFilms, films)
-	if len(got) != maxStandFilms {
-		t.Errorf("firstFilms returned %d, want %d", len(got), maxStandFilms)
-	}
-	if len(films) != 20 {
-		t.Errorf("firstFilms modified the input, now %d long", len(films))
-	}
-	short := firstFilms(maxStandFilms, films[:2])
-	if len(short) != 2 {
-		t.Errorf("firstFilms shortened a list under the cap to %d", len(short))
 	}
 }

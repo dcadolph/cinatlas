@@ -118,13 +118,9 @@ func Where(w io.Writer, m model.Movie) error {
 		}
 	}
 	if len(m.StandIns) > 0 {
-		p.println("Set in one place, filmed in another:")
+		p.println("Stand-ins:")
 		for _, s := range m.StandIns {
-			if len(s.Nearby) > 0 {
-				p.printf("  Set in %s, filmed in %s, %s from %s\n", s.Story(), s.Shot.Name, model.FormatKM(s.KM), s.Played.Name)
-				continue
-			}
-			p.printf("  Set in %s, filmed in %s, %s away\n", s.Played.Name, s.Shot.Name, model.FormatKM(s.KM))
+			p.printf("  %s on screen, really %s, %s away\n", s.Played.Name, s.Shot.Name, model.FormatKM(s.KM))
 		}
 	}
 	writeIMDB(p, m.IMDBURL)

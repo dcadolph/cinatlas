@@ -86,12 +86,10 @@ locations, and where it streams.
 locations there. Coverage mirrors Wikidata, so film hubs are rich and small
 towns can be empty.
 
-`doubles` reports where the films shot at a place are set, when that is somewhere
-else, ranked by how many films share the pair, with the distance between the two.
-`--played-by` flips the question and lists where the films set in a place were also
-shot. Only films whose filming location and narrative setting disagree are counted,
-so a film shot where it is set never appears. A disagreement alone does not prove one
-place stood in for the other, so the output says only where each film was set and shot.
+`doubles` lists what Wikidata records: where the films shot at a place are set, when
+that is somewhere else, with the distance between the two. `--played-by` flips the
+question. A film set in one place and shot in another does not prove the one stood in
+for the other, so the output says only where each film was set and shot.
 
 `watch` reports where a title streams now, split into what a subscription
 already covers and what costs extra to rent or buy. Set `--region` (default
@@ -100,8 +98,9 @@ output marks the services you already have. Availability comes from TMDB's
 JustWatch-backed data and rotates as licensing windows change, so it is cached
 for 6 hours instead of the usual 24.
 
-The website carries the same thing at `/doubles`, linked from the top bar, with
-a checkbox to flip the direction.
+The website calls a place a stand-in only when a title's article says so. `/doubles`
+leads with those proven pairs and folds the rest below them, and title pages, globes,
+and `where` show proven pairs alone.
 
 `serve` runs the cinatlas website locally on 127.0.0.1:8878 and opens it in your
 browser: one search box, poster and cast cards, filming locations on an embedded

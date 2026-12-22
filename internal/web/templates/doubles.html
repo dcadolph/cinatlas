@@ -40,7 +40,7 @@
     <p class="find-sub doubles-seed">
       Try
       <a href="/doubles?q=Vancouver">Vancouver</a>,
-      <a href="/doubles?q=Malta">Malta</a>,
+      <a href="/doubles?q=Berlin">Berlin</a>,
       <a href="/doubles?q=Toronto">Toronto</a>, or
       <a href="/doubles?q=New+York+City&amp;reverse=1">films set in New York and shot elsewhere</a>.
     </p>
@@ -49,33 +49,59 @@
 
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 
-  {{if .Stands}}
+  {{if .PlaceName}}
   <section class="doubles">
     <h2 class="doubles-head">
-      {{if .Reverse}}Set in {{.PlaceName}}, also filmed in{{else}}Filmed in {{.PlaceName}}, set in{{end}}
+      {{if .Reverse}}What has pretended to be {{.PlaceName}}{{else}}What {{.PlaceName}} has pretended to be{{end}}
     </h2>
     <p class="doubles-count">
-      {{.StandsTotal}} {{if eq .StandsTotal 1}}place{{else}}places{{end}}
+      {{if .Doubles}}{{.DoublesTotal}} confirmed {{if eq .DoublesTotal 1}}stand-in{{else}}stand-ins{{end}}{{else}}No confirmed stand-ins yet{{end}}
     </p>
 
-    {{range .Stands}}
+    {{range .Doubles}}
     <article class="stand">
       <header class="stand-head">
-        <span class="stand-other">{{if $.Reverse}}{{.Shot}}{{else}}{{.Played}}{{end}}</span>
+        <span class="stand-other">{{.Shot.Name}} as {{.Story.Name}}</span>
         <span class="stand-meta">
-          {{len .Films}} {{if eq (len .Films) 1}}film{{else}}films{{end}}{{if .KM}} · {{km .KM}} apart{{end}}
+          {{len .Titles}} {{if eq (len .Titles) 1}}title{{else}}titles{{end}} · {{km .KM}} apart
         </span>
       </header>
       <ul class="stand-films">
-        {{range first 6 .Films}}
+        {{range $i, $t := .Titles}}{{if lt $i 6}}
         <li>
-          {{if .IMDBID}}<a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}
+          <a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>
           {{if .Year}}<span class="stand-year">{{.Year}}</span>{{end}}
         </li>
-        {{end}}
+        {{end}}{{end}}
       </ul>
-      {{if gt (len .Films) 6}}<p class="stand-more">and {{sub (len .Films) 6}} more</p>{{end}}
+      {{if gt (len .Titles) 6}}<p class="stand-more">and {{sub (len .Titles) 6}} more</p>{{end}}
     </article>
+    {{end}}
+
+    {{if .Stands}}
+    <details class="unproven">
+      <summary>Also set in one place and filmed in another</summary>
+      <p class="unproven-note">We haven't confirmed these were stand-ins.</p>
+      {{range .Stands}}
+      <article class="stand">
+        <header class="stand-head">
+          <span class="stand-other">{{if $.Reverse}}Filmed in {{.Shot}}{{else}}Set in {{.Played}}{{end}}</span>
+          <span class="stand-meta">
+            {{len .Films}} {{if eq (len .Films) 1}}film{{else}}films{{end}}{{if .KM}} · {{km .KM}} apart{{end}}
+          </span>
+        </header>
+        <ul class="stand-films">
+          {{range $i, $f := .Films}}{{if lt $i 6}}
+          <li>
+            {{if .IMDBID}}<a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}
+            {{if .Year}}<span class="stand-year">{{.Year}}</span>{{end}}
+          </li>
+          {{end}}{{end}}
+        </ul>
+        {{if gt (len .Films) 6}}<p class="stand-more">and {{sub (len .Films) 6}} more</p>{{end}}
+      </article>
+      {{end}}
+    </details>
     {{end}}
   </section>
   {{end}}

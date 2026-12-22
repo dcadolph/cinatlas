@@ -2177,3 +2177,16 @@ a.btn-ghost.devil-btn { font-size: 15px; }
   font-size: 13px;
   margin: 8px 0 0;
 }
+.unproven { margin-top: 26px; }
+.unproven summary {
+  color: var(--dim);
+  font-size: 15px;
+  cursor: pointer;
+}
+.unproven summary:hover { color: var(--gold); }
+.unproven-note {
+  color: var(--dim);
+  font-size: 14px;
+  margin: 8px 0 14px;
+}
+.unproven .stand-other { color: var(--fg); }

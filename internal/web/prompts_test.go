@@ -16,6 +16,7 @@ import (
 
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
+	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -58,7 +59,7 @@ func testPassAll(pools promptPools) [promptSlots]map[string]bool {
 // newTestBoard returns a board over pools that logs nothing.
 func newTestBoard(t *testing.T, pools promptPools) *promptBoard {
 	t.Helper()
-	b, err := newPromptBoard(pools, logutil.New("error"))
+	b, err := newPromptBoard(homePromptSlots, pools.bySlot(), logutil.New("error"))
 	if err != nil {
 		t.Fatalf("newPromptBoard: %v", err)
 	}
@@ -157,9 +158,10 @@ func TestFixedPrompts(t *testing.T) {
 			URL: "/doubles?q=New+York+City&reverse=1"},
 		{Before: "Everywhere ", Subject: "Bryan Cranston", After: " has filmed",
 			URL: "/globe?q=Bryan+Cranston"},
-		{Before: "Where was ", Subject: "Fargo", After: " really filmed?", URL: "/movie?q=Fargo"},
+		{Before: "Where was ", Subject: "Saving Private Ryan", After: " really filmed?",
+			URL: "/movie?q=Saving+Private+Ryan"},
 	}
-	if diff := cmp.Diff(want, fixedPrompts()); diff != "" {
+	if diff := cmp.Diff(want, fixedPrompts(homePromptSlots)); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -168,7 +170,7 @@ func TestFixedPrompts(t *testing.T) {
 // the Chicago midnight, and when nothing passes.
 func TestPromptBoardToday(t *testing.T) {
 	t.Parallel()
-	fixed := subjects(fixedPrompts())
+	fixed := subjects(fixedPrompts(homePromptSlots))
 	pools := testPromptPools(20)
 
 	// Test 0: Before any check, every slot shows its original prompt.
@@ -205,8 +207,8 @@ func TestPromptBoardToday(t *testing.T) {
 	passed := testPassAll(pools)
 	passed[4] = map[string]bool{}
 	empty.setPassed(passed)
-	if got := empty.today(noon)[4].Subject; got != "Fargo" {
-		t.Errorf("test 3: title slot shows %q, want Fargo", got)
+	if got := empty.today(noon)[4].Subject; got != "Saving Private Ryan" {
+		t.Errorf("test 3: title slot shows %q, want Saving Private Ryan", got)
 	}
 }
 
@@ -339,10 +341,10 @@ func TestWithFixed(t *testing.T) {
 		WantResult []promptEntry
 	}{{ // Test 0: A missing original is added at the front.
 		In:         []promptEntry{{Name: "Heat"}},
-		WantResult: []promptEntry{{Name: "Fargo"}, {Name: "Heat"}},
+		WantResult: []promptEntry{{Name: "Saving Private Ryan"}, {Name: "Heat"}},
 	}, { // Test 1: A present original is not added again.
-		In:         []promptEntry{{Name: "Heat"}, {Name: "Fargo"}},
-		WantResult: []promptEntry{{Name: "Heat"}, {Name: "Fargo"}},
+		In:         []promptEntry{{Name: "Heat"}, {Name: "Saving Private Ryan"}},
+		WantResult: []promptEntry{{Name: "Heat"}, {Name: "Saving Private Ryan"}},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -367,10 +369,10 @@ func TestCheckPrompt(t *testing.T) {
 		Slot: 0, Query: "Los Angeles", WantResult: promptVerdict{Pass: true, Score: 30, Detail: "30 films"},
 	}, { // Test 1: A place with no films sits out.
 		Slot: 0, Query: "nowhere", WantResult: promptVerdict{Detail: "0 films"},
-	}, { // Test 2: A city that played one place sits out.
-		Slot: 1, Query: "Vancouver", WantResult: promptVerdict{Score: 1, Detail: "1 places"},
-	}, { // Test 3: A city played by one place sits out.
-		Slot: 2, Query: "New York City", WantResult: promptVerdict{Score: 1, Detail: "1 places"},
+	}, { // Test 2: A city with one proven pair sits out.
+		Slot: 1, Query: "Toronto", WantResult: promptVerdict{Score: 1, Detail: "1 proven pairs"},
+	}, { // Test 3: A city nothing is proven to have played sits out.
+		Slot: 2, Query: "New York City", WantResult: promptVerdict{Detail: "0 proven pairs"},
 	}, { // Test 4: A title with three places and a stand-in passes.
 		Slot: 4, Query: "Heat", WantResult: promptVerdict{Pass: true, Score: 3, Detail: "3 places, 1 stand-ins"},
 	}, { // Test 5: A title nobody finds sits out.
@@ -394,7 +396,7 @@ func TestCheckPrompt(t *testing.T) {
 			t.Parallel()
 			s := newTestServer(t)
 			s.UseCountries(test.Countries)
-			got, err := s.checkPrompt(t.Context(), test.Slot, promptEntry{Name: test.Query})
+			got, err := s.checkPrompt(t.Context(), homePromptSlots[test.Slot].Key, promptEntry{Name: test.Query})
 			if (err != nil) != test.WantErr {
 				t.Fatalf("err = %v, want error %v", err, test.WantErr)
 			}
@@ -447,7 +449,7 @@ func TestCheckPromptPatiently(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
-			got, err := s.checkPromptPatiently(t.Context(), 0, promptEntry{Name: "Rome"}, 0)
+			got, err := s.checkPromptPatiently(t.Context(), "place", promptEntry{Name: "Rome"}, 0)
 			if !errors.Is(err, test.WantErr) {
 				t.Fatalf("err = %v, want %v", err, test.WantErr)
 			}
@@ -543,5 +545,69 @@ func TestKeepHandLists(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, keepHandLists(built, current)); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestProvenSlots checks a stand-ins slot asks only about places with enough
+// proven pairs, and asks the place question while too few have them.
+func TestProvenSlots(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Cities    int
+		Pairs     int
+		WantKey   string
+		WantPool  int
+		WantFixed string
+	}{{ // Test 0: Enough cities with enough pairs.
+		Cities: floorStandInPool, Pairs: floorStandIns, WantKey: "stood_in", WantPool: floorStandInPool,
+		WantFixed: "City 0",
+	}, { // Test 1: One city short.
+		Cities: floorStandInPool - 1, Pairs: floorStandIns, WantKey: "place", WantPool: 1, WantFixed: "Iceland",
+	}, { // Test 2: Every city one pair short.
+		Cities: floorStandInPool, Pairs: floorStandIns - 1, WantKey: "place", WantPool: 1, WantFixed: "Iceland",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			data := standins.Data{Places: []standins.Place{{Item: "Q1", Name: "Story", Lat: 1}}}
+			pools := promptPools{Place: []promptEntry{{Name: "Wadi Rum"}}}
+			for c := range test.Cities {
+				city := standins.Place{Item: fmt.Sprintf("Q%d", c+10), Name: fmt.Sprintf("City %d", c), Lat: 2}
+				data.Places = append(data.Places, city)
+				pools.StoodIn = append(pools.StoodIn, promptEntry{Name: city.Name})
+				for p := range test.Pairs {
+					data.Entries = append(data.Entries, standins.Entry{IMDBID: fmt.Sprintf("tt%d%d", c, p),
+						TMDBID: 1, Title: "T", Shot: city.Item, Story: "Q1"})
+				}
+			}
+			slots, subjects := provenSlots(pools.bySlot(), testStands(t, data))
+			if slots[1].Key != test.WantKey || len(subjects[1]) != test.WantPool || slots[1].Fixed.Name != test.WantFixed {
+				t.Errorf("slot asks %s over %d subjects, fixed %q, want %s over %d, fixed %q", slots[1].Key,
+					len(subjects[1]), slots[1].Fixed.Name, test.WantKey, test.WantPool, test.WantFixed)
+			}
+		})
+	}
+}
+
+// TestPromptBoardSharedQuestion checks slots asking the same question never
+// show one subject twice within the gap, on one day or across days.
+func TestPromptBoardSharedQuestion(t *testing.T) {
+	t.Parallel()
+	pools := testPromptPools(60)
+	slots, subjects := provenSlots(pools.bySlot(), testStands(t, standins.Data{}))
+	b, err := newPromptBoard(slots, subjects, logutil.New("error"))
+	if err != nil {
+		t.Fatalf("newPromptBoard: %v", err)
+	}
+	b.setPassed(testPassAll(pools))
+	start := time.Date(2026, 12, 18, 18, 0, 0, 0, time.UTC)
+	last := map[string]int{}
+	for d := range 60 {
+		for _, p := range b.today(start.AddDate(0, 0, d))[:3] {
+			if was, ok := last[p.Subject]; ok && d-was < promptGapDays {
+				t.Fatalf("day %d repeats %q from day %d", d, p.Subject, was)
+			}
+			last[p.Subject] = d
+		}
 	}
 }

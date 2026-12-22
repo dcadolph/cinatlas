@@ -50,36 +50,9 @@ func TestWhere(t *testing.T) {
 		"  Bismarck  https://maps/x\n" +
 		"Set in:\n" +
 		"  Fargo\n" +
-		"Set in one place, filmed in another:\n" +
-		"  Set in Fargo, filmed in Bismarck, 1,305 km away\n" +
+		"Stand-ins:\n" +
+		"  Fargo on screen, really Bismarck, 1,305 km away\n" +
 		"IMDB: https://www.imdb.com/title/tt0116282/\n"
-	var b bytes.Buffer
-	if err := Where(&b, m); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got := b.String(); got != want {
-		t.Errorf("Where\n got %q\nwant %q", got, want)
-	}
-}
-
-// TestWhereNearbySettings checks a stand-in for a title with several
-// settings in one region names them and says what its distance measures to.
-func TestWhereNearbySettings(t *testing.T) {
-	t.Parallel()
-	m := model.Movie{
-		Title:     "Marie Antoinette",
-		Year:      2006,
-		Locations: []model.Location{{Name: "Prague", MapsURL: "https://maps/p"}},
-		StandIns: []model.StandIn{{
-			Shot: model.Location{Name: "Prague"}, Played: model.Location{Name: "Paris"}, KM: 885,
-			Nearby: []string{"Versailles"},
-		}},
-	}
-	want := "Marie Antoinette (2006)\n" +
-		"Filmed in:\n" +
-		"  Prague  https://maps/p\n" +
-		"Set in one place, filmed in another:\n" +
-		"  Set in Paris and Versailles, filmed in Prague, 885 km from Paris\n"
 	var b bytes.Buffer
 	if err := Where(&b, m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
