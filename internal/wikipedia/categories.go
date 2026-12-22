@@ -155,24 +155,32 @@ func filmedNamed(text, place string) bool {
 		names = append(names, strings.TrimSpace(short))
 	}
 	for _, name := range names {
-		if name == "" {
-			continue
-		}
-		for from := 0; ; {
-			at := strings.Index(text[from:], name)
-			if at < 0 {
-				break
-			}
-			at += from
-			end := at + len(name)
-			if wordEdges(text, at, end) &&
-				(filmedAt(text, at) && !undoneAfter(text[end:]) || shootNear(text, at, end)) {
-				return true
-			}
-			from = end
+		if filmedNamedWhole(text, name) {
+			return true
 		}
 	}
 	return false
+}
+
+// filmedNamedWhole reports whether text names a place by name, as written,
+// in a sentence that agrees it was shot there.
+func filmedNamedWhole(text, name string) bool {
+	if name == "" {
+		return false
+	}
+	for from := 0; ; {
+		at := strings.Index(text[from:], name)
+		if at < 0 {
+			return false
+		}
+		at += from
+		end := at + len(name)
+		if wordEdges(text, at, end) &&
+			(filmedAt(text, at) && !undoneAfter(text[end:]) || shootNear(text, at, end)) {
+			return true
+		}
+		from = end
+	}
 }
 
 // shootNear reports whether the sentence holding text[at:end] speaks of the

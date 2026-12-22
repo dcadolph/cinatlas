@@ -88,7 +88,7 @@ func TestPlaceBacked(t *testing.T) {
 			t.Parallel()
 			text, links := plainText(storyless(test.Wikitext))
 			shotIn := shotInCategories(test.Wikitext)
-			if got := placeBacked(text, links, shotIn, test.Claim); got != test.Want {
+			if got := placeBacked(text, links, shotIn, test.Claim, nil); got != test.Want {
 				t.Errorf("got %v, want %v", got, test.Want)
 			}
 		})
@@ -168,7 +168,10 @@ func TestBacked(t *testing.T) {
 		{Place: "Rome", Label: "Rome"},
 	}
 	named := []string{"Salt Lake City"}
-	want := []Verdict{{Known: true, Named: named}, {Known: true, Backed: true, Named: named}, {}, {}}
+	want := []Verdict{
+		{Known: true, Named: named, Contrast: Contrast{Instead: []string{"Salt Lake City"}}},
+		{Known: true, Backed: true, Named: named}, {}, {},
+	}
 
 	got, err := b.Backed(t.Context(), claims)
 	if err != nil {
@@ -600,7 +603,7 @@ func TestPlaceBackedArticle(t *testing.T) {
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			if got := placeBacked("", nil, shotIn, test.In); got != test.WantResult {
+			if got := placeBacked("", nil, shotIn, test.In, nil); got != test.WantResult {
 				t.Errorf("placeBacked = %v, want %v", got, test.WantResult)
 			}
 		})

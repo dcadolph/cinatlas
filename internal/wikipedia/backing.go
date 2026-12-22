@@ -60,6 +60,9 @@ type Verdict struct {
 	// English article titles of the links in another language's sentences
 	// about the shoot.
 	Mentioned []string
+	// Contrast is what the English article states against the place, read
+	// only when it does not back the place.
+	Contrast Contrast
 }
 
 const (
@@ -81,7 +84,7 @@ const (
 	backingReadBatch = 10
 	// backingRules versions how verdicts are reached. Saved verdicts from
 	// another version are read again.
-	backingRules = 6
+	backingRules = 7
 	// backingRest is how many times as long as it worked the check rests
 	// after each article. It shares one small processor with the site, and a
 	// full read with no rests leaves visitors waiting until it ends.
@@ -132,12 +135,16 @@ type backingEntry struct {
 	// Blind reports an article in a language whose sentences are not read,
 	// whose verdicts confirm a place but never rule one out.
 	Blind bool `json:"b,omitempty"`
+	// Contrasts maps a claim key to what the article states against its
+	// place, for the claims it states anything against.
+	Contrasts map[string]Contrast `json:"c,omitempty"`
 }
 
-// verdict returns the verdict the entry gives a claim the article backs or
-// does not.
-func (e backingEntry) verdict(backed bool) Verdict {
-	return Verdict{Known: backed || !e.Blind, Backed: backed, Named: e.Named, Mentioned: e.Mentioned}
+// verdict returns the verdict the entry gives the claim with key, which the
+// article backs or does not.
+func (e backingEntry) verdict(key string, backed bool) Verdict {
+	return Verdict{Known: backed || !e.Blind, Backed: backed, Named: e.Named, Mentioned: e.Mentioned,
+		Contrast: e.Contrasts[key]}
 }
 
 // NewBacking returns a Backing that reads through client and keeps its
@@ -270,7 +277,7 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 				fresh = false
 				break
 			}
-			verdicts[i] = entry.verdict(backed)
+			verdicts[i] = entry.verdict(claims[i].key(), backed)
 		}
 		if !fresh {
 			stale = append(stale, a)
@@ -281,6 +288,11 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 	var local map[string]string
 	if wiki != "en" && len(stale) > 0 {
 		local = b.localTitles(ctx, wiki, stale, byArticle, claims)
+	}
+	var aliases map[string][]string
+	aliased := true
+	if wiki == "en" && len(stale) > 0 {
+		aliases, aliased = b.placeAliases(ctx, stale, byArticle, claims)
 	}
 	for n, batch := range titleBatches(stale, backingReadBatch) {
 		if err := ctx.Err(); err != nil {
@@ -308,14 +320,25 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 				Named: page.named(), Mentioned: page.mentioned, Blind: page.blind}
 			for _, i := range byArticle[a] {
 				c := claims[i]
-				backed := placeBacked(page.text, page.links, page.shotIn, c) ||
+				other := aliases[c.Place]
+				backed := placeBacked(page.text, page.links, page.shotIn, c, other) ||
 					page.filmedHere(local[c.Place], c.Label)
 				entry.Verdicts[c.key()] = backed
-				verdicts[i] = entry.verdict(backed)
+				if wiki == "en" && aliased && !backed {
+					if contrast := contrastFor(page.text, claimNames(c, other)); contrast.says() {
+						if entry.Contrasts == nil {
+							entry.Contrasts = map[string]Contrast{}
+						}
+						entry.Contrasts[c.key()] = contrast
+					}
+				}
+				verdicts[i] = entry.verdict(c.key(), backed)
 			}
-			b.mu.Lock()
-			b.cache[cacheKey(wiki, a)] = entry
-			b.mu.Unlock()
+			if aliased {
+				b.mu.Lock()
+				b.cache[cacheKey(wiki, a)] = entry
+				b.mu.Unlock()
+			}
 			rest(ctx, time.Since(began))
 		}
 	}
@@ -505,10 +528,17 @@ func (b *Backing) patiently(ctx context.Context, read func() error) error {
 // or title in such a sentence. shotIn holds the places the article's shot-in
 // categories name. A category may add a disambiguator the place's own title
 // lacks, as "Rio de Janeiro (city)" does for Rio de Janeiro. A leading "The"
-// is dropped from the claim as shotInPlace drops it from the category.
-func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Claim) bool {
+// is dropped from the claim as shotInPlace drops it from the category. The
+// place's aliases, the titles of the redirects to its article, count as its
+// title in each of these.
+func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Claim, aliases []string) bool {
 	if shotIn[strings.TrimPrefix(c.Place, "The ")] || shotIn[strings.TrimPrefix(c.Label, "The ")] {
 		return true
+	}
+	for _, alias := range aliases {
+		if shotIn[strings.TrimPrefix(alias, "The ")] {
+			return true
+		}
 	}
 	if c.Place != "" && !strings.HasSuffix(c.Place, ")") {
 		for place := range shotIn {
@@ -519,7 +549,7 @@ func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Cla
 	}
 	if c.Place != "" {
 		for _, l := range links {
-			if l.title != c.Place {
+			if l.title != c.Place && !slices.Contains(aliases, l.title) {
 				continue
 			}
 			if filmedAt(text, l.start) && !undoneAfter(text[l.end:]) || shootNear(text, l.start, l.end) {
@@ -530,7 +560,15 @@ func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Cla
 	if c.Label != "" && filmedNamed(text, c.Label) {
 		return true
 	}
-	return c.Place != "" && c.Place != c.Label && filmedNamed(text, c.Place)
+	if c.Place != "" && c.Place != c.Label && filmedNamed(text, c.Place) {
+		return true
+	}
+	for _, alias := range aliases {
+		if filmedNamedWhole(text, alias) {
+			return true
+		}
+	}
+	return false
 }
 
 // shotInCategories returns the places named by an article's shot-in

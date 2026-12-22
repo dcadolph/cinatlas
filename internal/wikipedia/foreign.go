@@ -47,6 +47,14 @@ type foreignCategories struct {
 				// Title is the category's title.
 				Title string `json:"title"`
 			} `json:"categories"`
+			// Redirects holds the redirects to the page, when asked for.
+			Redirects []struct {
+				// Title is the redirect's title.
+				Title string `json:"title"`
+				// Fragment is the section the redirect leads to, empty for
+				// the whole page.
+				Fragment string `json:"fragment"`
+			} `json:"redirects"`
 			// LangLinks holds the page's equivalent in the language asked for.
 			LangLinks []struct {
 				// Title is the equivalent page's title.
