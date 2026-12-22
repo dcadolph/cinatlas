@@ -43,11 +43,16 @@ type homeShelves struct {
 	nowPlaying []model.Movie
 	// people holds the day's people whose globes meet the person floor.
 	people []model.Person
+	// day is the prompt day people were picked for.
+	day string
 	// surprise holds the day's titles shot somewhere other than where they
 	// are set.
 	surprise []model.Movie
-	// day is the prompt day people and surprise were picked for.
-	day string
+	// surpriseDay is the prompt day surprise was picked for.
+	surpriseDay string
+	// surpriseSettled reports that every title surprise was picked from was
+	// checked in full, so it stands for the rest of its day.
+	surpriseSettled bool
 }
 
 // newHomeShelves returns empty shelves.
@@ -73,6 +78,28 @@ func (h *homeShelves) fill(data *pageData) {
 	data.SurpriseLeads = len(h.surprise) >= surpriseLead
 }
 
+// surpriseDue reports whether the surprise shelf should be picked again for
+// day: it was picked for another day, or a source failed while it was.
+func (h *homeShelves) surpriseDue(day string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.surpriseDay != day || !h.surpriseSettled
+}
+
+// setSurprise shows movies as day's surprise shelf. An unsettled pick of the
+// same day replaces the shown shelf only when it has at least as many cards,
+// so a source failing on a retry never empties a shelf that was full. It
+// reports whether movies is now shown.
+func (h *homeShelves) setSurprise(day string, movies []model.Movie, settled bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !settled && h.surpriseDay == day && len(movies) < len(h.surprise) {
+		return false
+	}
+	h.surprise, h.surpriseDay, h.surpriseSettled = movies, day, settled
+	return true
+}
+
 // RunShelves builds the home shelves now, again every shelfRefresh, and
 // whenever a subject check finishes, until ctx ends.
 func (s *Server) RunShelves(ctx context.Context) {
@@ -91,8 +118,10 @@ func (s *Server) RunShelves(ctx context.Context) {
 // stays only if its page meets the title floor, and a shelf left with fewer
 // than floorShelfCards hides. The people and surprise shelves draw from the
 // prompt pools' subjects that passed the latest nightly check, in the day's
-// order, and are picked once per prompt day. A feed that fails keeps its
-// shelf as it was.
+// order. People are picked once per prompt day. Surprise is picked again on
+// each build of the day until a pick checks every title in full, since a
+// source refusing the checks would otherwise hide the shelf all day. A feed
+// that fails keeps its shelf as it was.
 func (s *Server) buildShelves(ctx context.Context) {
 	now := time.Now()
 	trending, trendingErr := s.tmdb.Trending(ctx)
@@ -111,13 +140,20 @@ func (s *Server) buildShelves(ctx context.Context) {
 	samePeople := s.shelves.day == day && len(s.shelves.people) > 0
 	s.shelves.mu.RUnlock()
 	var people []model.Person
-	var surprise []model.Movie
 	if !samePeople {
 		people = s.shelfPeople(ctx, s.prompts.rotation(now, personSlot))
-		surprise = s.shelfTitles(ctx, s.prompts.rotation(now, titleSlot))
+	}
+	var surprise []model.Movie
+	pickSurprise := s.shelves.surpriseDue(day)
+	settled := true
+	if pickSurprise {
+		surprise, settled = s.shelfTitles(ctx, s.prompts.rotation(now, titleSlot))
 	}
 	if ctx.Err() != nil {
 		return
+	}
+	if pickSurprise && !s.shelves.setSurprise(day, surprise, settled) {
+		s.log.Warn("surprise shelf kept: retry came back short", "cards", len(surprise))
 	}
 
 	s.shelves.mu.Lock()
@@ -128,11 +164,12 @@ func (s *Server) buildShelves(ctx context.Context) {
 		s.shelves.nowPlaying = nowPlaying
 	}
 	if !samePeople && len(people) > 0 {
-		s.shelves.people, s.shelves.surprise, s.shelves.day = people, surprise, day
+		s.shelves.people, s.shelves.day = people, day
 	}
 	s.shelves.mu.Unlock()
 	s.log.Info("home shelves built", "trending", len(trending), "now_playing", len(nowPlaying),
-		"people", len(people), "surprise", len(surprise), "took", time.Since(now).Round(time.Second))
+		"people", len(people), "surprise", len(surprise), "surprise_settled", settled,
+		"took", time.Since(now).Round(time.Second))
 }
 
 // flooredTitles keeps, in order, the titles meets passes, up to maxShelf.
@@ -155,13 +192,15 @@ func flooredTitles(ctx context.Context, movies []model.Movie, meets func(context
 
 // titleFloored reports whether a title's page meets the title floor.
 func (s *Server) titleFloored(ctx context.Context, m model.Movie) bool {
-	located, ok := s.shelfLocated(ctx, m)
-	return ok && titleMeetsFloor(located)
+	located, _ := s.shelfLocated(ctx, m)
+	return located != nil && titleMeetsFloor(located)
 }
 
-// shelfLocated returns the places a title's page shows, pausing after the
-// lookup so a build never bursts the sources it reads.
-func (s *Server) shelfLocated(ctx context.Context, m model.Movie) (*locate.Located, bool) {
+// shelfLocated returns the places a title's page shows, or nil when it has
+// none to show, pausing after the lookup so a build never bursts the sources
+// it reads. settled is false when a source failed, so the answer may change
+// on a later try.
+func (s *Server) shelfLocated(ctx context.Context, m model.Movie) (located *locate.Located, settled bool) {
 	defer func() {
 		select {
 		case <-ctx.Done():
@@ -169,11 +208,17 @@ func (s *Server) shelfLocated(ctx context.Context, m model.Movie) (*locate.Locat
 		}
 	}()
 	detail, err := s.tmdb.Movie(ctx, m.TMDBID)
-	if err != nil || detail.IMDBID == "" {
+	if err != nil {
 		return nil, false
 	}
-	located, err := s.locateTitle(ctx, detail.IMDBID, detail.Genres)
-	return located, err == nil
+	if detail.IMDBID == "" {
+		return nil, true
+	}
+	located, err = s.locateTitle(ctx, detail.IMDBID, detail.Genres)
+	if err != nil {
+		return nil, false
+	}
+	return located, !located.Partial
 }
 
 // shelfPeople resolves each subject to its person, as the globe prompt
@@ -197,28 +242,32 @@ func (s *Server) shelfPeople(ctx context.Context, entries []promptEntry) []model
 
 // shelfTitles resolves each subject to its title, as the title prompt does,
 // and keeps those whose article confirms a surprise, up to maxShelf. It keeps
-// none when fewer than floorShelfCards qualify.
-func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) []model.Movie {
-	var movies []model.Movie
+// none when fewer than floorShelfCards qualify. A place only Wikidata records
+// may be the story's setting, which looks just like a surprise, so only the
+// title's own article counts. settled is false when there were no subjects
+// to check yet or a source failed on any title checked.
+func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) (movies []model.Movie, settled bool) {
+	settled = len(entries) > 0
+	var found []model.Movie
 	for _, e := range entries {
 		if ctx.Err() != nil {
 			break
 		}
-		found, err := s.tmdb.SearchMovie(ctx, e.query())
-		if err != nil || len(found) == 0 {
+		results, err := s.tmdb.SearchMovie(ctx, e.query())
+		if err != nil {
+			settled = false
 			continue
 		}
-		movies = append(movies, found[0])
+		if len(results) > 0 {
+			found = append(found, results[0])
+		}
 	}
-	return flooredTitles(ctx, movies, s.surpriseConfirmed)
-}
-
-// surpriseConfirmed reports whether a title's own article names a filming
-// place that played somewhere else. A place only Wikidata records may be the
-// story's setting, which looks just like a surprise.
-func (s *Server) surpriseConfirmed(ctx context.Context, m model.Movie) bool {
-	located, ok := s.shelfLocated(ctx, m)
-	return ok && articleSurprise(located)
+	confirmed := func(ctx context.Context, m model.Movie) bool {
+		located, ok := s.shelfLocated(ctx, m)
+		settled = settled && ok
+		return located != nil && articleSurprise(located)
+	}
+	return flooredTitles(ctx, found, confirmed), settled
 }
 
 // articleSurprise reports whether located holds a stand-in shot at a place

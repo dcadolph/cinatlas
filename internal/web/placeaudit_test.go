@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -325,5 +326,109 @@ func TestSubjectsChecked(t *testing.T) {
 	h.subjectsChecked()
 	if len(h.checked) != 1 {
 		t.Errorf("%d builds waiting, want 1", len(h.checked))
+	}
+}
+
+// TestSetSurprise checks a settled pick or a pick for a new day always shows,
+// and an unsettled retry of the same day shows only when it is no shorter.
+func TestSetSurprise(t *testing.T) {
+	t.Parallel()
+	cards := func(n int) []model.Movie {
+		movies := make([]model.Movie, n)
+		for i := range movies {
+			movies[i] = model.Movie{TMDBID: i + 1}
+		}
+		return movies
+	}
+	tests := []struct {
+		ShownDay     string
+		ShownCards   int
+		ShownSettled bool
+		Cards        int
+		Settled      bool
+		WantShown    bool
+		WantCards    int
+		WantDue      bool
+	}{{ // Test 0: The first pick of the day shows though a source failed.
+		ShownDay: "d1", ShownCards: 12, ShownSettled: true, Cards: 0,
+		WantShown: true, WantCards: 0, WantDue: true,
+	}, { // Test 1: A shorter unsettled retry keeps the shown shelf.
+		ShownDay: "d2", ShownCards: 6, Cards: 2,
+		WantCards: 6, WantDue: true,
+	}, { // Test 2: An unsettled retry as long as the shown shelf replaces it.
+		ShownDay: "d2", ShownCards: 6, Cards: 6,
+		WantShown: true, WantCards: 6, WantDue: true,
+	}, { // Test 3: A settled retry replaces the shown shelf, however short.
+		ShownDay: "d2", ShownCards: 6, Cards: 2, Settled: true,
+		WantShown: true, WantCards: 2,
+	}, { // Test 4: A settled pick of a new day shows and stands.
+		ShownDay: "d1", ShownCards: 6, ShownSettled: true, Cards: 9, Settled: true,
+		WantShown: true, WantCards: 9,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			h := newHomeShelves()
+			h.surprise, h.surpriseDay, h.surpriseSettled = cards(test.ShownCards), test.ShownDay, test.ShownSettled
+			if got := h.setSurprise("d2", cards(test.Cards), test.Settled); got != test.WantShown {
+				t.Errorf("setSurprise = %v, want %v", got, test.WantShown)
+			}
+			if len(h.surprise) != test.WantCards {
+				t.Errorf("shelf shows %d cards, want %d", len(h.surprise), test.WantCards)
+			}
+			if got := h.surpriseDue("d2"); got != test.WantDue {
+				t.Errorf("surpriseDue = %v, want %v", got, test.WantDue)
+			}
+		})
+	}
+}
+
+// TestSurpriseDue checks a fresh shelf and a settled shelf of another day are
+// both picked again.
+func TestSurpriseDue(t *testing.T) {
+	t.Parallel()
+	h := newHomeShelves()
+	if !h.surpriseDue("d1") {
+		t.Error("a shelf never picked is not due")
+	}
+	h.setSurprise("d1", nil, true)
+	if h.surpriseDue("d1") {
+		t.Error("a settled shelf is due again the same day")
+	}
+	if !h.surpriseDue("d2") {
+		t.Error("a settled shelf is not due on the next day")
+	}
+}
+
+// TestShelfTitlesSettled checks a surprise pick settles only when there were
+// subjects and every title it checked came back in full.
+func TestShelfTitlesSettled(t *testing.T) {
+	t.Parallel()
+	heat := []promptEntry{{Name: "Heat"}}
+	tests := []struct {
+		Entries     []promptEntry
+		Err         error
+		Partial     bool
+		WantSettled bool
+	}{{  // Test 0: No subjects yet, before the first check.
+	}, { // Test 1: Every title checked in full.
+		Entries: heat, WantSettled: true,
+	}, { // Test 2: A Wikipedia source failed, so the answer was partial.
+		Entries: heat, Partial: true,
+	}, { // Test 3: The lookup failed outright.
+		Entries: heat, Err: errors.New("throttle: host too busy"),
+	}, { // Test 4: The subject has no title, which a retry cannot change.
+		Entries: []promptEntry{{Name: "zzz"}}, WantSettled: true,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			s := newTestServer(t)
+			s.locator = testAtlas{calls: new(atomic.Int32), err: test.Err, partial: test.Partial}
+			_, settled := s.shelfTitles(t.Context(), test.Entries)
+			if settled != test.WantSettled {
+				t.Errorf("settled = %v, want %v", settled, test.WantSettled)
+			}
+		})
 	}
 }
