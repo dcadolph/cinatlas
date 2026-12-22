@@ -318,10 +318,12 @@ func encodePromptPools(pools promptPools) []byte {
 			tomlString(in.Place), strings.Join(items, ", "), tomlString(in.Reason))
 	}
 	b.WriteString("]\n")
-	b.WriteString("\n# Stand-ins read by hand. Each counts as proven whatever the reader makes of the\n")
-	b.WriteString("# title's article. title is the IMDB id, place the Wikidata item id where the camera\n")
-	b.WriteString("# was, story the item id of the place it played. `cinatlas standins` builds them in.\n")
-	b.WriteString("# Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("\n# Stand-ins, each read by hand in its title's article. The site shows these and no\n")
+	b.WriteString("# others. title is the IMDB id, place the Wikidata item id where the camera was, story\n")
+	b.WriteString("# the item id of the place it played. `cinatlas standins` builds them in and lists new\n")
+	b.WriteString("# pairs to read in review.tsv. Read and turned down: Killers (Georgia did not play Nice,\n")
+	b.WriteString("# Villefranche-sur-Mer did), Deutschland 83 (East Berlin was in East Germany), and Love\n")
+	b.WriteString("# Happens (shot in Seattle too). Kept by hand: `cinatlas prompts` carries it over.\n")
 	b.WriteString("proven_standins = [\n")
 	for _, p := range pools.ProvenStandIns {
 		fmt.Fprintf(&b, "  { title = %s, place = %s, story = %s, reason = %s, article = %s },\n",
