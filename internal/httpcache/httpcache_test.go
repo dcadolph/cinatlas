@@ -280,8 +280,11 @@ func TestSweepThrottled(t *testing.T) {
 		return len(entries)
 	}
 
+	// The first store sweeps in the background. Let it end before the cap is
+	// passed, or a late sweep evicts an entry.
 	for _, p := range []string{"/a", "/b", "/c"} {
 		get(t, tr, srv.URL+p)
+		tr.sweeping.Wait()
 	}
 	if n := count(); n != 3 {
 		t.Errorf("entries inside the interval = %d, want 3", n)
