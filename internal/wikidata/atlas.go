@@ -251,6 +251,8 @@ type Atlas struct {
 	backer Backer
 	// wrong maps an IMDB id to the place items its wrong pairs name.
 	wrong map[string][]string
+	// confirmed maps an IMDB id to the place items its confirmed pairs name.
+	confirmed map[string][]string
 	// includes maps a lowercase place name to the items its page takes in
 	// besides its own place.
 	includes map[string][]string
@@ -286,6 +288,26 @@ func WithAtlasPullClient(h *http.Client) AtlasOption {
 // against the title's article, and leaves out those the article does not back.
 func WithBacker(b Backer) AtlasOption {
 	return func(a *Atlas) { a.backer = b }
+}
+
+// ConfirmedPair is a title and a place a source shows the title was shot
+// at. The atlas keeps every filming place of the title at or within the
+// place, and may show it unasked, whatever the drop check says.
+type ConfirmedPair struct {
+	// IMDBID is the title's IMDB id.
+	IMDBID string
+	// Place is the place's Wikidata item id.
+	Place string
+}
+
+// WithConfirmedPairs keeps the filming places of each pair.
+func WithConfirmedPairs(pairs []ConfirmedPair) AtlasOption {
+	return func(a *Atlas) {
+		a.confirmed = map[string][]string{}
+		for _, p := range pairs {
+			a.confirmed[p.IMDBID] = append(a.confirmed[p.IMDBID], p.Place)
+		}
+	}
 }
 
 // WithWrongPairs leaves out the filming places of each pair.
@@ -629,7 +651,7 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		}
 		log.Info("atlas animated drops held", "pairs", held)
 	}
-	data := assembleAtlas(time.Now().UTC(), p, drops, a.wrong)
+	data := assembleAtlas(time.Now().UTC(), p, drops, a.wrong, a.confirmed)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)
 	}
@@ -744,9 +766,11 @@ type atlasEntry struct {
 // by fame, then newest first, then by name. A spot at or within a place
 // wrong pairs give for the title's IMDB id, or a pair of title item and spot
 // item in drops, is left out and recorded with its reason, except that a
-// DropSet pair stays and is recorded as unconfirmed. A spot any row keeps
-// confirmed is not unconfirmed. A title left with no spots is left out.
-func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wrong map[string][]string) *atlasData {
+// DropSet pair stays and is recorded as unconfirmed. A spot at or within a
+// place confirmed pairs give for the title is kept whatever drops says,
+// unless a wrong pair names it too. A spot any row keeps confirmed is not
+// unconfirmed. A title left with no spots is left out.
+func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wrong, confirmed map[string][]string) *atlasData {
 	type dropped struct {
 		// imdbID is the title's IMDB id.
 		imdbID string
@@ -771,8 +795,11 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 			continue
 		}
 		why := drops[pairKey(film, spot)]
-		if wrongPlace(spot, p.ancestry[spot], wrong[imdbID]) {
+		switch {
+		case placeIn(spot, p.ancestry[spot], wrong[imdbID]):
 			why = DropWrong
+		case placeIn(spot, p.ancestry[spot], confirmed[imdbID]):
+			why = ""
 		}
 		switch key := imdbID + "|" + spot; why {
 		case DropSet:
@@ -848,10 +875,10 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 	return data
 }
 
-// wrongPlace reports whether a spot, or a place it lies within, is one of
-// the places a title's wrong pairs name.
-func wrongPlace(spot string, within, wrong []string) bool {
-	for _, place := range wrong {
+// placeIn reports whether a spot, or a place it lies within, is one of
+// places.
+func placeIn(spot string, within, places []string) bool {
+	for _, place := range places {
 		if place == spot || slices.Contains(within, place) {
 			return true
 		}

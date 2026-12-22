@@ -297,7 +297,9 @@ func TestEncodePromptPools(t *testing.T) {
 		PlayedBy:   []promptEntry{{Name: "New York", Query: "New York City"}},
 		Title:      []promptEntry{{Name: `The "Odd" \ Couple`}},
 		WrongPairs: []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: `Set in "Seattle" only.`}},
-		Includes:   []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
+		ConfirmedPairs: []confirmedPair{{Title: "tt0363328", Place: "Q10336724", Reason: `Taped at "Nickelodeon on Sunset".`,
+			Article: "https://en.wikipedia.org/wiki/Drake_%26_Josh"}},
+		Includes: []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
 	}
 	got, err := parsePromptPools(encodePromptPools(want))
 	if err != nil {
@@ -456,6 +458,37 @@ func TestWrongPairs(t *testing.T) {
 	}
 }
 
+// TestConfirmedPairs checks the embedded confirmed pairs reach the atlas,
+// and that a pair missing an id, a reason, or a Wikipedia article, or one
+// the wrong pairs also name, fails to parse.
+func TestConfirmedPairs(t *testing.T) {
+	t.Parallel()
+	got := ConfirmedPairs()
+	want := wikidata.ConfirmedPair{IMDBID: "tt0053125", Place: "Q18438"}
+	if !slices.Contains(got, want) {
+		t.Errorf("embedded confirmed pairs %v lack %v", got, want)
+	}
+	const article = `article = "https://fr.wikipedia.org/wiki/Taxi_2"`
+	bad := []string{
+		`confirmed_pairs = [{ title = "0183869", place = "Q23482", reason = "x", ` + article + ` }]`,
+		`confirmed_pairs = [{ title = "tt0183869", place = "Marseille", reason = "x", ` + article + ` }]`,
+		`confirmed_pairs = [{ title = "tt0183869", place = "Q23482", ` + article + ` }]`,
+		`confirmed_pairs = [{ title = "tt0183869", place = "Q23482", reason = "x" }]`,
+		`confirmed_pairs = [{ title = "tt0183869", place = "Q23482", reason = "x", article = "https://example.com/Taxi_2" }]`,
+		"wrong_pairs = [{ title = \"tt0183869\", place = \"Q23482\", reason = \"x\" }]\n" +
+			`confirmed_pairs = [{ title = "tt0183869", place = "Q23482", reason = "x", ` + article + ` }]`,
+	}
+	for i, raw := range bad {
+		if _, err := parsePromptPools([]byte(raw)); err == nil {
+			t.Errorf("bad pair %d parsed", i)
+		}
+	}
+	good := `confirmed_pairs = [{ title = "tt0183869", place = "Q23482", reason = "x", ` + article + ` }]`
+	if _, err := parsePromptPools([]byte(good)); err != nil {
+		t.Errorf("good pair failed: %v", err)
+	}
+}
+
 // TestPlaceIncludes checks the embedded includes reach the atlas by place
 // name.
 func TestPlaceIncludes(t *testing.T) {
@@ -463,5 +496,27 @@ func TestPlaceIncludes(t *testing.T) {
 	got := PlaceIncludes()
 	if !slices.Contains(got["Matamata"], "Q18924400") {
 		t.Errorf("embedded includes %v lack Hobbiton for Matamata", got)
+	}
+}
+
+// TestKeepHandLists checks a prompt build carries every hand-kept list over
+// from the current file and keeps the pools it built.
+func TestKeepHandLists(t *testing.T) {
+	t.Parallel()
+	built := promptPools{Title: []promptEntry{{Name: "Heat"}}, WrongPairs: []wrongPair{{Title: "tt1"}}}
+	current := promptPools{
+		Title:          []promptEntry{{Name: "Fargo"}},
+		WrongPairs:     []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: "x"}},
+		ConfirmedPairs: []confirmedPair{{Title: "tt0053125", Place: "Q18438", Reason: "x", Article: "a"}},
+		Includes:       []placeInclude{{Place: "Tunis", Items: []string{"Q179570"}, Reason: "x"}},
+	}
+	want := promptPools{
+		Title:          built.Title,
+		WrongPairs:     current.WrongPairs,
+		ConfirmedPairs: current.ConfirmedPairs,
+		Includes:       current.Includes,
+	}
+	if diff := cmp.Diff(want, keepHandLists(built, current)); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }

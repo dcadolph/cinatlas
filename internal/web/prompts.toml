@@ -239,6 +239,23 @@ wrong_pairs = [
   { title = "tt0972534", place = "Q5083", reason = "iCarly is set in Seattle and was shot on a Hollywood stage." },
 ]
 
+# Titles a source shows were shot at a place the drop check doubts. The atlas keeps
+# each title's filming places at or within the place and may show them unasked.
+# article links the Wikipedia article that shows it. Kept by hand: `cinatlas prompts`
+# carries it over.
+confirmed_pairs = [
+  { title = "tt0183869", place = "Q23482", reason = "Taxi 2's French article files it under films shot in Marseille.", article = "https://fr.wikipedia.org/wiki/Taxi_2" },
+  { title = "tt0065531", place = "Q23482", reason = "Le Cercle rouge's French article lists Marseille's Blancarde station among its filming locations.", article = "https://fr.wikipedia.org/wiki/Le_Cercle_rouge" },
+  { title = "tt0062728", place = "Q90", reason = "Les Biches' French article says its first scene was shot on the Pont des Arts in Paris.", article = "https://fr.wikipedia.org/wiki/Les_Biches_(film)" },
+  { title = "tt1649443", place = "Q1492", reason = "Rec 4's Spanish article says filming ran seven weeks between Gran Canaria and Barcelona.", article = "https://es.wikipedia.org/wiki/REC_4:_Apocalipsis" },
+  { title = "tt0477347", place = "Q60", reason = "Night at the Museum used exterior shots of the American Museum of Natural History in New York City.", article = "https://en.wikipedia.org/wiki/Night_at_the_Museum" },
+  { title = "tt0053125", place = "Q18438", reason = "North by Northwest lists Old Westbury Gardens on Long Island among its locations.", article = "https://en.wikipedia.org/wiki/North_by_Northwest" },
+  { title = "tt0033372", place = "Q778", reason = "Bahama Passage is filed under films shot in the Bahamas.", article = "https://en.wikipedia.org/wiki/Bahama_Passage" },
+  { title = "tt0063633", place = "Q1085", reason = "The Cremator shot the first of its three crematoria in Prague.", article = "https://en.wikipedia.org/wiki/The_Cremator" },
+  { title = "tt4643084", place = "Q64", reason = "Counterpart was also filmed in Berlin, where the series is set.", article = "https://en.wikipedia.org/wiki/Counterpart_(TV_series)" },
+  { title = "tt0363328", place = "Q10336724", reason = "Drake & Josh was taped at Nickelodeon on Sunset, a later name of the Earl Carroll Theatre.", article = "https://en.wikipedia.org/wiki/Drake_%26_Josh" },
+]
+
 # Places beside a pin whose films its page takes in, when a pin's films are filed
 # under them. place is the name the page searches, items the Wikidata item ids.
 # A country never belongs here. Kept by hand: `cinatlas prompts` carries it over.

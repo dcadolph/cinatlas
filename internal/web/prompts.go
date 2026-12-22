@@ -69,6 +69,9 @@ type promptPools struct {
 	// WrongPairs lists titles and places known not to go together, which
 	// the atlas leaves out wherever they come from.
 	WrongPairs []wrongPair `toml:"wrong_pairs"`
+	// ConfirmedPairs lists titles and places a source shows go together,
+	// which the atlas keeps and may show unasked.
+	ConfirmedPairs []confirmedPair `toml:"confirmed_pairs"`
 	// Includes lists, for a pin's place, the places beside it whose films
 	// its page takes in.
 	Includes []placeInclude `toml:"includes"`
@@ -94,11 +97,25 @@ type wrongPair struct {
 	Reason string `toml:"reason"`
 }
 
+// confirmedPair is a title a source shows was shot at a place.
+type confirmedPair struct {
+	// Title is the title's IMDB id.
+	Title string `toml:"title"`
+	// Place is the place's Wikidata item id.
+	Place string `toml:"place"`
+	// Reason says in a line what the article shows.
+	Reason string `toml:"reason"`
+	// Article links the Wikipedia article that shows it.
+	Article string `toml:"article"`
+}
+
 var (
 	// imdbTitleID matches an IMDB title id.
 	imdbTitleID = regexp.MustCompile(`^tt[0-9]+$`)
 	// wikidataItemID matches a Wikidata item id.
 	wikidataItemID = regexp.MustCompile(`^Q[0-9]+$`)
+	// wikipediaArticle matches a link to a Wikipedia article in any language.
+	wikipediaArticle = regexp.MustCompile(`^https://[a-z-]+\.wikipedia\.org/wiki/[^\s]+$`)
 )
 
 // WrongPairs returns the wrong pairs in the embedded prompts.toml, for the
@@ -112,6 +129,21 @@ func WrongPairs() []wikidata.WrongPair {
 	out := make([]wikidata.WrongPair, 0, len(pools.WrongPairs))
 	for _, p := range pools.WrongPairs {
 		out = append(out, wikidata.WrongPair{IMDBID: p.Title, Place: p.Place})
+	}
+	return out
+}
+
+// ConfirmedPairs returns the confirmed pairs in the embedded prompts.toml,
+// for the atlas to keep. A file that does not parse yields none, and the
+// build tests catch it.
+func ConfirmedPairs() []wikidata.ConfirmedPair {
+	pools, err := parsePromptPools(promptsTOML)
+	if err != nil {
+		return nil
+	}
+	out := make([]wikidata.ConfirmedPair, 0, len(pools.ConfirmedPairs))
+	for _, p := range pools.ConfirmedPairs {
+		out = append(out, wikidata.ConfirmedPair{IMDBID: p.Title, Place: p.Place})
 	}
 	return out
 }
@@ -159,6 +191,20 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) || p.Reason == "" {
 			return promptPools{}, fmt.Errorf("prompt pools: wrong pair %+v needs an IMDB title, "+
 				"a Wikidata place, and a reason", p)
+		}
+	}
+	wrong := make(map[string]bool, len(pools.WrongPairs))
+	for _, p := range pools.WrongPairs {
+		wrong[p.Title+"|"+p.Place] = true
+	}
+	for _, p := range pools.ConfirmedPairs {
+		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) || p.Reason == "" ||
+			!wikipediaArticle.MatchString(p.Article) {
+			return promptPools{}, fmt.Errorf("prompt pools: confirmed pair %+v needs an IMDB title, "+
+				"a Wikidata place, a reason, and a Wikipedia article", p)
+		}
+		if wrong[p.Title+"|"+p.Place] {
+			return promptPools{}, fmt.Errorf("prompt pools: pair %s at %s is both wrong and confirmed", p.Title, p.Place)
 		}
 	}
 	for _, in := range pools.Includes {

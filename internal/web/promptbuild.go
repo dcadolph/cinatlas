@@ -73,8 +73,7 @@ func (s *Server) BuildPromptPools(ctx context.Context, progress func(string)) ([
 		return nil, nil, err
 	}
 	if current, err := parsePromptPools(promptsTOML); err == nil {
-		pools.WrongPairs = current.WrongPairs
-		pools.Includes = current.Includes
+		pools = keepHandLists(pools, current)
 	}
 	raw := encodePromptPools(pools)
 	if _, err := parsePromptPools(raw); err != nil {
@@ -256,6 +255,15 @@ func withFixed(entries []promptEntry, slot int) []promptEntry {
 	return append([]promptEntry{fixed}, entries...)
 }
 
+// keepHandLists returns pools with the lists kept by hand taken from
+// current: the wrong pairs, the confirmed pairs, and the includes.
+func keepHandLists(pools, current promptPools) promptPools {
+	pools.WrongPairs = current.WrongPairs
+	pools.ConfirmedPairs = current.ConfirmedPairs
+	pools.Includes = current.Includes
+	return pools
+}
+
 // encodePromptPools writes pools as prompts.toml text, one inline entry a
 // line so the file reads and edits as a list.
 func encodePromptPools(pools promptPools) []byte {
@@ -282,6 +290,16 @@ func encodePromptPools(pools promptPools) []byte {
 	for _, p := range pools.WrongPairs {
 		fmt.Fprintf(&b, "  { title = %s, place = %s, reason = %s },\n",
 			tomlString(p.Title), tomlString(p.Place), tomlString(p.Reason))
+	}
+	b.WriteString("]\n")
+	b.WriteString("\n# Titles a source shows were shot at a place the drop check doubts. The atlas keeps\n")
+	b.WriteString("# each title's filming places at or within the place and may show them unasked.\n")
+	b.WriteString("# article links the Wikipedia article that shows it. Kept by hand: `cinatlas prompts`\n")
+	b.WriteString("# carries it over.\n")
+	b.WriteString("confirmed_pairs = [\n")
+	for _, p := range pools.ConfirmedPairs {
+		fmt.Fprintf(&b, "  { title = %s, place = %s, reason = %s, article = %s },\n",
+			tomlString(p.Title), tomlString(p.Place), tomlString(p.Reason), tomlString(p.Article))
 	}
 	b.WriteString("]\n")
 	b.WriteString("\n# Places beside a pin whose films its page takes in, when a pin's films are filed\n")

@@ -482,7 +482,7 @@ func TestAssembleDrops(t *testing.T) {
 		"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet,
 	}
 	wrong := map[string][]string{"tt0113277": {"Q30"}, "tt0475293": {"Q34"}}
-	data := assembleAtlas(time.Unix(0, 0), p, drops, wrong)
+	data := assembleAtlas(time.Unix(0, 0), p, drops, wrong, nil)
 	data.index()
 
 	var titles []string
@@ -558,12 +558,56 @@ func TestAssembleConfirmedRow(t *testing.T) {
 	feed(t, p, "film labels",
 		map[string]string{"film": "Q1", "filmLabel": "Pilot"}, map[string]string{"film": "Q2", "filmLabel": "Pilot"})
 	feed(t, p, "spot labels", map[string]string{"spot": "Q34", "spotLabel": "Albuquerque"})
-	data := assembleAtlas(time.Unix(0, 0), p, map[string]string{"Q1|Q34": DropSet}, nil)
+	data := assembleAtlas(time.Unix(0, 0), p, map[string]string{"Q1|Q34": DropSet}, nil, nil)
 	data.index()
 	if len(data.Unconfirmed) != 0 {
 		t.Errorf("unconfirmed = %v, want none", data.Unconfirmed)
 	}
 	if got := data.filmsAt([]string{"Q34"}); len(got) != 1 || got[0].Unconfirmed {
 		t.Errorf("Albuquerque lists %+v, want one confirmed title", got)
+	}
+}
+
+// TestAssembleConfirmed checks a confirmed pair keeps the spots at or within
+// its place whatever the drop check says, and that a wrong pair beats it.
+func TestAssembleConfirmed(t *testing.T) {
+	t.Parallel()
+	drops := map[string]string{
+		"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet,
+	}
+	tests := []struct {
+		Wrong     map[string][]string
+		Confirmed map[string][]string
+		Item      string
+		Want      []Film
+	}{{ // Test 0: A set-only spot the pair names is kept confirmed.
+		Confirmed: map[string][]string{"tt7777777": {"Q220"}}, Item: "Q220",
+		Want: []Film{{Title: "Set Only", IMDBID: "tt7777777"}},
+	}, { // Test 1: An animated drop the pair names is kept.
+		Confirmed: map[string][]string{"tt0366548": {"Q51"}}, Item: "Q51",
+		Want: []Film{{Title: "Happy Feet", IMDBID: "tt0366548"}},
+	}, { // Test 2: A spot inside the pair's place is kept confirmed.
+		Confirmed: map[string][]string{"tt0475293": {"Q1558"}}, Item: "Q34",
+		Want: []Film{{Title: "High School Musical", IMDBID: "tt0475293"}},
+	}, { // Test 3: A wrong pair beats a confirmed one.
+		Wrong:     map[string][]string{"tt0475293": {"Q34"}},
+		Confirmed: map[string][]string{"tt0475293": {"Q34"}}, Item: "Q34",
+	}, { // Test 4: A pair for another title changes nothing.
+		Confirmed: map[string][]string{"tt0113277": {"Q220"}}, Item: "Q220",
+		Want: []Film{{Title: "Set Only", IMDBID: "tt7777777", Unconfirmed: true}},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			data := assembleAtlas(time.Unix(0, 0), dropWorld(t), drops, test.Wrong, test.Confirmed)
+			data.index()
+			got := data.filmsAt([]string{test.Item})
+			for i := range got {
+				got[i].Place = ""
+			}
+			if diff := cmp.Diff(test.Want, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("%s mismatch (-want +got):\n%s", test.Item, diff)
+			}
+		})
 	}
 }
