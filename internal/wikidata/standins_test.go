@@ -143,6 +143,24 @@ func TestStandIns(t *testing.T) {
 			{Shot: "Los Angeles", Played: "Boston"}, {Shot: "Toronto", Played: "Boston"},
 		},
 		WantMinKM: 650, WantMaxKM: 4200,
+	}, { // Test 13: A shoot at any one of the settings plays itself, so only Prague stands in.
+		Places: []testPlace{
+			{Kind: "setting", ID: "Q90", Name: "Paris", Lat: 48.86, Lon: 2.35, Country: []string{"Q142"}},
+			{Kind: "setting", ID: "Q621", Name: "Versailles", Lat: 48.80, Lon: 2.13, Country: []string{"Q142"}},
+			{Kind: "filming", ID: "Q621", Name: "Versailles", Lat: 48.80, Lon: 2.13, Country: []string{"Q142"}},
+			{Kind: "filming", ID: "Q1085", Name: "Prague", Lat: 50.09, Lon: 14.42, Country: []string{"Q213"}},
+		},
+		WantPairs: []standInPair{{Shot: "Prague", Played: "Paris"}},
+		WantMinKM: 850, WantMaxKM: 900,
+	}, { // Test 14: A setting beyond the same city's reach still plays itself.
+		Places: []testPlace{
+			{Kind: "setting", ID: "Q90", Name: "Paris", Lat: 48.86, Lon: 2.35, Country: []string{"Q142"}},
+			{Kind: "setting", ID: "Q41876", Name: "Reims", Lat: 49.26, Lon: 4.03, Country: []string{"Q142"}},
+			{Kind: "filming", ID: "Q41876", Name: "Reims", Lat: 49.26, Lon: 4.03, Country: []string{"Q142"}},
+			{Kind: "filming", ID: "Q1085", Name: "Prague", Lat: 50.09, Lon: 14.42, Country: []string{"Q213"}},
+		},
+		WantPairs: []standInPair{{Shot: "Prague", Played: "Paris"}},
+		WantMinKM: 850, WantMaxKM: 900,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
