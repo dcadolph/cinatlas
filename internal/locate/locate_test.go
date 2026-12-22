@@ -187,7 +187,7 @@ func TestAt(t *testing.T) {
 		fixedPlaces([]wikidata.Film{
 			{Title: "Heat", Year: 1995, IMDBID: "tt0113277", Place: "Los Angeles"},
 			{Title: "Obscure Film", Year: 1962, IMDBID: "tt0000062", Place: "Los Angeles"},
-			{Title: "Beyond Limit", Year: 2000, IMDBID: "tt0000063", Place: "Los Angeles"},
+			{Title: "Beyond Limit", Year: 2000, IMDBID: "tt0000063", Place: "Los Angeles", Unconfirmed: true},
 		}),
 		fixedDoubles(nil),
 		fixedSections(nil, nil),
@@ -207,6 +207,9 @@ func TestAt(t *testing.T) {
 	}
 	if got.Total != 3 {
 		t.Errorf("At total = %d, want 3", got.Total)
+	}
+	if got.Confirmed != 2 {
+		t.Errorf("At confirmed = %d, want 2", got.Confirmed)
 	}
 	if wantDecades := []int{2000, 1990, 1960}; !reflect.DeepEqual(got.Decades, wantDecades) {
 		t.Errorf("At decades = %v, want %v", got.Decades, wantDecades)
@@ -466,5 +469,53 @@ func TestWithoutDropped(t *testing.T) {
 				t.Errorf("the original changed: %+v", base)
 			}
 		})
+	}
+}
+
+// TestConfirmed checks that unconfirmed places leave the filming list and the
+// stand-ins shot at them, and that a title with none comes back as it was.
+func TestConfirmed(t *testing.T) {
+	t.Parallel()
+	la := model.ResolvedLocation("Los Angeles", "wikidata", 34.05, -118.24)
+	toronto := model.ResolvedLocation("Toronto", "wikidata", 43.65, -79.38)
+	chicago := model.ResolvedLocation("Chicago", "wikidata", 41.88, -87.63)
+	base := Located{
+		Filming:  []model.Location{la, toronto},
+		StandIns: []model.StandIn{{Shot: toronto, Played: chicago, KM: 701}},
+	}
+	tests := []struct {
+		Unconfirmed []string
+		WantFilm    []string
+		WantStands  int
+	}{{ // Test 0: An unconfirmed place takes its stand-in with it.
+		Unconfirmed: []string{"Toronto"}, WantFilm: []string{"Los Angeles"},
+	}, { // Test 1: An unconfirmed place with no stand-in leaves alone.
+		Unconfirmed: []string{"Los Angeles"}, WantFilm: []string{"Toronto"}, WantStands: 1,
+	}, { // Test 2: Nothing unconfirmed changes nothing.
+		WantFilm: []string{"Los Angeles", "Toronto"}, WantStands: 1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			in := base
+			in.Unconfirmed = test.Unconfirmed
+			got := Confirmed(&in)
+			var film []string
+			for _, l := range got.Filming {
+				film = append(film, l.Name)
+			}
+			if diff := cmp.Diff(test.WantFilm, film); diff != "" {
+				t.Errorf("filming mismatch (-want +got):\n%s", diff)
+			}
+			if len(got.StandIns) != test.WantStands {
+				t.Errorf("kept %d stand-ins, want %d", len(got.StandIns), test.WantStands)
+			}
+			if len(got.Unconfirmed) != 0 {
+				t.Errorf("still unconfirmed: %v", got.Unconfirmed)
+			}
+		})
+	}
+	if Confirmed(nil) != nil {
+		t.Error("Confirmed(nil) is not nil")
 	}
 }

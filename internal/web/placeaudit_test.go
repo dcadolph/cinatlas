@@ -20,7 +20,8 @@ import (
 
 // fakeAudit lists every pin's own films at its place, padded to the place
 // floor, except that Lisbon lists only its first film, Dubrovnik lists its
-// films with no padding, and Rome's lookup fails.
+// films with no padding, The Third Man is unconfirmed in Vienna, and Rome's
+// lookup fails.
 type fakeAudit struct{}
 
 // FilmsAt answers from the home pool.
@@ -38,7 +39,7 @@ func (fakeAudit) FilmsAt(_ context.Context, place string) ([]wikidata.Film, erro
 		}
 		var out []wikidata.Film
 		for _, f := range films {
-			out = append(out, wikidata.Film{Title: f})
+			out = append(out, wikidata.Film{Title: f, Unconfirmed: place == "Vienna" && f == "The Third Man"})
 		}
 		if place != "Dubrovnik" {
 			for i := range floorPlaceFilms {
@@ -50,13 +51,13 @@ func (fakeAudit) FilmsAt(_ context.Context, place string) ([]wikidata.Film, erro
 	return nil, nil
 }
 
-// DroppedAt counts one set-only title everywhere.
+// DroppedAt counts one wrong title everywhere.
 func (fakeAudit) DroppedAt(context.Context, string) (map[string]int, error) {
-	return map[string]int{wikidata.DropSet: 1}, nil
+	return map[string]int{wikidata.DropWrong: 1}, nil
 }
 
-// TestAuditPlaces checks that a pin film its place page no longer lists is
-// hidden, that the others stay, that a pin whose page is below the place
+// TestAuditPlaces checks that a pin film its place page no longer lists, or
+// lists unconfirmed, is hidden, that the others stay, that a pin whose page is below the place
 // floor hides every film, and that a place whose lookup fails keeps the gaps
 // it had.
 func TestAuditPlaces(t *testing.T) {
@@ -74,7 +75,8 @@ func TestAuditPlaces(t *testing.T) {
 		{Spot: "Lisbon", Film: "On Her Majesty's Secret Service", Want: false},
 		{Spot: "Rome", Film: "Ben-Hur", Want: true},
 		{Spot: "Rome", Film: "Roman Holiday", Want: false},
-		{Spot: "Vienna", Film: "The Third Man", Want: false},
+		{Spot: "Vienna", Film: "The Third Man", Want: true},
+		{Spot: "Vienna", Film: "Amadeus", Want: false},
 	}
 	for _, spot := range homePool() {
 		if spot.Name == "Dubrovnik" {

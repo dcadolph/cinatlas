@@ -174,7 +174,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
 		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
 		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
-		"unread_kept", tally.unknown, "own_article_kept", tally.own, "dropped", len(drops))
+		"unread_kept", tally.unknown, "own_article_kept", tally.own, "flagged", len(drops))
 	return drops
 }
 

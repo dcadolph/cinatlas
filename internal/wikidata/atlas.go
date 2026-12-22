@@ -149,19 +149,20 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
   ?article schema:about ?film ; schema:inLanguage ?code .
 }`
 
-// setDropsLive reports whether the set-only and animated drops reach the
-// atlas. They wait on a sample check of the pairs they drop. Until it passes
-// they are decided and logged, and every such place stays.
-const setDropsLive = false
+// animatedDropsLive reports whether the animated drops reach the atlas. They
+// wait on a read of every pair they drop. Until then they are decided and
+// logged, and every such place stays.
+const animatedDropsLive = false
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 3
+const atlasRules = 4
 
 // Reasons a filming place is left out of the atlas.
 const (
 	// DropSet marks a place that is only where the story is set: it is the
 	// setting or contains it, and no source says the title was shot there.
+	// The atlas keeps such a place, unconfirmed, and never drops it for this.
 	DropSet = "set"
 	// DropAnimated marks a place of an animated title that no source confirms.
 	DropAnimated = "animated"
@@ -328,6 +329,9 @@ type atlasData struct {
 	Rules int `json:"rules"`
 	// Dropped lists the filming places left out, and why.
 	Dropped []atlasDrop `json:"dropped"`
+	// Unconfirmed lists the filming places kept that may be only where the
+	// story is set, since no source confirms the shoot there.
+	Unconfirmed []atlasDrop `json:"unconfirmed,omitempty"`
 
 	// places maps a Wikidata item id to the titles filmed within it, most
 	// famous first, each with the first of its spots inside.
@@ -339,6 +343,9 @@ type atlasData struct {
 	droppedAt map[string][]int
 	// droppedFor maps an IMDB id to its drops, as indexes into Dropped.
 	droppedFor map[string][]int
+	// unconfirmedFor maps an IMDB id to its unconfirmed spots, as indexes
+	// into Spots.
+	unconfirmedFor map[string][]int32
 }
 
 // atlasDrop is one filming place left out of the copy.
@@ -412,10 +419,16 @@ func (d *atlasData) index() {
 			d.droppedAt[place] = append(d.droppedAt[place], i)
 		}
 	}
+	d.unconfirmedFor = map[string][]int32{}
+	for _, u := range d.Unconfirmed {
+		if int(u.Spot) < len(d.Spots) {
+			d.unconfirmedFor[u.IMDBID] = append(d.unconfirmedFor[u.IMDBID], u.Spot)
+		}
+	}
 }
 
 // filmsAt answers the titles filmed within any of the given places, most
-// famous first.
+// famous first, each marked unconfirmed when every spot it has there is.
 func (d *atlasData) filmsAt(ids []string) []Film {
 	seen := map[int32]bool{}
 	var hits []atlasHit
@@ -433,9 +446,30 @@ func (d *atlasData) filmsAt(ids []string) []Film {
 		f := d.Films[hit.film]
 		films = append(films, Film{
 			Title: f.Title, Year: f.Year, IMDBID: f.IMDBID, Place: d.Spots[hit.spot].Label,
+			Unconfirmed: d.unconfirmedAt(f, ids),
 		})
 	}
 	return films
+}
+
+// unconfirmedAt reports whether every spot of f within any of ids is
+// unconfirmed.
+func (d *atlasData) unconfirmedAt(f atlasFilm, ids []string) bool {
+	unsure := d.unconfirmedFor[f.IMDBID]
+	if len(unsure) == 0 {
+		return false
+	}
+	for _, si := range f.Spots {
+		if int(si) >= len(d.Spots) || slices.Contains(unsure, si) {
+			continue
+		}
+		for _, id := range ids {
+			if slices.Contains(d.Spots[si].Within, id) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // FilmsAt returns the films shot at the named place, most famous first. The
@@ -473,6 +507,24 @@ func (a *Atlas) DroppedFor(imdbID string) []Dropped {
 		drop := data.Dropped[i]
 		if label := data.Spots[drop.Spot].Label; label != "" {
 			out = append(out, Dropped{Label: label, Why: drop.Why})
+		}
+	}
+	return out
+}
+
+// UnconfirmedFor returns the names of a title's filming places that no
+// source confirms, by IMDB id, or nothing while no copy is loaded.
+func (a *Atlas) UnconfirmedFor(imdbID string) []string {
+	a.mu.RLock()
+	data := a.data
+	a.mu.RUnlock()
+	if data == nil {
+		return nil
+	}
+	var out []string
+	for _, si := range data.unconfirmedFor[imdbID] {
+		if label := data.Spots[si].Label; label != "" {
+			out = append(out, label)
 		}
 	}
 	return out
@@ -567,14 +619,26 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	}
 	p.ids = nil
 	drops := a.decideDrops(ctx, p)
-	if !setDropsLive {
-		log.Info("atlas set and animated drops held", "pairs", len(drops))
-		drops = nil
+	if !animatedDropsLive {
+		held := 0
+		for key, why := range drops {
+			if why == DropAnimated {
+				delete(drops, key)
+				held++
+			}
+		}
+		log.Info("atlas animated drops held", "pairs", held)
 	}
 	data := assembleAtlas(time.Now().UTC(), p, drops, a.wrong)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)
 	}
+	dropped := map[string]int{}
+	for _, d := range data.Dropped {
+		dropped[d.Why]++
+	}
+	log.Info("atlas pairs decided", "unconfirmed", len(data.Unconfirmed),
+		"dropped_wrong", dropped[DropWrong], "dropped_animated", dropped[DropAnimated])
 	data.index()
 	a.swap(data)
 	return a.save(data)
@@ -677,10 +741,11 @@ type atlasEntry struct {
 
 // assembleAtlas joins the pulls into one copy. An episode counts as its
 // series, under the series' name, fame, and first year. Titles are ordered
-// by fame, then newest first, then by name. A pair of title item and spot
-// item in drops, or a spot at or within a place wrong pairs give for the
-// title's IMDB id, is left out and recorded with its reason. A title left
-// with no spots is left out.
+// by fame, then newest first, then by name. A spot at or within a place
+// wrong pairs give for the title's IMDB id, or a pair of title item and spot
+// item in drops, is left out and recorded with its reason, except that a
+// DropSet pair stays and is recorded as unconfirmed. A spot any row keeps
+// confirmed is not unconfirmed. A title left with no spots is left out.
 func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wrong map[string][]string) *atlasData {
 	type dropped struct {
 		// imdbID is the title's IMDB id.
@@ -692,6 +757,8 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 	}
 	var left []dropped
 	leftSeen := map[string]bool{}
+	var unsure []dropped
+	unsureSeen, sure := map[string]bool{}, map[string]bool{}
 	byIMDB := map[string]*atlasEntry{}
 	var entries []*atlasEntry
 	for _, row := range p.films {
@@ -704,8 +771,18 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 			continue
 		}
 		why := drops[pairKey(film, spot)]
-		if why == "" && wrongPlace(spot, p.ancestry[spot], wrong[imdbID]) {
+		if wrongPlace(spot, p.ancestry[spot], wrong[imdbID]) {
 			why = DropWrong
+		}
+		switch key := imdbID + "|" + spot; why {
+		case DropSet:
+			if !unsureSeen[key] {
+				unsureSeen[key] = true
+				unsure = append(unsure, dropped{imdbID: imdbID, spot: spot})
+			}
+			why = ""
+		case "":
+			sure[key] = true
 		}
 		if why != "" {
 			if key := imdbID + "|" + spot; !leftSeen[key] {
@@ -762,6 +839,11 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 	}
 	for _, d := range left {
 		data.Dropped = append(data.Dropped, atlasDrop{IMDBID: d.imdbID, Spot: spotIndex(d.spot), Why: d.why})
+	}
+	for _, d := range unsure {
+		if !sure[d.imdbID+"|"+d.spot] {
+			data.Unconfirmed = append(data.Unconfirmed, atlasDrop{IMDBID: d.imdbID, Spot: spotIndex(d.spot), Why: DropSet})
+		}
 	}
 	return data
 }

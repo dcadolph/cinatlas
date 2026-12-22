@@ -196,8 +196,8 @@ func (s *Server) titleFloored(ctx context.Context, m model.Movie) bool {
 	return located != nil && titleMeetsFloor(located)
 }
 
-// shelfLocated returns the places a title's page shows, or nil when it has
-// none to show, pausing after the lookup so a build never bursts the sources
+// shelfLocated returns the confirmed places a title's page shows, or nil
+// when it has none to show, pausing after the lookup so a build never bursts the sources
 // it reads. settled is false when a source failed, so the answer may change
 // on a later try.
 func (s *Server) shelfLocated(ctx context.Context, m model.Movie) (located *locate.Located, settled bool) {
@@ -218,7 +218,7 @@ func (s *Server) shelfLocated(ctx context.Context, m model.Movie) (located *loca
 	if err != nil {
 		return nil, false
 	}
-	return located, !located.Partial
+	return locate.Confirmed(located), !located.Partial
 }
 
 // shelfPeople resolves each subject to its person, as the globe prompt

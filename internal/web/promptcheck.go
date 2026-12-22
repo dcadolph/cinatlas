@@ -163,16 +163,17 @@ func (s *Server) checkPrompt(ctx context.Context, slot int, e promptEntry) (prom
 	return promptVerdict{}, fmt.Errorf("unknown prompt slot %d", slot)
 }
 
-// checkPlace counts the films the place page lists.
+// checkPlace counts the films the place page lists that a source confirms
+// were shot there.
 func (s *Server) checkPlace(ctx context.Context, query string) (promptVerdict, error) {
 	result, err := s.locator.At(ctx, placeName(query), locate.AtQuery{Limit: 1})
 	if err != nil {
 		return promptVerdict{}, fmt.Errorf("place lookup failed: %w", err)
 	}
 	return promptVerdict{
-		Pass:   placeMeetsFloor(result.Total),
-		Score:  result.Total,
-		Detail: fmt.Sprintf("%d films", result.Total),
+		Pass:   placeMeetsFloor(result.Confirmed),
+		Score:  result.Confirmed,
+		Detail: fmt.Sprintf("%d films", result.Confirmed),
 	}, nil
 }
 
@@ -199,10 +200,10 @@ func (s *Server) checkDoubles(ctx context.Context, query string, reverse bool) (
 }
 
 // checkPerson counts the titles on the person's focused globe that have a
-// located pin, and the countries those titles were filmed in, as Wikidata
-// records their filming places and the pins that name a place item. It
-// resolves the person
-// and the credits the way the globe page does, but waits for every lookup.
+// located pin at a confirmed place, and the countries those titles were
+// filmed in, as Wikidata records their filming places and the pins that name
+// a place item. It resolves the person and the credits the way the globe page
+// does, but waits for every lookup.
 func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, error) {
 	if s.countries == nil {
 		return promptVerdict{}, fmt.Errorf("no country source")
@@ -238,6 +239,7 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 			if !ok || located == nil {
 				return
 			}
+			located = locate.Confirmed(located)
 			var found []string
 			pinned := false
 			for _, loc := range located.Filming {
@@ -273,8 +275,8 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 	}, nil
 }
 
-// checkTitle counts the filming places the title page lists and those that
-// played somewhere else. It resolves the title the way the movie page does.
+// checkTitle counts the confirmed filming places the title page lists and
+// those that played somewhere else. It resolves the title the way the movie page does.
 // A title not yet released sits out, whatever its page shows.
 func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, error) {
 	data := pageData{Query: query}
@@ -297,6 +299,7 @@ func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, e
 	if err != nil {
 		return promptVerdict{}, fmt.Errorf("title places lookup failed: %w", err)
 	}
+	located = locate.Confirmed(located)
 	return promptVerdict{
 		Pass:   titleMeetsFloor(located) && len(located.StandIns) >= minTitleStandIns,
 		Score:  len(located.Filming),

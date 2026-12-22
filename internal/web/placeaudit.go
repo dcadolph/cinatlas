@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -9,8 +10,9 @@ import (
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
-// PlaceAudit answers, for a curated place, the titles its page lists and
-// how many titles the atlas left out of it, by reason.
+// PlaceAudit answers, for a curated place, the titles its page lists, each
+// marked when unconfirmed, and how many titles the atlas left out of it, by
+// reason.
 type PlaceAudit interface {
 	// FilmsAt returns the titles the place's page lists.
 	FilmsAt(ctx context.Context, place string) ([]wikidata.Film, error)
@@ -105,8 +107,9 @@ func withoutGaps(pool []homeSpot, gaps *pinGaps) []homeSpot {
 }
 
 // auditPlaces logs, for every curated place, how many titles its page
-// lists and how many the atlas left out, by reason, and records the pin
-// films its page no longer lists. A pin whose page falls below the place
+// lists as confirmed, how many it lists unconfirmed, and how many the atlas
+// left out, by reason, and records the pin films its page no longer lists
+// as confirmed. A pin whose page falls below the place
 // floor hides every film, so the globe drops it. A place whose lookup fails keeps the gaps
 // it had.
 func (s *Server) auditPlaces(ctx context.Context) {
@@ -131,13 +134,14 @@ func (s *Server) auditPlaces(ctx context.Context) {
 		if err != nil {
 			s.log.Warn("place audit failed", "place", place, "err", err)
 		}
+		confirmed := slices.DeleteFunc(slices.Clone(films), func(f wikidata.Film) bool { return f.Unconfirmed })
 		if !seen[place] {
 			seen[place] = true
-			s.log.Info("place audited", "place", place, "films", len(films),
-				"set_only", dropped[wikidata.DropSet], "animated", dropped[wikidata.DropAnimated],
+			s.log.Info("place audited", "place", place, "films", len(confirmed),
+				"unconfirmed", len(films)-len(confirmed), "animated", dropped[wikidata.DropAnimated],
 				"wrong", dropped[wikidata.DropWrong])
 		}
-		return films, true
+		return confirmed, true
 	}
 	for _, spot := range homePool() {
 		if ctx.Err() != nil {

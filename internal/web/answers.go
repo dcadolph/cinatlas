@@ -39,10 +39,14 @@ func (s *Server) locateTitle(ctx context.Context, imdbID string, genres []string
 	return s.cleaned(imdbID, genres, located), nil
 }
 
-// DropFinder names the filming places the atlas left out of a title.
+// DropFinder names the filming places the atlas left out of a title, and
+// those it keeps unconfirmed.
 type DropFinder interface {
 	// DroppedFor returns the places left out for the title's IMDB id.
 	DroppedFor(imdbID string) []wikidata.Dropped
+	// UnconfirmedFor returns the names of the title's places no source
+	// confirms it was shot at rather than only set in.
+	UnconfirmedFor(imdbID string) []string
 }
 
 // UseDrops takes away, from every title's places, those drops names.
@@ -52,8 +56,8 @@ func (s *Server) UseDrops(drops DropFinder) {
 
 // cleaned returns located without the places the atlas left out of imdbID.
 // A documentary is shot where its subject is, so it loses only the places on
-// the wrong-pairs list. An animated title that is not one keeps only the
-// filming places its own article confirms.
+// the wrong-pairs list and has no unconfirmed places. An animated title that
+// is not one keeps only the filming places its own article confirms.
 func (s *Server) cleaned(imdbID string, genres []string, located *locate.Located) *locate.Located {
 	nonfiction := documentary(genres)
 	if s.drops != nil {
@@ -64,6 +68,11 @@ func (s *Server) cleaned(imdbID string, genres []string, located *locate.Located
 			})
 		}
 		located = locate.WithoutDropped(located, drops)
+		if unsure := s.drops.UnconfirmedFor(imdbID); located != nil && len(unsure) > 0 && !nonfiction {
+			out := *located
+			out.Unconfirmed = unsure
+			located = &out
+		}
 	}
 	if animated(genres) && !nonfiction {
 		located = locate.ArticleConfirmed(located)

@@ -36,6 +36,10 @@ type Located struct {
 	// Partial reports that a Wikipedia source failed, so the places may be
 	// missing some that a later lookup would find.
 	Partial bool
+	// Unconfirmed names the filming places no source confirms the title was
+	// shot at rather than only set in. The title's page lists them, and
+	// nothing shown unasked counts them.
+	Unconfirmed []string
 }
 
 // Locator answers merged place facts for an IMDB title id.
@@ -81,6 +85,9 @@ type AtResult struct {
 	Movies []model.Movie
 	// Total counts every match after filtering.
 	Total int
+	// Confirmed counts the matches after filtering that a source confirms
+	// were shot at the place rather than only set there.
+	Confirmed int
 	// Decades lists the release decades present across all matches, newest
 	// first, for building filters.
 	Decades []int
@@ -187,6 +194,11 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 	}
 	sortHits(hits, query.Sort)
 	result.Total = len(hits)
+	for _, hit := range hits {
+		if !hit.Unconfirmed {
+			result.Confirmed++
+		}
+	}
 	if query.Offset >= result.Total {
 		return result, nil
 	}
@@ -463,6 +475,22 @@ func ArticleConfirmed(located *Located) *Located {
 		}
 	}
 	return &out
+}
+
+// Confirmed returns a copy of located without its unconfirmed filming places
+// and any stand-in shot at one, for what the site shows unasked. It returns
+// located itself when none is unconfirmed.
+func Confirmed(located *Located) *Located {
+	if located == nil || len(located.Unconfirmed) == 0 {
+		return located
+	}
+	drops := make([]wikidata.Dropped, len(located.Unconfirmed))
+	for i, name := range located.Unconfirmed {
+		drops[i] = wikidata.Dropped{Label: name, Why: wikidata.DropSet}
+	}
+	out := WithoutDropped(located, drops)
+	out.Unconfirmed = nil
+	return out
 }
 
 // WithoutDropped returns a copy of located with the filming places the atlas

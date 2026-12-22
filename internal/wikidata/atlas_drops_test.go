@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -473,15 +472,16 @@ func TestNormalTitle(t *testing.T) {
 }
 
 // TestAssembleDrops checks that dropped and wrong places leave the place
-// index, that a title with none left is gone, and that the drops answer by
-// title and by place.
+// index, that a set-only place stays unconfirmed, that a wrong pair beats a
+// set-only one, that a title with none left is gone, and that the drops and
+// unconfirmed places answer by title and by place.
 func TestAssembleDrops(t *testing.T) {
 	t.Parallel()
 	p := dropWorld(t)
 	drops := map[string]string{
 		"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet,
 	}
-	wrong := map[string][]string{"tt0113277": {"Q30"}}
+	wrong := map[string][]string{"tt0113277": {"Q30"}, "tt0475293": {"Q34"}}
 	data := assembleAtlas(time.Unix(0, 0), p, drops, wrong)
 	data.index()
 
@@ -489,14 +489,29 @@ func TestAssembleDrops(t *testing.T) {
 	for _, f := range data.Films {
 		titles = append(titles, f.Title)
 	}
-	if diff := cmp.Diff([]string{"High School Musical"}, titles); diff != "" {
+	if diff := cmp.Diff([]string{"High School Musical", "Set Only"}, titles); diff != "" {
 		t.Errorf("titles mismatch (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"High School Musical"}, filmTitles(data.filmsAt([]string{"Q30"}))); diff != "" {
-		t.Errorf("United States mismatch (-want +got):\n%s", diff)
+	hsm := func(unconfirmed bool) []Film {
+		return []Film{{Title: "High School Musical", IMDBID: "tt0475293", Unconfirmed: unconfirmed}}
 	}
-	if got := data.filmsAt([]string{"Q34"}); len(got) != 0 {
-		t.Errorf("Albuquerque lists %v, want nothing", filmTitles(got))
+	places := []struct {
+		Item string
+		Want []Film
+	}{
+		{Item: "Q30", Want: hsm(false)},
+		{Item: "Q1558", Want: hsm(true)},
+		{Item: "Q34"},
+		{Item: "Q220", Want: []Film{{Title: "Set Only", IMDBID: "tt7777777", Unconfirmed: true}}},
+	}
+	for _, place := range places {
+		got := data.filmsAt([]string{place.Item})
+		for i := range got {
+			got[i].Place = ""
+		}
+		if diff := cmp.Diff(place.Want, got, cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("%s mismatch (-want +got):\n%s", place.Item, diff)
+		}
 	}
 	if data.Rules != atlasRules {
 		t.Errorf("rules = %d, want %d", data.Rules, atlasRules)
@@ -504,32 +519,51 @@ func TestAssembleDrops(t *testing.T) {
 
 	a := NewAtlas(New())
 	a.swap(data)
-	gotFor := a.DroppedFor("tt0475293")
-	sort.Slice(gotFor, func(i, j int) bool { return gotFor[i].Label < gotFor[j].Label })
-	wantFor := []Dropped{{Label: "Albuquerque", Why: DropSet}, {Label: "New Mexico", Why: DropSet}}
-	if diff := cmp.Diff(wantFor, gotFor); diff != "" {
-		t.Errorf("dropped for mismatch (-want +got):\n%s", diff)
+	for imdbID, want := range map[string][]Dropped{
+		"tt0475293": {{Label: "Albuquerque", Why: DropWrong}},
+		"tt0113277": {{Label: "Los Angeles", Why: DropWrong}},
+		"tt0366548": {{Label: "Antarctica", Why: DropAnimated}},
+		"tt7777777": nil,
+	} {
+		if diff := cmp.Diff(want, a.DroppedFor(imdbID), cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("dropped for %s mismatch (-want +got):\n%s", imdbID, diff)
+		}
 	}
-	if diff := cmp.Diff([]Dropped{{Label: "Los Angeles", Why: DropWrong}}, a.DroppedFor("tt0113277")); diff != "" {
-		t.Errorf("wrong pair mismatch (-want +got):\n%s", diff)
-	}
-	if got := a.DroppedFor("tt0000000"); len(got) != 0 {
-		t.Errorf("unknown title dropped %v, want nothing", got)
+	for imdbID, want := range map[string][]string{
+		"tt0475293": {"New Mexico"}, "tt7777777": {"Rome"}, "tt0113277": nil,
+	} {
+		if diff := cmp.Diff(want, a.UnconfirmedFor(imdbID), cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("unconfirmed for %s mismatch (-want +got):\n%s", imdbID, diff)
+		}
 	}
 	counts := map[string]int{}
 	for _, i := range data.droppedAt["Q30"] {
 		counts[data.Dropped[i].Why]++
 	}
-	if diff := cmp.Diff(map[string]int{DropSet: 2, DropWrong: 1}, counts, cmpopts.EquateEmpty()); diff != "" {
+	if diff := cmp.Diff(map[string]int{DropWrong: 2}, counts, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("United States drops mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// filmTitles lists the titles of films in order.
-func filmTitles(films []Film) []string {
-	out := make([]string, 0, len(films))
-	for _, f := range films {
-		out = append(out, f.Title)
+// TestAssembleConfirmedRow checks a spot one row keeps unconfirmed and
+// another row of the same title keeps confirmed is confirmed, as when two
+// episodes of a series were shot at one place.
+func TestAssembleConfirmedRow(t *testing.T) {
+	t.Parallel()
+	p := newAtlasPulls()
+	feed(t, p, "films",
+		map[string]string{"film": "Q1", "imdb": "tt0000001", "links": "5", "spot": "Q34"},
+		map[string]string{"film": "Q2", "imdb": "tt0000001", "links": "5", "spot": "Q34"},
+	)
+	feed(t, p, "film labels",
+		map[string]string{"film": "Q1", "filmLabel": "Pilot"}, map[string]string{"film": "Q2", "filmLabel": "Pilot"})
+	feed(t, p, "spot labels", map[string]string{"spot": "Q34", "spotLabel": "Albuquerque"})
+	data := assembleAtlas(time.Unix(0, 0), p, map[string]string{"Q1|Q34": DropSet}, nil)
+	data.index()
+	if len(data.Unconfirmed) != 0 {
+		t.Errorf("unconfirmed = %v, want none", data.Unconfirmed)
 	}
-	return out
+	if got := data.filmsAt([]string{"Q34"}); len(got) != 1 || got[0].Unconfirmed {
+		t.Errorf("Albuquerque lists %+v, want one confirmed title", got)
+	}
 }

@@ -66,7 +66,7 @@ func (fakeAtlas) At(_ context.Context, place string, query locate.AtQuery) (*loc
 	if place == "nowhere" {
 		return &locate.AtResult{}, nil
 	}
-	result := &locate.AtResult{Total: 30, Decades: []int{1990, 1960}}
+	result := &locate.AtResult{Total: 30, Confirmed: 30, Decades: []int{1990, 1960}}
 	if query.Offset > 0 {
 		result.Movies = []model.Movie{{TMDBID: 2, Title: "Deep Cut", Year: 1962}}
 		return result, nil
@@ -564,6 +564,68 @@ type dropsFunc func(imdbID string) []wikidata.Dropped
 // DroppedFor calls the underlying function.
 func (f dropsFunc) DroppedFor(imdbID string) []wikidata.Dropped {
 	return f(imdbID)
+}
+
+// UnconfirmedFor names no unconfirmed places.
+func (dropsFunc) UnconfirmedFor(string) []string {
+	return nil
+}
+
+// unsureDrops drops nothing and leaves its names unconfirmed for every title.
+type unsureDrops []string
+
+// DroppedFor drops nothing.
+func (unsureDrops) DroppedFor(string) []wikidata.Dropped {
+	return nil
+}
+
+// UnconfirmedFor returns the names.
+func (u unsureDrops) UnconfirmedFor(string) []string {
+	return u
+}
+
+// TestLocateTitleUnconfirmed checks that an unconfirmed place stays on the
+// title's page, leaves what the site shows unasked, and stays put for a
+// documentary.
+func TestLocateTitleUnconfirmed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Genres          []string
+		WantUnconfirmed []string
+		WantVerdict     string
+	}{{ // Test 0: Toronto stays on the page but not in the title check.
+		WantUnconfirmed: []string{"Toronto"}, WantVerdict: "2 places, 0 stand-ins",
+	}, { // Test 1: A documentary is shot where its subject is.
+		Genres: []string{"Documentary"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			s := newTestServer(t)
+			s.UseDrops(unsureDrops{"Toronto"})
+			located, err := s.locateTitle(t.Context(), "tt0113277", test.Genres)
+			if err != nil {
+				t.Fatalf("locateTitle: %v", err)
+			}
+			if len(located.Filming) != 3 || len(located.StandIns) != 1 {
+				t.Errorf("page shows %d places and %d stand-ins, want 3 and 1",
+					len(located.Filming), len(located.StandIns))
+			}
+			if diff := cmp.Diff(test.WantUnconfirmed, located.Unconfirmed); diff != "" {
+				t.Errorf("unconfirmed mismatch (-want +got):\n%s", diff)
+			}
+			if test.WantVerdict == "" {
+				return
+			}
+			verdict, err := s.checkTitle(t.Context(), "heat")
+			if err != nil {
+				t.Fatalf("checkTitle: %v", err)
+			}
+			if verdict.Detail != test.WantVerdict || verdict.Pass {
+				t.Errorf("title check = %+v, want %q and no pass", verdict, test.WantVerdict)
+			}
+		})
+	}
 }
 
 // TestLocateTitleDrops checks that a title's places lose what the atlas left
