@@ -9,14 +9,19 @@
 // Every view opens on the whole Earth. Once the pins are known the globe turns
 // to face them and then flies down to frame them, and the world button pulls
 // back out to the whole Earth and returns to the pins.
+//
+// flatmap.js shows the same pins on a flat map until the globe has drawn, and
+// for good when the browser has no 3D graphics or the globe is too slow.
 
 (function () {
   "use strict";
 
   var mount = document.querySelector("[data-globe]");
-  if (!mount || typeof maplibregl === "undefined") {
+  var flat = window.cinatlasFlat;
+  if (!mount || !flat) {
     return;
   }
+  var readPins = flat.readPins;
   var mode = mount.getAttribute("data-mode");
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var mapEl = document.getElementById("map");
@@ -58,19 +63,24 @@
   // the length of an arc and fade out past its end.
   var arcDrawMs = 1800;
   var arcPulseMs = 3200;
+  // drawMs is how long the globe has to draw before the flat map stays.
+  var drawMs = 4000;
+  // HIDE_COARSE_KEY remembers whether the reader hides country-wide pins.
+  var HIDE_COARSE_KEY = "cinatlas-globe-hide-coarse";
+  // flatOnly is set once the flat map is staying up.
+  var flatOnly = false;
 
-  var map = new maplibregl.Map({
-    container: "map",
-    center: startCenter(),
-    zoom: worldZoom(),
-    minZoom: 0,
-    renderWorldCopies: false,
-    pitch: 0,
-    attributionControl: { compact: true },
-    // The home globe sits inside a scrolling page, so a wheel or one finger
-    // scrolls the page and only a modifier or two fingers move the globe.
-    cooperativeGestures: home
-  });
+  var map = newMap();
+  if (!map) {
+    flatOnly = true;
+    if (mode === "person") {
+      setupPerson();
+    } else if (mode === "movie" && readPins("movie-pins").length === 0) {
+      noPinsNote();
+    }
+    return;
+  }
+  awaitDrawing();
   // The street map's fills sit under the opaque night layer and its labels stay
   // hidden until labelZoom, so at the whole-Earth view its tiles would load
   // for nothing. Holding them back until streetZoom keeps the
@@ -162,7 +172,7 @@
   }
   if (home) {
     map.on("load", function () {
-      addSpotLayers(todaysSpots(readPins("home-pins")));
+      addSpotLayers(flat.todaysSpots(readPins("home-pins")));
       spin.start(true);
     });
     return;
@@ -179,6 +189,74 @@
   if (mode === "person") {
     map.on("load", function () { spin.start(false); });
     setupPerson();
+  }
+
+  // newMap builds the globe, or returns null in a browser that has no 3D
+  // graphics or could not load the map library.
+  function newMap() {
+    if (typeof maplibregl === "undefined") {
+      return null;
+    }
+    try {
+      return new maplibregl.Map({
+        container: "map",
+        center: startCenter(),
+        zoom: worldZoom(),
+        minZoom: 0,
+        renderWorldCopies: false,
+        pitch: 0,
+        attributionControl: { compact: true },
+        // The home globe sits inside a scrolling page, so a wheel or one finger
+        // scrolls the page and only a modifier or two fingers move the globe.
+        cooperativeGestures: home
+      });
+    } catch (e) {
+      // What a failed start left in the box would sit unseen under the flat map.
+      mapEl.textContent = "";
+      return null;
+    }
+  }
+
+  // awaitDrawing takes the flat map down once the globe has drawn, or keeps
+  // it for good when drawMs pass first. A hidden tab draws nothing, so its
+  // clock starts when the reader comes to it.
+  function awaitDrawing() {
+    var timer = 0;
+    var settle = function () {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", arm);
+      map.off("sourcedata", earthIn);
+      map.off("load", drawn);
+    };
+    var drawn = function () {
+      settle();
+      flat.hide();
+    };
+    // The first tile of the lit Earth is the first moment there is a globe to
+    // see. The load event covers a visit when the imagery is down.
+    var earthIn = function (e) {
+      if (e.sourceId === "earth" && e.tile) {
+        settle();
+        map.once("render", drawn);
+        map.triggerRepaint();
+      }
+    };
+    var arm = function () {
+      clearTimeout(timer);
+      if (document.hidden) {
+        return;
+      }
+      timer = setTimeout(function () {
+        settle();
+        flatOnly = true;
+        spin.stop();
+        mapEl.style.visibility = "hidden";
+      }, drawMs);
+    };
+    map.on("sourcedata", earthIn);
+    map.on("load", drawn);
+    document.addEventListener("visibilitychange", arm);
+    arm();
   }
 
   // addEarth lays NASA's night imagery over the street map's fills, under its
@@ -383,7 +461,7 @@
     }
     function start(again) {
       resume = again;
-      if (reduceMotion || running || pinned) {
+      if (reduceMotion || running || pinned || flatOnly) {
         return;
       }
       running = true;
@@ -463,61 +541,6 @@
     };
     return ctl;
   }
-
-  // todaysSpots returns the home pins picked for the viewer's local date. The
-  // page carries several days of picks, so the set turns over at the viewer's
-  // own midnight however long the edge has held the page. The server's date
-  // stands in when the viewer's is not carried. Each pin comes back with the
-  // anniversaries its films mark on that date.
-  function todaysSpots(data) {
-    if (!data || !data.spots || !data.days) {
-      return [];
-    }
-    var now = new Date();
-    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
-    var day = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
-    if (!data.days[day]) {
-      day = data.today;
-    }
-    return (data.days[day] || []).map(function (i) {
-      var spot = data.spots[i];
-      return spot && Object.assign({}, spot, { anniversaries: anniversaries(spot, day) });
-    }).filter(Boolean);
-  }
-
-  // anniversaries returns a line for each of the spot's films that first came
-  // out on day's month and day in an earlier year, e.g. "The Godfather came
-  // out 54 years ago today." Day and the release dates are YYYY-MM-DD.
-  function anniversaries(spot, day) {
-    var lines = [];
-    (spot.films || []).forEach(function (film, i) {
-      var released = (spot.released || [])[i] || "";
-      if (released.length !== 10 || released.slice(5) !== day.slice(5)) {
-        return;
-      }
-      var years = Number(day.slice(0, 4)) - Number(released.slice(0, 4));
-      if (years >= 1) {
-        lines.push(film + " came out " + years + (years === 1 ? " year" : " years") + " ago today.");
-      }
-    });
-    return lines;
-  }
-
-  // readPins parses an inline pin block written by the page template.
-  function readPins(id) {
-    var el = document.getElementById(id);
-    if (!el) {
-      return [];
-    }
-    try {
-      return JSON.parse(el.textContent) || [];
-    } catch (e) {
-      return [];
-    }
-  }
-
-  // HIDE_COARSE_KEY remembers whether the reader hides country-wide pins.
-  var HIDE_COARSE_KEY = "cinatlas-globe-hide-coarse";
 
   // setupPerson fetches the person's pins and wires the filter box and the
   // country-wide pin switch.
@@ -607,6 +630,9 @@
   // clickable is true a marker click opens its title page. Extra points join
   // the framing, and arrive runs once the camera has come down to them.
   function addPins(pins, clickable, extra, arrive) {
+    if (!map) {
+      return pins.map(pinEntry);
+    }
     var all = pins.concat(extra || []);
     var bounds = new maplibregl.LngLatBounds();
     var west = westEdge(all);
@@ -1125,10 +1151,20 @@
     });
   }
 
+  // pinEntry returns a pin's filter entry: the pin, whether it stands for a
+  // whole region, and its lowercased search text.
+  function pinEntry(pin) {
+    var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
+    return { pin: pin, hay: hay, coarse: coarsePin(pin), match: true };
+  }
+
   // placeMarkers drops a marker for every pin with a hover card made by build,
   // and returns filter entries pairing each marker with its lowercased search
   // text. A marker click opens the page link returns for its pin, if any.
   function placeMarkers(pins, build, link) {
+    if (!map) {
+      return pins.map(pinEntry);
+    }
     var entries = [];
     pins.forEach(function (pin) {
       var popup = new maplibregl.Popup({ offset: 16, closeButton: false })
@@ -1148,8 +1184,7 @@
       if (href) {
         el.addEventListener("click", function () { window.location = href; });
       }
-      var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
-      entries.push({ marker: marker, pin: pin, hay: hay, coarse: coarsePin(pin), match: true, link: href });
+      entries.push(Object.assign(pinEntry(pin), { marker: marker, link: href }));
     });
     stacks = stacks || newStacks();
     stacks.add(entries);
@@ -1669,6 +1704,7 @@
     if (stacks) {
       stacks.fold();
     }
+    flat.show(entries.filter(function (entry) { return entry.match; }).map(function (entry) { return entry.pin; }));
     report(countEl, data, shown);
   }
 
@@ -1692,6 +1728,14 @@
     countEl.textContent = msg;
   }
 
+  // noPinsNote says a title has no pins to show.
+  function noPinsNote() {
+    var note = document.createElement("div");
+    note.className = "empty-note";
+    note.textContent = "No pinned coordinates for this film yet.";
+    document.body.appendChild(note);
+  }
+
   // frame turns the whole Earth to face the pins, then flies down to frame
   // them, or notes when there are none. A title's globe starts out facing its
   // pins and skips the turn. Moving the camera during the opening move leaves
@@ -1707,10 +1751,7 @@
     };
     if (pins.length === 0) {
       if (mode === "movie") {
-        var note = document.createElement("div");
-        note.className = "empty-note";
-        note.textContent = "No pinned coordinates for this film yet.";
-        document.body.appendChild(note);
+        noPinsNote();
       }
       return;
     }

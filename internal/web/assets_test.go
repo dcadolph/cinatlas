@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -109,6 +110,38 @@ func TestPagesUseVersionedAssets(t *testing.T) {
 			}
 			if !regexp.MustCompile(`/static/style\.css\?v=|/static/maplibre-gl-5\.24\.1\.css\?v=`).MatchString(body) {
 				t.Error("no versioned stylesheet link found")
+			}
+		})
+	}
+}
+
+// TestFlatMapComesFirst checks that every page with a globe loads the flat
+// map, with its land outline, ahead of the map library, so its pins show
+// before the globe loads and when it cannot.
+func TestFlatMapComesFirst(t *testing.T) {
+	t.Parallel()
+	site := newSite(t)
+	tests := []struct {
+		Path string
+	}{{ // Test 0: The home globe.
+		Path: "/",
+	}, { // Test 1: A title's globe.
+		Path: "/globe?id=1",
+	}, { // Test 2: The landing globe.
+		Path: "/globe",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			_, body := fetch(t, site, test.Path)
+			flat := strings.Index(body, `src="/static/flatmap.js?v=`)
+			library := strings.Index(body, `src="/static/maplibre-gl`)
+			globe := strings.Index(body, `src="/static/globe.js?v=`)
+			if flat < 0 || flat > library || library > globe {
+				t.Errorf("scripts at flat map %d, library %d, globe %d, want that order", flat, library, globe)
+			}
+			if !strings.Contains(body, `data-land="/static/land.svg?v=`) {
+				t.Error("page lacks the land outline")
 			}
 		})
 	}

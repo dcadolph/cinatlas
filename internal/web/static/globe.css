@@ -98,3 +98,75 @@
 .maplibregl-ctrl-group { background: rgba(12, 14, 20, 0.9); }
 .maplibregl-ctrl-group button + button { border-top-color: rgba(232, 177, 60, 0.45); }
 .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(78%) sepia(42%) saturate(700%) hue-rotate(358deg); }
+
+/* The flat map lies over the globe until the globe has drawn, and stays when
+   it cannot. */
+.flatmap {
+  position: absolute; inset: 0; z-index: 1;
+  overflow: hidden;
+  background: #070a14;
+  font: 12px/1.35 -apple-system, sans-serif;
+  transition: opacity 0.4s ease, visibility 0.4s;
+}
+.flatmap.flat-gone { opacity: 0; visibility: hidden; pointer-events: none; }
+body > .flatmap { position: fixed; }
+.flatmap > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.flat-pin {
+  position: absolute;
+  width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #ffe9b0, #f3c95c 55%, #d99a1e);
+  box-shadow: 0 0 0 1.5px #05060a, 0 0 0 3px #f3c95c, 0 0 10px 3px rgba(232, 177, 60, 0.35);
+}
+.flat-pile { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+.flat-wide { opacity: 0.75; }
+.flat-pin:hover, .flat-pin:focus, .flat-pin:focus-within, .flat-pin[open] { z-index: 3; opacity: 1; }
+.flat-pin:focus-visible, .flat-pin summary:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+/* A finger needs more room than the dot. */
+.flat-pin::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.flat-pile::after { content: none; }
+.flat-pile summary {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  list-style: none; cursor: pointer;
+  font-weight: 700; font-size: 11px;
+  color: #2a1a00;
+}
+.flat-pile summary::-webkit-details-marker { display: none; }
+.flat-label {
+  position: absolute; left: 20px; top: 50%;
+  transform: translateY(-50%);
+  max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: #f0efec;
+  background: rgba(7, 10, 20, 0.82);
+  opacity: 0;
+  pointer-events: none;
+}
+.flat-left .flat-label { left: auto; right: 20px; }
+.flat-pile .flat-label { left: 28px; font-weight: 400; font-size: 12px; }
+.flat-left.flat-pile .flat-label { left: auto; right: 28px; }
+.flat-pile[open] .flat-label { opacity: 0; }
+.flat-label.flat-named, .flat-pin:hover .flat-label, .flat-pin:focus .flat-label { opacity: 1; }
+.flat-pile ul {
+  position: absolute; left: 0; top: 28px;
+  width: max-content; max-width: min(280px, 60vw); max-height: 200px;
+  overflow-y: auto;
+  margin: 0; padding: 8px 12px;
+  list-style: none;
+  border-radius: 10px;
+  background: rgba(12, 14, 20, 0.96);
+  border: 1px solid rgba(232, 177, 60, 0.45);
+  color: #f0efec;
+}
+.flat-left.flat-pile ul { left: auto; right: 0; }
+.flat-up.flat-pile ul { top: auto; bottom: 28px; }
+.flat-pile li { margin: 3px 0; }
+.flat-pile li a { color: #e8b13c; text-decoration: none; }
+.flat-pile li a:hover { text-decoration: underline; }
+/* The map key explains the globe's lines, which the flat map does not draw. */
+.flat-on .globe-legend { display: none; }
+@media (prefers-reduced-motion: reduce) { .flatmap { transition: none; } }
