@@ -269,3 +269,8 @@ includes = [
   { place = "Matamata", items = ["Q18924400"], reason = "The Shire was shot at the Hobbiton Movie Set outside the town." },
   { place = "Kauai", items = ["Q201026", "Q111517"], reason = "The island's own name carries an okina, so a search for Kauai misses it." },
 ]
+
+# Titles too explicit for the general pages that the explicit rule misses. title is
+# the IMDB id. Kept by hand: `cinatlas prompts` carries it over.
+explicit_exclude = [
+]

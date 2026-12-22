@@ -109,7 +109,7 @@ func withoutGaps(pool []homeSpot, gaps *pinGaps) []homeSpot {
 // auditPlaces logs, for every curated place, how many titles its page
 // lists as confirmed, how many it lists unconfirmed, and how many the atlas
 // left out, by reason, and records the pin films its page no longer lists
-// as confirmed. A pin whose page falls below the place
+// as confirmed or finds too explicit for the general pages. A pin whose page falls below the place
 // floor hides every film, so the globe drops it. A place whose lookup fails keeps the gaps
 // it had.
 func (s *Server) auditPlaces(ctx context.Context) {
@@ -167,6 +167,9 @@ func (s *Server) auditPlaces(ctx context.Context) {
 			case !listed[titleKey(film)]:
 				missing[titleKey(film)] = true
 				s.log.Info("pin film not on its place page", "place", spot.Name, "film", film)
+			case s.pinFilmExplicit(ctx, film):
+				missing[titleKey(film)] = true
+				s.log.Info("pin film explicit", "place", spot.Name, "film", film)
 			}
 		}
 		gaps[spot.Name] = missing
@@ -180,4 +183,25 @@ func (s *Server) auditPlaces(ctx context.Context) {
 		}
 	}
 	s.pinGaps.set(gaps)
+}
+
+// pinFilmExplicit reports whether a pin's film is too explicit for the
+// general pages. It reads the first title a search for the film's name
+// finds, and only when that title carries the name exactly, so a pin never
+// loses a film over a namesake. A failed lookup keeps the film.
+func (s *Server) pinFilmExplicit(ctx context.Context, film string) bool {
+	found, err := s.tmdb.SearchMovie(ctx, film)
+	if err != nil {
+		s.log.Warn("pin film explicit check failed", "film", film, "err", err)
+		return false
+	}
+	if len(found) == 0 || found[0].Title != film {
+		return false
+	}
+	explicit, err := s.explicitTitle(ctx, found[0].TMDBID, found[0].IMDBID)
+	if err != nil {
+		s.log.Warn("pin film explicit check failed", "film", film, "err", err)
+		return false
+	}
+	return explicit
 }

@@ -150,14 +150,18 @@ type Themes struct {
 	IMDBID string
 	// Votes counts TMDB votes on the film, a durable fame signal.
 	Votes int
+	// Adult is TMDB's flag for a pornographic title.
+	Adult bool
 }
 
-// MovieThemes returns the film's keyword tags, US certification, IMDB id, and
-// vote count in one call, for callers that score films by theme.
+// MovieThemes returns the film's keyword tags, US certification, IMDB id,
+// vote count, and adult flag in one call, for callers that score films by
+// theme.
 func (c *HTTPClient) MovieThemes(ctx context.Context, id int) (Themes, error) {
 	var out struct {
 		IMDBID   string `json:"imdb_id"`
 		Votes    int    `json:"vote_count"`
+		Adult    bool   `json:"adult"`
 		Keywords struct {
 			Keywords []struct {
 				Name string `json:"name"`
@@ -175,6 +179,7 @@ func (c *HTTPClient) MovieThemes(ctx context.Context, id int) (Themes, error) {
 		Certification: usCertification(out.ReleaseDates.Results),
 		IMDBID:        out.IMDBID,
 		Votes:         out.Votes,
+		Adult:         out.Adult,
 	}
 	for _, k := range out.Keywords.Keywords {
 		themes.Keywords = append(themes.Keywords, strings.ToLower(k.Name))

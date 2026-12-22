@@ -266,11 +266,11 @@ func TestDiscoverCertificationGTE(t *testing.T) {
 }
 
 // TestMovieThemes checks the one-call bundle: lowercased keywords, the US
-// certification, the IMDB id, and the vote count.
+// certification, the IMDB id, the vote count, and the adult flag.
 func TestMovieThemes(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, map[string]string{
-		"/movie/9": `{"id":9,"imdb_id":"tt0103772","vote_count":4200,
+		"/movie/9": `{"id":9,"imdb_id":"tt0103772","vote_count":4200,"adult":true,
 			"keywords":{"keywords":[{"id":1,"name":"Eroticism"},{"id":2,"name":"Female Nudity"}]},
 			"release_dates":{"results":[
 				{"iso_3166_1":"DE","release_dates":[{"certification":"16"}]},
@@ -285,6 +285,7 @@ func TestMovieThemes(t *testing.T) {
 		Certification: "R",
 		IMDBID:        "tt0103772",
 		Votes:         4200,
+		Adult:         true,
 	}
 	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)

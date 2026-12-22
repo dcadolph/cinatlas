@@ -190,8 +190,19 @@ func flooredTitles(ctx context.Context, movies []model.Movie, meets func(context
 	return kept
 }
 
-// titleFloored reports whether a title's page meets the title floor.
+// titleFloored reports whether a title's page meets the title floor and the
+// title is fit for the general pages. A title whose explicit check fails sits
+// out, so a source outage never lets one through.
 func (s *Server) titleFloored(ctx context.Context, m model.Movie) bool {
+	explicit, err := s.explicitTitle(ctx, m.TMDBID, m.IMDBID)
+	if err != nil {
+		s.log.Warn("shelf title explicit check failed", "title", m.Title, "err", err)
+		return false
+	}
+	if explicit {
+		s.log.Info("shelf title explicit", "title", m.Title)
+		return false
+	}
 	located, _ := s.shelfLocated(ctx, m)
 	return located != nil && titleMeetsFloor(located)
 }

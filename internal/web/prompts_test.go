@@ -97,6 +97,12 @@ func TestParsePromptPools(t *testing.T) {
 		Raw: `includes = [{ place = "Tunis", items = ["Kairouan"], reason = "Filed nearby." }]`, WantErr: true,
 	}, { // Test 7: An include with no items is refused.
 		Raw: `includes = [{ place = "Tunis", items = [], reason = "Filed nearby." }]`, WantErr: true,
+	}, { // Test 8: An explicit exclude with a title and a reason parses.
+		Raw: `explicit_exclude = [{ title = "tt0114436", reason = "Rated NC-17." }]`,
+	}, { // Test 9: An explicit exclude naming a title by name is refused.
+		Raw: `explicit_exclude = [{ title = "Showgirls", reason = "Rated NC-17." }]`, WantErr: true,
+	}, { // Test 10: An explicit exclude with no reason is refused.
+		Raw: `explicit_exclude = [{ title = "tt0114436" }]`, WantErr: true,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -299,7 +305,8 @@ func TestEncodePromptPools(t *testing.T) {
 		WrongPairs: []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: `Set in "Seattle" only.`}},
 		ConfirmedPairs: []confirmedPair{{Title: "tt0363328", Place: "Q10336724", Reason: `Taped at "Nickelodeon on Sunset".`,
 			Article: "https://en.wikipedia.org/wiki/Drake_%26_Josh"}},
-		Includes: []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
+		Includes:        []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
+		ExplicitExclude: []explicitExclude{{Title: "tt0114436", Reason: `Rated "NC-17".`}},
 	}
 	got, err := parsePromptPools(encodePromptPools(want))
 	if err != nil {
@@ -505,16 +512,18 @@ func TestKeepHandLists(t *testing.T) {
 	t.Parallel()
 	built := promptPools{Title: []promptEntry{{Name: "Heat"}}, WrongPairs: []wrongPair{{Title: "tt1"}}}
 	current := promptPools{
-		Title:          []promptEntry{{Name: "Fargo"}},
-		WrongPairs:     []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: "x"}},
-		ConfirmedPairs: []confirmedPair{{Title: "tt0053125", Place: "Q18438", Reason: "x", Article: "a"}},
-		Includes:       []placeInclude{{Place: "Tunis", Items: []string{"Q179570"}, Reason: "x"}},
+		Title:           []promptEntry{{Name: "Fargo"}},
+		WrongPairs:      []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: "x"}},
+		ConfirmedPairs:  []confirmedPair{{Title: "tt0053125", Place: "Q18438", Reason: "x", Article: "a"}},
+		Includes:        []placeInclude{{Place: "Tunis", Items: []string{"Q179570"}, Reason: "x"}},
+		ExplicitExclude: []explicitExclude{{Title: "tt0114436", Reason: "x"}},
 	}
 	want := promptPools{
-		Title:          built.Title,
-		WrongPairs:     current.WrongPairs,
-		ConfirmedPairs: current.ConfirmedPairs,
-		Includes:       current.Includes,
+		Title:           built.Title,
+		WrongPairs:      current.WrongPairs,
+		ConfirmedPairs:  current.ConfirmedPairs,
+		Includes:        current.Includes,
+		ExplicitExclude: current.ExplicitExclude,
 	}
 	if diff := cmp.Diff(want, keepHandLists(built, current)); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)

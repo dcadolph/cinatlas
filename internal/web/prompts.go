@@ -75,6 +75,17 @@ type promptPools struct {
 	// Includes lists, for a pin's place, the places beside it whose films
 	// its page takes in.
 	Includes []placeInclude `toml:"includes"`
+	// ExplicitExclude lists titles too explicit for the general pages that
+	// the explicit rule misses.
+	ExplicitExclude []explicitExclude `toml:"explicit_exclude"`
+}
+
+// explicitExclude is a title kept off the general pages by hand.
+type explicitExclude struct {
+	// Title is the title's IMDB id.
+	Title string `toml:"title"`
+	// Reason says in a line why the title is explicit.
+	Reason string `toml:"reason"`
 }
 
 // placeInclude is a place whose page takes in the films of places beside it.
@@ -163,6 +174,16 @@ func PlaceIncludes() map[string][]string {
 	return out
 }
 
+// explicitTitles returns the IMDB ids of the titles kept off the general
+// pages by hand.
+func (p promptPools) explicitTitles() map[string]bool {
+	out := make(map[string]bool, len(p.ExplicitExclude))
+	for _, e := range p.ExplicitExclude {
+		out[e.Title] = true
+	}
+	return out
+}
+
 // bySlot returns the pools in slot order.
 func (p promptPools) bySlot() [promptSlots][]promptEntry {
 	return [promptSlots][]promptEntry{p.Place, p.StoodIn, p.PlayedBy, p.Person, p.Title}
@@ -215,6 +236,11 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 		if !valid {
 			return promptPools{}, fmt.Errorf("prompt pools: include %+v needs a place, "+
 				"Wikidata items, and a reason", in)
+		}
+	}
+	for _, e := range pools.ExplicitExclude {
+		if !imdbTitleID.MatchString(e.Title) || e.Reason == "" {
+			return promptPools{}, fmt.Errorf("prompt pools: explicit exclude %+v needs an IMDB title and a reason", e)
 		}
 	}
 	return pools, nil

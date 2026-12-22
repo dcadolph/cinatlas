@@ -256,11 +256,13 @@ func withFixed(entries []promptEntry, slot int) []promptEntry {
 }
 
 // keepHandLists returns pools with the lists kept by hand taken from
-// current: the wrong pairs, the confirmed pairs, and the includes.
+// current: the wrong pairs, the confirmed pairs, the includes, and the
+// explicit excludes.
 func keepHandLists(pools, current promptPools) promptPools {
 	pools.WrongPairs = current.WrongPairs
 	pools.ConfirmedPairs = current.ConfirmedPairs
 	pools.Includes = current.Includes
+	pools.ExplicitExclude = current.ExplicitExclude
 	return pools
 }
 
@@ -313,6 +315,13 @@ func encodePromptPools(pools promptPools) []byte {
 		}
 		fmt.Fprintf(&b, "  { place = %s, items = [%s], reason = %s },\n",
 			tomlString(in.Place), strings.Join(items, ", "), tomlString(in.Reason))
+	}
+	b.WriteString("]\n")
+	b.WriteString("\n# Titles too explicit for the general pages that the explicit rule misses. title is\n")
+	b.WriteString("# the IMDB id. Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("explicit_exclude = [\n")
+	for _, e := range pools.ExplicitExclude {
+		fmt.Fprintf(&b, "  { title = %s, reason = %s },\n", tomlString(e.Title), tomlString(e.Reason))
 	}
 	b.WriteString("]\n")
 	return b.Bytes()

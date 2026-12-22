@@ -91,6 +91,9 @@ type Server struct {
 	titleLookups *flights[*locate.Located]
 	// prompts picks the home page's daily prompts.
 	prompts *promptBoard
+	// explicitHand holds the IMDB ids of the titles kept off the general
+	// pages by hand.
+	explicitHand map[string]bool
 	// shelves holds the home shelves the background build left.
 	shelves *homeShelves
 	// countries maps places to countries for the person prompt check, nil
@@ -164,6 +167,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		refreshing:   make(map[string]bool),
 		titleLookups: newFlights[*locate.Located](pinsWorkTimeout),
 		prompts:      prompts,
+		explicitHand: pools.explicitTitles(),
 		pinGaps:      &pinGaps{},
 		shelves:      newHomeShelves(),
 	}, nil
