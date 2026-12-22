@@ -1621,7 +1621,7 @@
     var more = document.createElement("a");
     more.className = "more";
     more.href = pin.place;
-    more.textContent = "Every film shot here →";
+    more.textContent = "See the films shot here →";
     box.appendChild(more);
     return box;
   }

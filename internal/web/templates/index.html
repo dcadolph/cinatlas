@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cinatlas{{if .Movie}} · {{.Movie.Title}}{{else if .Person}} · {{.Person.Name}}{{end}}</title>
-<meta name="description" content="Where movies were really filmed. Search a place for every film shot there, see which cities stand in for others, and map a career on a globe.">
+<meta name="description" content="Where movies were really filmed. Search a place for the films shot there, see which cities stand in for others, and map a career on a globe.">
 {{if .Movie}}
 <meta property="og:type" content="video.movie">
 <meta property="og:title" content="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}} · cinatlas">
@@ -18,7 +18,7 @@
 {{else}}
 <meta property="og:type" content="website">
 <meta property="og:title" content="cinatlas · every frame has a place">
-<meta property="og:description" content="Where movies were really filmed. Search a place for every film shot there, see which cities stand in for others, and map a career on a globe.">
+<meta property="og:description" content="Where movies were really filmed. Search a place for the films shot there, see which cities stand in for others, and map a career on a globe.">
 {{end}}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -651,7 +651,7 @@
     </div>
     <div class="home-body">
       <p class="hero-sub">Where was it really shot? Spin the globe and tap a pin,
-         or name any place to see every film made there.</p>
+         or name any place to see the films shot there.</p>
       <ul class="home-hooks">
         {{- range .HomePrompts}}
         <li><a href="{{.URL}}"><span>{{.Before}}<strong>{{.Subject}}</strong>{{.After}}</span></a></li>
