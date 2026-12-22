@@ -23,7 +23,10 @@ import (
 // AtlasRefreshEvery is how often the atlas pulls a fresh copy of every
 // filming location. Wikidata changes slowly, and a pull costs about twenty
 // seconds of query time.
-const AtlasRefreshEvery = 24 * time.Hour
+//
+// It is three days, not one, while a refresh needs more memory than the
+// host has: each one stalls the site until it ends.
+const AtlasRefreshEvery = 72 * time.Hour
 
 // Retry waits after a failed pull. With no copy loaded, place pages fall back
 // to slow live answers, so the atlas retries soon and backs off to a cap.
@@ -156,8 +159,9 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
 const setDropsLive = false
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
-// built under older rules is pulled again at once.
-const atlasRules = 2
+// built under older rules is pulled again at once. It is held at the hosted
+// copy's version, zero, while a refresh needs more memory than the host has.
+const atlasRules = 0
 
 // Reasons a filming place is left out of the atlas.
 const (
