@@ -101,56 +101,37 @@ const (
 // it, or around it.
 func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]string {
 	log := logutil.FromContext(ctx)
-	animated := itemSet(p.animated, "film")
-	nonfiction := itemSet(p.nonfiction, "film")
-	settings := map[string][]string{}
-	for _, row := range p.settings.Results.Bindings {
-		film := itemID(row["film"].Value)
-		settings[film] = append(settings[film], itemID(row["set"].Value))
-	}
-	within := ancestryOf(p.settingAncestry, "set")
-	spotWithin := ancestryOf(p.ancestry, "spot")
-	articles := map[string]SetClaim{}
-	for _, row := range p.articles.Results.Bindings {
-		articles[itemID(row["film"].Value)] = SetClaim{Article: pageTitle(row["article"].Value)}
+	articles := make(map[string]SetClaim, len(p.articles))
+	for film, title := range p.articles {
+		articles[film] = SetClaim{Article: title}
 	}
 	own := map[string][]SetClaim{}
-	for _, row := range p.ownArticles.Results.Bindings {
-		film := itemID(row["film"].Value)
-		wiki, title, ok := wikipediaArticle(row["article"].Value)
-		if !ok {
-			continue
-		}
-		claim := SetClaim{Article: title, Wiki: wiki}
-		if _, ok := articles[film]; !ok {
-			articles[film] = claim
-		} else if wiki != "en" && articles[film] != claim {
-			own[film] = append(own[film], claim)
+	for _, o := range p.ownArticles {
+		claim := SetClaim{Article: o.title, Wiki: o.wiki}
+		if _, ok := articles[o.film]; !ok {
+			articles[o.film] = claim
+		} else if o.wiki != "en" && articles[o.film] != claim {
+			own[o.film] = append(own[o.film], claim)
 		}
 	}
-	spotArticles := map[string]string{}
-	for _, row := range p.spotArticles.Results.Bindings {
-		spotArticles[itemID(row["spot"].Value)] = pageTitle(row["article"].Value)
-	}
-	spotLabels := labelsOf(p.spotLabels, "spot", "spotLabel")
 
 	drops := map[string]string{}
 	var tally dropTally
 	var claims []SetClaim
 	var checks []dropCheck
 	seen := map[string]bool{}
-	for _, row := range p.films.Results.Bindings {
-		film, spot := itemID(row["film"].Value), itemID(row["spot"].Value)
+	for _, row := range p.films {
+		film, spot := row.film, row.spot
 		key := pairKey(film, spot)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		anim := animated[film]
-		if !anim && !setOnly(spot, settings[film], within) {
+		anim := p.animated[film]
+		if !anim && !setOnly(spot, p.settings[film], p.settingAncestry) {
 			continue
 		}
-		if nonfiction[film] {
+		if p.nonfiction[film] {
 			tally.nonfiction++
 			continue
 		}
@@ -166,13 +147,13 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 			}
 			continue
 		}
-		claim.Place, claim.Label = spotArticles[spot], readableLabel(spotLabels[spot])
+		claim.Place, claim.Label = p.spotArticles[spot], readableLabel(p.spotLabels[spot])
 		claims = append(claims, claim)
 		checks = append(checks, dropCheck{key: key, film: film, spot: spot, animated: anim})
 	}
 
 	var again []int
-	for i, found := range a.judge(ctx, claims, checks, spotWithin) {
+	for i, found := range a.judge(ctx, claims, checks, p.ancestry) {
 		switch {
 		case found == findInside:
 			tally.inside++
@@ -189,7 +170,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 			tally.unnamed++
 		}
 	}
-	a.checkOwn(ctx, p, claims, checks, again, own, spotWithin, drops, &tally)
+	a.checkOwn(ctx, p, claims, checks, again, own, drops, &tally)
 	log.Info("atlas places checked", "doubtful", tally.doubtful, "articles_read", len(claims),
 		"nonfiction_kept", tally.nonfiction, "no_article", tally.noArticle, "inside_kept", tally.inside,
 		"around_kept", tally.around, "unnamed_kept", tally.unnamed, "mentioned_kept", tally.mentioned,
@@ -204,7 +185,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 // inside, or around it, by one that could not be read, and when the pull of
 // own-language articles failed, since what they say is then unknown.
 func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, checks []dropCheck, again []int,
-	own map[string][]SetClaim, spotWithin map[string][]string, drops map[string]string, tally *dropTally) {
+	own map[string][]SetClaim, drops map[string]string, tally *dropTally) {
 	var ownClaims []SetClaim
 	var ownChecks []dropCheck
 	for _, i := range again {
@@ -217,7 +198,7 @@ func (a *Atlas) checkOwn(ctx context.Context, p *atlasPulls, claims []SetClaim, 
 		}
 	}
 	kept := map[string]bool{}
-	for i, found := range a.judge(ctx, ownClaims, ownChecks, spotWithin) {
+	for i, found := range a.judge(ctx, ownClaims, ownChecks, p.ancestry) {
 		confirmed := found == findBacked || found == findInside
 		open := found != findElsewhere && found != findUnnamed
 		if confirmed || !ownChecks[i].animated && open {
@@ -370,19 +351,19 @@ func (a *Atlas) placesMentioned(ctx context.Context, names []string) (map[string
   FILTER EXISTS { ?item wdt:P625 [] . }
   { ?item wdt:P131* ?anc . } UNION { ?item wdt:P17 ?anc . }
 }`
-		var out sparqlResponse
-		if err := a.query(ctx, query, &out); err != nil {
+		rows, err := a.lookupRows(ctx, query)
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		for _, row := range out.Results.Bindings {
-			key, item := fold.Name(row["name"].Value), itemID(row["item"].Value)
+		for _, row := range rows {
+			key, item := fold.Name(row["name"]), itemID(row["item"])
 			if byName[key] == nil {
 				byName[key] = map[string]namedPlace{}
 			}
 			place := byName[key][item]
 			place.item = item
-			if anc := itemID(row["anc"].Value); !slices.Contains(place.within, anc) {
+			if anc := itemID(row["anc"]); !slices.Contains(place.within, anc) {
 				place.within = append(place.within, anc)
 			}
 			byName[key][item] = place
@@ -444,16 +425,16 @@ func (a *Atlas) placesNamed(ctx context.Context, titles []string) (map[string]na
   FILTER EXISTS { ?item wdt:P625 [] . }
   { ?item wdt:P131* ?anc . } UNION { ?item wdt:P17 ?anc . }
 }`
-		var out sparqlResponse
-		if err := a.query(ctx, query, &out); err != nil {
+		rows, err := a.lookupRows(ctx, query)
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		for _, row := range out.Results.Bindings {
-			title := row["title"].Value
+		for _, row := range rows {
+			title := row["title"]
 			place := places[title]
-			place.item = itemID(row["item"].Value)
-			if anc := itemID(row["anc"].Value); !slices.Contains(place.within, anc) {
+			place.item = itemID(row["item"])
+			if anc := itemID(row["anc"]); !slices.Contains(place.within, anc) {
 				place.within = append(place.within, anc)
 			}
 			places[title] = place
@@ -487,26 +468,6 @@ func wikipediaArticle(link string) (string, string, bool) {
 	}
 	title := strings.ReplaceAll(strings.TrimPrefix(u.Path, "/wiki/"), "_", " ")
 	return wiki, title, title != ""
-}
-
-// itemSet returns the item ids a pull's variable holds.
-func itemSet(r sparqlResponse, variable string) map[string]bool {
-	set := map[string]bool{}
-	for _, row := range r.Results.Bindings {
-		set[itemID(row[variable].Value)] = true
-	}
-	return set
-}
-
-// ancestryOf maps each item a pull's variable holds to the places it lies
-// within, from rows of that variable and ?anc.
-func ancestryOf(r sparqlResponse, variable string) map[string][]string {
-	within := map[string][]string{}
-	for _, row := range r.Results.Bindings {
-		item := itemID(row[variable].Value)
-		within[item] = append(within[item], itemID(row["anc"].Value))
-	}
-	return within
 }
 
 // pageTitle returns the article title a Wikipedia link names, with spaces

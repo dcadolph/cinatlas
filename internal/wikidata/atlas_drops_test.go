@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -15,21 +16,25 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
-// rows builds a pull's answer, each row mapping a variable to its value.
-// Values that start with Q are written as entity URIs.
-func rows(in ...map[string]string) sparqlResponse {
-	var r sparqlResponse
+// feed folds rows into p as the named pull's answer, each row mapping a
+// variable to its value. Values that start with Q are written as entity
+// URIs.
+func feed(t *testing.T, p *atlasPulls, pull string, in ...map[string]string) {
+	t.Helper()
+	i := slices.IndexFunc(atlasPullList(), func(a atlasPull) bool { return a.name == pull })
+	if i < 0 {
+		t.Fatalf("no pull named %q", pull)
+	}
 	for _, row := range in {
-		out := map[string]sparqlValue{}
+		out := sparqlRow{}
 		for k, v := range row {
 			if len(v) > 1 && v[0] == 'Q' {
 				v = entityPrefix + v
 			}
 			out[k] = sparqlValue{Value: v}
 		}
-		r.Results.Bindings = append(r.Results.Bindings, out)
+		atlasPullList()[i].add(p, out)
 	}
-	return r
 }
 
 // dropWorld is a small world for the drop rules. High School Musical (Q53)
@@ -38,54 +43,55 @@ func rows(in ...map[string]string) sparqlResponse {
 // Salt Lake City (Q23). Happy Feet (Q126) is animated and recorded as filmed
 // in Antarctica (Q51). Set Only (Q77) has no article and is set and filmed in
 // Rome (Q220). Heat (Q99) is filmed in Los Angeles (Q65) and set nowhere.
-func dropWorld() *atlasPulls {
+func dropWorld(t *testing.T) *atlasPulls {
+	t.Helper()
 	film := func(item, imdb, links, spot string) map[string]string {
 		return map[string]string{"film": item, "imdb": imdb, "links": links, "spot": spot}
 	}
-	return &atlasPulls{
-		films: rows(
-			film("Q53", "tt0475293", "40", "Q34"), film("Q53", "tt0475293", "40", "Q1558"),
-			film("Q53", "tt0475293", "40", "Q23"), film("Q126", "tt0366548", "60", "Q51"),
-			film("Q77", "tt7777777", "5", "Q220"), film("Q99", "tt0113277", "80", "Q65"),
-		),
-		filmLabels: rows(
-			map[string]string{"film": "Q53", "filmLabel": "High School Musical"},
-			map[string]string{"film": "Q126", "filmLabel": "Happy Feet"},
-			map[string]string{"film": "Q77", "filmLabel": "Set Only"},
-			map[string]string{"film": "Q99", "filmLabel": "Heat"},
-		),
-		spotLabels: rows(
-			map[string]string{"spot": "Q34", "spotLabel": "Albuquerque"},
-			map[string]string{"spot": "Q1558", "spotLabel": "New Mexico"},
-			map[string]string{"spot": "Q23", "spotLabel": "Salt Lake City"},
-			map[string]string{"spot": "Q51", "spotLabel": "Antarctica"},
-			map[string]string{"spot": "Q220", "spotLabel": "Rome"},
-			map[string]string{"spot": "Q65", "spotLabel": "Los Angeles"},
-		),
-		ancestry: rows(
-			map[string]string{"spot": "Q34", "anc": "Q1558"}, map[string]string{"spot": "Q34", "anc": "Q30"},
-			map[string]string{"spot": "Q1558", "anc": "Q30"}, map[string]string{"spot": "Q23", "anc": "Q30"},
-			map[string]string{"spot": "Q65", "anc": "Q30"},
-		),
-		settings: rows(
-			map[string]string{"film": "Q53", "set": "Q34"}, map[string]string{"film": "Q126", "set": "Q51"},
-			map[string]string{"film": "Q77", "set": "Q220"},
-		),
-		settingAncestry: rows(
-			map[string]string{"set": "Q34", "anc": "Q34"}, map[string]string{"set": "Q34", "anc": "Q1558"},
-			map[string]string{"set": "Q34", "anc": "Q30"}, map[string]string{"set": "Q51", "anc": "Q51"},
-			map[string]string{"set": "Q220", "anc": "Q220"},
-		),
-		articles: rows(
-			map[string]string{"film": "Q53", "article": "https://en.wikipedia.org/wiki/High_School_Musical"},
-			map[string]string{"film": "Q126", "article": "https://en.wikipedia.org/wiki/Happy_Feet"},
-			map[string]string{"film": "Q99", "article": "https://en.wikipedia.org/wiki/Heat_(1995_film)"},
-		),
-		spotArticles: rows(
-			map[string]string{"spot": "Q34", "article": "https://en.wikipedia.org/wiki/Albuquerque,_New_Mexico"},
-		),
-		animated: rows(map[string]string{"film": "Q126"}),
-	}
+	p := newAtlasPulls()
+	feed(t, p, "films",
+		film("Q53", "tt0475293", "40", "Q34"), film("Q53", "tt0475293", "40", "Q1558"),
+		film("Q53", "tt0475293", "40", "Q23"), film("Q126", "tt0366548", "60", "Q51"),
+		film("Q77", "tt7777777", "5", "Q220"), film("Q99", "tt0113277", "80", "Q65"),
+	)
+	feed(t, p, "film labels",
+		map[string]string{"film": "Q53", "filmLabel": "High School Musical"},
+		map[string]string{"film": "Q126", "filmLabel": "Happy Feet"},
+		map[string]string{"film": "Q77", "filmLabel": "Set Only"},
+		map[string]string{"film": "Q99", "filmLabel": "Heat"},
+	)
+	feed(t, p, "spot labels",
+		map[string]string{"spot": "Q34", "spotLabel": "Albuquerque"},
+		map[string]string{"spot": "Q1558", "spotLabel": "New Mexico"},
+		map[string]string{"spot": "Q23", "spotLabel": "Salt Lake City"},
+		map[string]string{"spot": "Q51", "spotLabel": "Antarctica"},
+		map[string]string{"spot": "Q220", "spotLabel": "Rome"},
+		map[string]string{"spot": "Q65", "spotLabel": "Los Angeles"},
+	)
+	feed(t, p, "ancestry",
+		map[string]string{"spot": "Q34", "anc": "Q1558"}, map[string]string{"spot": "Q34", "anc": "Q30"},
+		map[string]string{"spot": "Q1558", "anc": "Q30"}, map[string]string{"spot": "Q23", "anc": "Q30"},
+		map[string]string{"spot": "Q65", "anc": "Q30"},
+	)
+	feed(t, p, "settings",
+		map[string]string{"film": "Q53", "set": "Q34"}, map[string]string{"film": "Q126", "set": "Q51"},
+		map[string]string{"film": "Q77", "set": "Q220"},
+	)
+	feed(t, p, "setting ancestry",
+		map[string]string{"set": "Q34", "anc": "Q34"}, map[string]string{"set": "Q34", "anc": "Q1558"},
+		map[string]string{"set": "Q34", "anc": "Q30"}, map[string]string{"set": "Q51", "anc": "Q51"},
+		map[string]string{"set": "Q220", "anc": "Q220"},
+	)
+	feed(t, p, "articles",
+		map[string]string{"film": "Q53", "article": "https://en.wikipedia.org/wiki/High_School_Musical"},
+		map[string]string{"film": "Q126", "article": "https://en.wikipedia.org/wiki/Happy_Feet"},
+		map[string]string{"film": "Q99", "article": "https://en.wikipedia.org/wiki/Heat_(1995_film)"},
+	)
+	feed(t, p, "spot articles",
+		map[string]string{"spot": "Q34", "article": "https://en.wikipedia.org/wiki/Albuquerque,_New_Mexico"},
+	)
+	feed(t, p, "animated", map[string]string{"film": "Q126"})
+	return p
 }
 
 // TestDecideDrops checks which places each rule leaves out, and what the
@@ -139,7 +145,7 @@ func TestDecideDrops(t *testing.T) {
 					return out, nil
 				})
 			}
-			got := a.decideDrops(t.Context(), dropWorld())
+			got := a.decideDrops(t.Context(), dropWorld(t))
 			if diff := cmp.Diff(test.WantDrops, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("drops mismatch (-want +got):\n%s", diff)
 			}
@@ -197,11 +203,11 @@ func TestDecideDropsSources(t *testing.T) {
 	elsewhere := func(c SetClaim) SetVerdict {
 		return SetVerdict{Known: true, Named: []string{"Salt Lake City"}}
 	}
-	frenchArticle := func(p *atlasPulls) {
-		p.ownArticles = rows(map[string]string{"film": "Q53", "article": "https://fr.wikipedia.org/wiki/HSM"})
+	frenchArticle := func(t *testing.T, p *atlasPulls) {
+		feed(t, p, "own articles", map[string]string{"film": "Q53", "article": "https://fr.wikipedia.org/wiki/HSM"})
 	}
 	tests := []struct {
-		World      func(p *atlasPulls)
+		World      func(t *testing.T, p *atlasPulls)
 		Verdict    func(c SetClaim) SetVerdict
 		WantDrops  map[string]string
 		WantClaims int
@@ -236,7 +242,9 @@ func TestDecideDropsSources(t *testing.T) {
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
 	}, { // Test 5: A documentary skips the check.
-		World:      func(p *atlasPulls) { p.nonfiction = rows(map[string]string{"film": "Q53"}) },
+		World: func(t *testing.T, p *atlasPulls) {
+			feed(t, p, "nonfiction", map[string]string{"film": "Q53"})
+		},
 		Verdict:    elsewhere,
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 1,
@@ -251,8 +259,8 @@ func TestDecideDropsSources(t *testing.T) {
 		WantClaims: 3,
 	}, { // Test 7: An article in the title's own language is checked, and a
 		// link to another Wikimedia site is not one.
-		World: func(p *atlasPulls) {
-			p.ownArticles = rows(
+		World: func(t *testing.T, p *atlasPulls) {
+			feed(t, p, "own articles",
 				map[string]string{"film": "Q77", "article": "https://it.wikiquote.org/wiki/Solo"},
 				map[string]string{"film": "Q77", "article": "https://it.wikipedia.org/wiki/Solo_set"},
 				map[string]string{"film": "Q53", "article": "https://fr.wikipedia.org/wiki/HSM"},
@@ -270,17 +278,13 @@ func TestDecideDropsSources(t *testing.T) {
 		WantClaims: 6,
 	}, { // Test 8: With no article, a place that only contains the setting and
 		// the setting itself both stay, and an animated place drops.
-		World: func(p *atlasPulls) {
-			p.films.Results.Bindings = append(p.films.Results.Bindings, rows(
+		World: func(t *testing.T, p *atlasPulls) {
+			feed(t, p, "films",
 				map[string]string{"film": "Q78", "imdb": "tt7878787", "links": "3", "spot": "Q1558"},
 				map[string]string{"film": "Q79", "imdb": "tt7979797", "links": "3", "spot": "Q51"},
-			).Results.Bindings...)
-			p.settings.Results.Bindings = append(p.settings.Results.Bindings, rows(
-				map[string]string{"film": "Q78", "set": "Q34"},
-			).Results.Bindings...)
-			p.animated.Results.Bindings = append(p.animated.Results.Bindings, rows(
-				map[string]string{"film": "Q79"},
-			).Results.Bindings...)
+			)
+			feed(t, p, "settings", map[string]string{"film": "Q78", "set": "Q34"})
+			feed(t, p, "animated", map[string]string{"film": "Q79"})
 		},
 		Verdict: func(c SetClaim) SetVerdict {
 			return SetVerdict{Known: true, Backed: true}
@@ -349,7 +353,7 @@ func TestDecideDropsSources(t *testing.T) {
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 5,
 	}, { // Test 15: With the own-language pull failed, no set-only place drops.
-		World:      func(p *atlasPulls) { p.ownArticlesFailed = true },
+		World:      func(_ *testing.T, p *atlasPulls) { p.ownArticlesFailed = true },
 		Verdict:    elsewhere,
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
@@ -372,9 +376,9 @@ func TestDecideDropsSources(t *testing.T) {
 				}
 				return out, nil
 			})
-			world := dropWorld()
+			world := dropWorld(t)
 			if test.World != nil {
-				test.World(world)
+				test.World(t, world)
 			}
 			got := a.decideDrops(t.Context(), world)
 			if diff := cmp.Diff(test.WantDrops, got); diff != "" {
@@ -408,7 +412,7 @@ func TestDecideDropsNamedFailure(t *testing.T) {
 		}
 		return out, nil
 	})
-	got := a.decideDrops(t.Context(), dropWorld())
+	got := a.decideDrops(t.Context(), dropWorld(t))
 	want := map[string]string{"Q126|Q51": DropAnimated}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("drops mismatch (-want +got):\n%s", diff)
@@ -473,7 +477,7 @@ func TestNormalTitle(t *testing.T) {
 // title and by place.
 func TestAssembleDrops(t *testing.T) {
 	t.Parallel()
-	p := dropWorld()
+	p := dropWorld(t)
 	drops := map[string]string{
 		"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropAnimated, "Q77|Q220": DropSet,
 	}

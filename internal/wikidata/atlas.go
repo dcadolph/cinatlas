@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -554,60 +553,29 @@ func (a *Atlas) swap(data *atlasData) {
 	a.mu.Unlock()
 }
 
-// atlasPulls holds the answers to every atlas pull.
-type atlasPulls struct {
-	films, filmLabels, spotLabels, dates, series, ancestry      sparqlResponse
-	settings, settingAncestry, articles, spotArticles, animated sparqlResponse
-	nonfiction, ownArticles                                     sparqlResponse
-	// ownArticlesFailed reports that ownArticles could not be pulled, so a
-	// title may have an own-language article the check never saw.
-	ownArticlesFailed bool
-}
-
 // Refresh pulls a fresh copy, installs it, and saves it. On any failure the
 // copy already loaded stays in use. The pulls run one after another: run
 // together they slowed each other toward Wikidata's time limit.
 func (a *Atlas) Refresh(ctx context.Context) error {
-	var p atlasPulls
-	pulls := []struct {
-		name     string
-		query    string
-		out      *sparqlResponse
-		optional bool
-	}{
-		{"films", atlasFilmsQuery, &p.films, false},
-		{"film labels", atlasFilmLabelsQuery, &p.filmLabels, false},
-		{"spot labels", atlasSpotLabelsQuery, &p.spotLabels, false},
-		{"dates", atlasDatesQuery, &p.dates, false},
-		{"series", atlasSeriesQuery, &p.series, false},
-		{"ancestry", atlasAncestryQuery, &p.ancestry, false},
-		{"settings", atlasSettingsQuery, &p.settings, false},
-		{"setting ancestry", atlasSettingAncestryQuery, &p.settingAncestry, false},
-		{"articles", atlasArticlesQuery, &p.articles, false},
-		{"spot articles", atlasSpotArticlesQuery, &p.spotArticles, true},
-		{"animated", atlasAnimatedQuery, &p.animated, false},
-		{"nonfiction", atlasNonfictionQuery, &p.nonfiction, false},
-		{"own articles", atlasOwnArticlesQuery, &p.ownArticles, true},
-	}
+	p := newAtlasPulls()
 	log := logutil.FromContext(ctx)
-	for _, pull := range pulls {
-		err := a.query(ctx, pull.query, pull.out)
+	for _, pull := range atlasPullList() {
+		err := a.stream(ctx, pull.query, func(row sparqlRow) { pull.add(p, row) })
 		switch {
-		case err != nil && pull.optional:
+		case err != nil && pull.failed != nil:
 			log.Warn("atlas optional pull failed: checking places by name only", "pull", pull.name, "err", err)
+			pull.failed(p)
 		case err != nil:
 			return fmt.Errorf("atlas %s pull: %w", pull.name, err)
 		}
-		if err != nil && pull.out == &p.ownArticles {
-			p.ownArticlesFailed = true
-		}
 	}
-	drops := a.decideDrops(ctx, &p)
+	p.ids = nil
+	drops := a.decideDrops(ctx, p)
 	if !setDropsLive {
 		log.Info("atlas set and animated drops held", "pairs", len(drops))
 		drops = nil
 	}
-	data := assembleAtlas(time.Now().UTC(), &p, drops, a.wrong)
+	data := assembleAtlas(time.Now().UTC(), p, drops, a.wrong)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)
 	}
@@ -693,31 +661,6 @@ func (a *Atlas) save(data *atlasData) error {
 	return nil
 }
 
-// query runs one bulk SPARQL query into out.
-func (a *Atlas) query(ctx context.Context, query string, out *sparqlResponse) error {
-	form := url.Values{"query": {query}, "format": {"json"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.client.endpoint,
-		strings.NewReader(form.Encode()))
-	if err != nil {
-		return fmt.Errorf("%w: build request: %w", ErrRequest, err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/sparql-results+json")
-	req.Header.Set("User-Agent", userAgent)
-	resp, err := a.pull.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRequest, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)
-	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrRequest, err)
-	}
-	return nil
-}
-
 // itemID returns the item id at the end of a Wikidata entity URI, such as
 // Q90, or the value unchanged when it is not one.
 func itemID(uri string) string {
@@ -743,26 +686,6 @@ type atlasEntry struct {
 // title's IMDB id, is left out and recorded with its reason. A title left
 // with no spots is left out.
 func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wrong map[string][]string) *atlasData {
-	filmLabels := labelsOf(p.filmLabels, "film", "filmLabel")
-	spotLabels := labelsOf(p.spotLabels, "spot", "spotLabel")
-	released := map[string]int{}
-	for _, row := range p.dates.Results.Bindings {
-		if year := yearOf(row["date"].Value); year != 0 {
-			released[itemID(row["film"].Value)] = year
-		}
-	}
-	seriesOf := map[string]map[string]sparqlValue{}
-	for _, row := range p.series.Results.Bindings {
-		if row["seriesImdb"].Value != "" && row["seriesLabel"].Value != "" {
-			seriesOf[itemID(row["film"].Value)] = row
-		}
-	}
-	within := map[string][]string{}
-	for _, row := range p.ancestry.Results.Bindings {
-		spot := itemID(row["spot"].Value)
-		within[spot] = append(within[spot], itemID(row["anc"].Value))
-	}
-
 	type dropped struct {
 		// imdbID is the title's IMDB id.
 		imdbID string
@@ -775,22 +698,17 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 	leftSeen := map[string]bool{}
 	byIMDB := map[string]*atlasEntry{}
 	var entries []*atlasEntry
-	for _, row := range p.films.Results.Bindings {
-		film := itemID(row["film"].Value)
-		imdbID, title := row["imdb"].Value, filmLabels[film]
-		links, _ := strconv.Atoi(row["links"].Value)
-		year := released[film]
-		if s, ok := seriesOf[film]; ok {
-			imdbID, title = s["seriesImdb"].Value, s["seriesLabel"].Value
-			links, _ = strconv.Atoi(s["seriesLinks"].Value)
-			year = yearOf(s["seriesStart"].Value)
+	for _, row := range p.films {
+		film, spot := row.film, row.spot
+		imdbID, title, links, year := row.imdbID, p.filmLabels[film], row.links, p.released[film]
+		if s, ok := p.series[film]; ok {
+			imdbID, title, links, year = s.imdbID, s.label, s.links, s.start
 		}
 		if imdbID == "" || title == "" || bareID(title) {
 			continue
 		}
-		spot := itemID(row["spot"].Value)
 		why := drops[pairKey(film, spot)]
-		if why == "" && wrongPlace(spot, within[spot], wrong[imdbID]) {
+		if why == "" && wrongPlace(spot, p.ancestry[spot], wrong[imdbID]) {
 			why = DropWrong
 		}
 		if why != "" {
@@ -834,7 +752,7 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 			si = int32(len(data.Spots))
 			spotAt[spot] = si
 			data.Spots = append(data.Spots, atlasSpot{
-				Label: readableLabel(spotLabels[spot]), Within: spotWithin(spot, within[spot]),
+				Label: readableLabel(p.spotLabels[spot]), Within: spotWithin(spot, p.ancestry[spot]),
 			})
 		}
 		return si
@@ -861,15 +779,6 @@ func wrongPlace(spot string, within, wrong []string) bool {
 		}
 	}
 	return false
-}
-
-// labelsOf maps each item id in a label pull to its label.
-func labelsOf(r sparqlResponse, item, label string) map[string]string {
-	out := make(map[string]string, len(r.Results.Bindings))
-	for _, row := range r.Results.Bindings {
-		out[itemID(row[item].Value)] = row[label].Value
-	}
-	return out
 }
 
 // spotWithin returns the places a spot lies within, itself always first and
