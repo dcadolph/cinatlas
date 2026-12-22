@@ -27,6 +27,8 @@ type testPlace struct {
 	NoCoord bool
 	// Region is the region class the place belongs to, empty for none.
 	Region string
+	// Town marks the place a human settlement.
+	Town bool
 	// Admin lists the places that hold this one administratively.
 	Admin []string
 	// Country lists the place's countries.
@@ -48,6 +50,7 @@ func standInRows(places ...testPlace) sparqlResponse {
 		if p.Region != "" {
 			base["region"] = sparqlValue{Value: entity + p.Region}
 		}
+		base["town"] = sparqlValue{Value: fmt.Sprint(p.Town)}
 		emit := func(anc, kind string) {
 			row := make(map[string]sparqlValue, len(base)+2)
 			for k, v := range base {
@@ -238,6 +241,76 @@ func TestStandInsNearby(t *testing.T) {
 			}
 			if diff := cmp.Diff(test.WantNearby, got[0].Nearby, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("nearby mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestStandInsLead checks that a city leads the stand-in over a state beside
+// it, that a city and region at once counts as a city, that an all-state
+// title keeps its pick, and that a shoot inside any setting never stands in.
+func TestStandInsLead(t *testing.T) {
+	t.Parallel()
+	nyc := testPlace{Kind: "setting", ID: "Q60", Name: "New York City", Lat: 40.71, Lon: -74.01, Town: true,
+		Admin: []string{"Q1384"}, Country: []string{"Q30"}}
+	newJersey := testPlace{Kind: "setting", ID: "Q1408", Name: "New Jersey", Lat: 40.19, Lon: -74.67,
+		Region: qUSState, Country: []string{"Q30"}}
+	delaware := testPlace{Kind: "setting", ID: "Q1393", Name: "Delaware", Lat: 38.99, Lon: -75.51,
+		Region: qUSState, Country: []string{"Q30"}}
+	philly := testPlace{Kind: "setting", ID: "Q1345", Name: "Philadelphia", Lat: 39.95, Lon: -75.17, Town: true,
+		Region: qSecondLevel, Admin: []string{"Q1400"}, Country: []string{"Q30"}}
+	baltimore := testPlace{Kind: "setting", ID: "Q5092", Name: "Baltimore", Lat: 39.29, Lon: -76.61, Town: true,
+		Admin: []string{"Q1391"}, Country: []string{"Q30"}}
+	brandenburg := testPlace{Kind: "setting", ID: "Q1208", Name: "Brandenburg", Lat: 52.36, Lon: 13.01,
+		Region: qFirstLevel, Country: []string{"Q183"}}
+	berlin := testPlace{Kind: "setting", ID: "Q64", Name: "Berlin", Lat: 52.52, Lon: 13.40, Town: true,
+		Region: qFirstLevel, Country: []string{"Q183"}}
+	losAngeles := testPlace{Kind: "filming", ID: "Q65", Name: "Los Angeles", Lat: 34.05, Lon: -118.24, Town: true,
+		Admin: []string{"Q99"}, Country: []string{"Q30"}}
+	hoboken := testPlace{Kind: "filming", ID: "Q138311", Name: "Hoboken", Lat: 40.74, Lon: -74.03, Town: true,
+		Admin: []string{"Q1408"}, Country: []string{"Q30"}}
+	prague := testPlace{Kind: "filming", ID: "Q1085", Name: "Prague", Lat: 50.09, Lon: 14.42, Town: true,
+		Country: []string{"Q213"}}
+	tests := []struct {
+		Places     []testPlace
+		WantShots  []string
+		WantPlayed string
+		WantStory  string
+	}{{ // Test 0: The city leads over the state listed ahead of it.
+		Places:     []testPlace{newJersey, nyc, losAngeles},
+		WantShots:  []string{"Los Angeles"},
+		WantPlayed: "New York City", WantStory: "New York City and New Jersey",
+	}, { // Test 1: Two cities keep today's pick.
+		Places:     []testPlace{philly, baltimore, losAngeles},
+		WantShots:  []string{"Los Angeles"},
+		WantPlayed: "Philadelphia", WantStory: "Philadelphia and Baltimore",
+	}, { // Test 2: Two states keep today's pick.
+		Places:     []testPlace{newJersey, delaware, losAngeles},
+		WantShots:  []string{"Los Angeles"},
+		WantPlayed: "New Jersey", WantStory: "New Jersey and Delaware",
+	}, { // Test 3: Berlin, a city and a state at once, leads the state around it.
+		Places:     []testPlace{brandenburg, berlin, prague},
+		WantShots:  []string{"Prague"},
+		WantPlayed: "Berlin", WantStory: "Berlin and Brandenburg",
+	}, { // Test 4: A New Jersey shoot never stands in for a title set there.
+		Places:     []testPlace{newJersey, nyc, losAngeles, hoboken},
+		WantShots:  []string{"Los Angeles"},
+		WantPlayed: "New York City", WantStory: "New York City and New Jersey",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := standInRows(test.Places...).standIns()
+			var shots []string
+			for _, st := range got {
+				shots = append(shots, st.Shot.Name)
+				if st.Played.Name != test.WantPlayed || st.Story() != test.WantStory {
+					t.Errorf("%s played %q as %q, want %q as %q", st.Shot.Name, st.Played.Name, st.Story(),
+						test.WantPlayed, test.WantStory)
+				}
+			}
+			if diff := cmp.Diff(test.WantShots, shots, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("shots mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

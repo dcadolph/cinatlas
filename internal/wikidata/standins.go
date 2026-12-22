@@ -2,12 +2,13 @@ package wikidata
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
-// Item ids of the region classes a stand-in lookup tests places against.
+// Item ids of the classes a stand-in lookup tests places against.
 const (
 	// qCountry is the country class.
 	qCountry = "Q6256"
@@ -26,6 +27,9 @@ const (
 	qUSState = "Q35657"
 	// qUSCounty is the US county class.
 	qUSCounty = "Q47168"
+	// qSettlement is the human settlement class, which every city, town,
+	// and village sits under.
+	qSettlement = "Q486972"
 )
 
 // standInFilm keys the one film a stand-in lookup reads, so the evidence
@@ -55,9 +59,10 @@ func (c *HTTPClient) StandIns(ctx context.Context, imdbID string) ([]model.Stand
 
 // standInQuery builds the SPARQL text for one title's filming places and
 // settings, with coordinates, whether each is a country or a region inside
-// one, and the places that hold each one administratively or as its country.
+// one, whether each is a human settlement, and the places that hold each one
+// administratively or as its country.
 func standInQuery(imdbID string) string {
-	return `SELECT ?kind ?place ?placeLabel ?coord ?region ?anc ?ancKind WHERE {
+	return `SELECT ?kind ?place ?placeLabel ?coord ?region ?town ?anc ?ancKind WHERE {
   ?film wdt:P345 "` + imdbID + `" .
   { ?film wdt:P915 ?place . BIND("filming" AS ?kind) }
   UNION { ?film wdt:P840 ?place . BIND("setting" AS ?kind) }
@@ -67,6 +72,7 @@ func standInQuery(imdbID string) string {
     VALUES ?region { wd:` + qCountry + ` wd:` + qSovereignState + ` wd:` + qFirstLevel + ` wd:` + qSecondLevel + `
       wd:` + qCeremonialCounty + ` wd:` + qIrishCounty + ` wd:` + qUSState + ` wd:` + qUSCounty + ` }
   }
+  BIND(EXISTS { ?place wdt:P31/wdt:P279* wd:` + qSettlement + ` } AS ?town)
   OPTIONAL {
     { ?place wdt:P131+ ?anc . BIND("admin" AS ?ancKind) }
     UNION { ?place wdt:P17 ?anc . BIND("country" AS ?ancKind) }
@@ -91,6 +97,15 @@ type standInPlace struct {
 	// region reports that the place is a country or a state, province, or
 	// county inside one.
 	region bool
+	// town reports that the place is a human settlement, such as a city,
+	// town, or village. Berlin and Tokyo are towns and regions at once.
+	town bool
+}
+
+// adminOnly reports whether the place is a state, province, or county and
+// not a settlement as well.
+func (p *standInPlace) adminOnly() bool {
+	return p.region && !p.town
 }
 
 // standIns reads a stand-in query's rows and keeps the shoots that stood in
@@ -117,6 +132,7 @@ func (r sparqlResponse) standIns() []model.StandIn {
 		if p.coord == "" {
 			p.coord = row["coord"].Value
 		}
+		p.town = p.town || row["town"].Value == "true"
 		switch entityID(row["region"].Value) {
 		case "":
 		case qCountry, qSovereignState:
@@ -202,7 +218,9 @@ func heldBySetting(ev evidence, shot string, sets []string) bool {
 // standInTarget returns the one setting every stand-in played and the
 // title's specific settings in its region, or nil when the settings do not
 // settle on one region. Among several specific settings in one region it
-// picks the most central, so arcs meet at one point.
+// picks the most central, so arcs meet at one point. A city or smaller place
+// leads over a state, province, or county, so the pick is made among those
+// alone unless every setting is a state.
 func standInTarget(ev evidence, sets []string, places map[string]*standInPlace) (*standInPlace, []*standInPlace) {
 	var region []*standInPlace
 	for _, id := range sets {
@@ -220,10 +238,14 @@ func standInTarget(ev evidence, sets []string, places map[string]*standInPlace) 
 	if len(region) == 0 {
 		return nil, nil
 	}
-	best, bestSum := region[0], -1.0
-	for _, p := range region {
+	leads := slices.DeleteFunc(slices.Clone(region), (*standInPlace).adminOnly)
+	if len(leads) == 0 {
+		leads = region
+	}
+	best, bestSum := leads[0], -1.0
+	for _, p := range leads {
 		sum := 0.0
-		for _, q := range region {
+		for _, q := range leads {
 			sum += haversine(p.coord, q.coord)
 		}
 		if bestSum < 0 || sum < bestSum {
