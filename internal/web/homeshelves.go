@@ -255,8 +255,9 @@ func (s *Server) shelfPeople(ctx context.Context, entries []promptEntry) []model
 // and keeps those whose article confirms a surprise, up to maxShelf. It keeps
 // none when fewer than floorShelfCards qualify. A place only Wikidata records
 // may be the story's setting, which looks just like a surprise, so only the
-// title's own article counts. settled is false when there were no subjects
-// to check yet or a source failed on any title checked.
+// title's own article counts. It logs how many titles had stand-ins and
+// which led with an article's place. settled is false when there were no
+// subjects to check yet or a source failed on any title checked.
 func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) (movies []model.Movie, settled bool) {
 	settled = len(entries) > 0
 	var found []model.Movie
@@ -273,12 +274,28 @@ func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) (movies
 			found = append(found, results[0])
 		}
 	}
+	var checked, standIns int
+	var led []string
 	confirmed := func(ctx context.Context, m model.Movie) bool {
+		checked++
 		located, ok := s.shelfLocated(ctx, m)
 		settled = settled && ok
-		return located != nil && articleSurprise(located)
+		if located == nil {
+			return false
+		}
+		if len(located.StandIns) > 0 {
+			standIns++
+		}
+		if !articleSurprise(located) {
+			return false
+		}
+		led = append(led, m.Title)
+		return true
 	}
-	return flooredTitles(ctx, found, confirmed), settled
+	movies = flooredTitles(ctx, found, confirmed)
+	s.log.Info("surprise titles checked", "subjects", len(entries), "found", len(found),
+		"checked", checked, "with_stand_ins", standIns, "article_led", len(led), "led", led)
+	return movies, settled
 }
 
 // articleSurprise reports whether the stand-in a title page leads with, the
