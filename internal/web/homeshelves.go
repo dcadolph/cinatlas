@@ -270,11 +270,11 @@ func (s *Server) shelfTitles(ctx context.Context, entries []promptEntry) (movies
 	return flooredTitles(ctx, found, confirmed), settled
 }
 
-// articleSurprise reports whether located holds a stand-in shot at a place
-// the title's article names.
+// articleSurprise reports whether the stand-in a title page leads with, the
+// pair a shelf card linking there implies, was shot at a confirmed place the
+// title's article names.
 func articleSurprise(located *locate.Located) bool {
-	confirmed := locate.ArticleConfirmed(located)
-	return confirmed != nil && len(confirmed.StandIns) > 0
+	return locate.ArticleLed(located)
 }
 
 // rotation returns the slot's subjects that passed the latest check, in the

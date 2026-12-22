@@ -697,7 +697,7 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	}
 	movie.SetIn = located.SetIn
 	movie.Locations = located.Filming
-	movie.StandIns = located.StandIns
+	movie.StandIns = locate.EvidenceFirst(located).StandIns
 	return located.Partial
 }
 

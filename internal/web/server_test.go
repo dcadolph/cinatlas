@@ -705,3 +705,47 @@ func TestAttachPlacesAnimated(t *testing.T) {
 		t.Error("a live-action title lost its filming places")
 	}
 }
+
+// standInAtlas answers every title with a fixed set of places.
+type standInAtlas struct {
+	fakeAtlas
+	// located is the answer for every title.
+	located locate.Located
+}
+
+// Locate returns a copy of the fixed answer.
+func (a standInAtlas) Locate(context.Context, string) (*locate.Located, error) {
+	located := a.located
+	return &located, nil
+}
+
+// TestTitlePageLeadsWithArticleStandIn checks a title page leads its
+// stand-ins with the pair the title's article names, the pair a shelf card
+// linking there implies.
+func TestTitlePageLeadsWithArticleStandIn(t *testing.T) {
+	t.Parallel()
+	budapest := model.ResolvedLocation("Budapest", "wikidata", 47.5, 19.04)
+	prague := model.ResolvedLocation("Prague", "wikipedia", 50.08, 14.43)
+	located := locate.Located{
+		Filming: []model.Location{budapest, prague},
+		StandIns: []model.StandIn{
+			{Shot: budapest, Played: model.Location{Name: "Vienna"}, KM: 214},
+			{Shot: prague, Played: model.Location{Name: "Paris"}, KM: 885},
+		},
+	}
+	s := newTestServer(t)
+	s.locator = standInAtlas{located: located}
+	site := httptest.NewServer(s.Routes())
+	t.Cleanup(site.Close)
+	_, body := fetch(t, site, "/movie?id=1")
+	if !strings.Contains(body, "On screen this is <strong>Paris</strong>") {
+		t.Error("page does not lead with the article's stand-in")
+	}
+	pragueAt, budapestAt := strings.Index(body, "Prague <em>"), strings.Index(body, "Budapest <em>")
+	if pragueAt < 0 || budapestAt < 0 || pragueAt > budapestAt {
+		t.Errorf("stand-in pills at Prague %d, Budapest %d, want Prague first", pragueAt, budapestAt)
+	}
+	if !articleSurprise(locate.Confirmed(&located)) {
+		t.Error("the shelf would not take the title its page leads with an article pair")
+	}
+}

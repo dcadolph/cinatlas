@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -517,5 +518,65 @@ func TestConfirmed(t *testing.T) {
 	}
 	if Confirmed(nil) != nil {
 		t.Error("Confirmed(nil) is not nil")
+	}
+}
+
+// TestEvidenceFirst checks stand-ins line up article first, then recorded,
+// then unconfirmed, each group in its own order.
+func TestEvidenceFirst(t *testing.T) {
+	t.Parallel()
+	prague := model.Location{Name: "Prague", Source: "wikipedia"}
+	budapest := model.Location{Name: "Budapest", Source: "wikidata"}
+	montreal := model.Location{Name: "Montreal", Source: "wikipedia"}
+	paris := model.Location{Name: "Paris"}
+	tests := []struct {
+		In         *Located
+		WantShots  []string
+		WantLedArt bool
+	}{{ // Test 0: The article's pair moves ahead of a recorded one.
+		In: &Located{Filming: []model.Location{budapest, prague},
+			StandIns: []model.StandIn{{Shot: budapest, Played: paris}, {Shot: prague, Played: paris}}},
+		WantShots: []string{"Prague", "Budapest"}, WantLedArt: true,
+	}, { // Test 1: An unconfirmed article pair falls behind a recorded one.
+		In: &Located{Filming: []model.Location{prague, budapest}, Unconfirmed: []string{"Prague"},
+			StandIns: []model.StandIn{{Shot: prague, Played: paris}, {Shot: budapest, Played: paris}}},
+		WantShots: []string{"Budapest", "Prague"},
+	}, { // Test 2: Two article pairs keep their order.
+		In: &Located{Filming: []model.Location{montreal, prague},
+			StandIns: []model.StandIn{{Shot: montreal, Played: paris}, {Shot: prague, Played: paris}}},
+		WantShots: []string{"Montreal", "Prague"}, WantLedArt: true,
+	}, { // Test 3: A lone recorded pair leads without article evidence.
+		In: &Located{Filming: []model.Location{budapest},
+			StandIns: []model.StandIn{{Shot: budapest, Played: paris}}},
+		WantShots: []string{"Budapest"},
+	}, { // Test 4: A lone unconfirmed article pair is not article led.
+		In: &Located{Filming: []model.Location{prague}, Unconfirmed: []string{"prague"},
+			StandIns: []model.StandIn{{Shot: prague, Played: paris}}},
+		WantShots: []string{"Prague"},
+	}, { // Test 5: No stand-ins.
+		In: &Located{Filming: []model.Location{prague}},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			before := slices.Clone(test.In.StandIns)
+			got := EvidenceFirst(test.In)
+			var shots []string
+			for _, st := range got.StandIns {
+				shots = append(shots, st.Shot.Name)
+			}
+			if diff := cmp.Diff(test.WantShots, shots); diff != "" {
+				t.Errorf("order mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(before, test.In.StandIns); diff != "" {
+				t.Errorf("input changed (-want +got):\n%s", diff)
+			}
+			if got := ArticleLed(test.In); got != test.WantLedArt {
+				t.Errorf("ArticleLed = %v, want %v", got, test.WantLedArt)
+			}
+		})
+	}
+	if EvidenceFirst(nil) != nil || ArticleLed(nil) {
+		t.Error("nil located is not left alone")
 	}
 }

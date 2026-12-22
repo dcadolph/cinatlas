@@ -6,8 +6,10 @@
 package locate
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -475,6 +477,73 @@ func ArticleConfirmed(located *Located) *Located {
 		}
 	}
 	return &out
+}
+
+// Stand-in evidence ranks, best first, for the order a title page lists its
+// stand-ins in.
+const (
+	// standInArticle is a stand-in shot at a confirmed place the title's
+	// article names.
+	standInArticle = iota
+	// standInRecorded is a stand-in shot at a confirmed place only another
+	// source records.
+	standInRecorded
+	// standInUnsure is a stand-in shot at an unconfirmed place.
+	standInUnsure
+)
+
+// standInRank returns a function giving each of located's stand-ins its
+// evidence rank.
+func standInRank(located *Located) func(model.StandIn) int {
+	article := map[string]bool{}
+	for _, loc := range located.Filming {
+		if loc.Source == "wikipedia" {
+			article[locationKey(loc.Name)] = true
+		}
+	}
+	unsure := make(map[string]bool, len(located.Unconfirmed))
+	for _, name := range located.Unconfirmed {
+		unsure[locationKey(name)] = true
+	}
+	return func(st model.StandIn) int {
+		key := locationKey(st.Shot.Name)
+		switch {
+		case unsure[key]:
+			return standInUnsure
+		case article[key]:
+			return standInArticle
+		default:
+			return standInRecorded
+		}
+	}
+}
+
+// EvidenceFirst returns a copy of located with its stand-ins ordered by
+// evidence: those shot at a confirmed place the title's article names, then
+// those shot at another confirmed place, then those shot at an unconfirmed
+// one. Each group keeps its order. A title page leads with the first, so it
+// is the pair a link to the page implies.
+func EvidenceFirst(located *Located) *Located {
+	if located == nil || len(located.StandIns) < 2 {
+		return located
+	}
+	rank := standInRank(located)
+	out := *located
+	out.StandIns = slices.Clone(located.StandIns)
+	slices.SortStableFunc(out.StandIns, func(a, b model.StandIn) int {
+		return cmp.Compare(rank(a), rank(b))
+	})
+	return &out
+}
+
+// ArticleLed reports whether the stand-in located's title page leads with
+// was shot at a confirmed place the title's article names.
+func ArticleLed(located *Located) bool {
+	led := EvidenceFirst(located)
+	if led == nil || len(led.StandIns) == 0 {
+		return false
+	}
+	return standInRank(led)(led.StandIns[0]) == standInArticle
 }
 
 // Confirmed returns a copy of located without its unconfirmed filming places

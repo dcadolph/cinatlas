@@ -296,6 +296,7 @@ func TestArticleSurprise(t *testing.T) {
 	toronto := model.Location{Name: "Toronto", Source: "wikipedia"}
 	recorded := model.Location{Name: "Toronto", Source: "wikidata"}
 	boston := model.Location{Name: "Boston"}
+	montreal := model.Location{Name: "Montreal", Source: "wikidata"}
 	tests := []struct {
 		In         *locate.Located
 		WantResult bool
@@ -307,7 +308,14 @@ func TestArticleSurprise(t *testing.T) {
 			StandIns: []model.StandIn{{Shot: recorded, Played: boston}}},
 	}, { // Test 2: The article names a place that played itself.
 		In: &locate.Located{Filming: []model.Location{toronto}},
-	}, { // Test 3: Nothing located.
+	}, { // Test 3: The article's pair is not first but the page leads with it.
+		In: &locate.Located{Filming: []model.Location{montreal, toronto},
+			StandIns: []model.StandIn{{Shot: montreal, Played: boston}, {Shot: toronto, Played: boston}}},
+		WantResult: true,
+	}, { // Test 4: The article's pair is unconfirmed.
+		In: &locate.Located{Filming: []model.Location{montreal, toronto}, Unconfirmed: []string{"Toronto"},
+			StandIns: []model.StandIn{{Shot: toronto, Played: boston}, {Shot: montreal, Played: boston}}},
+	}, { // Test 5: Nothing located.
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
