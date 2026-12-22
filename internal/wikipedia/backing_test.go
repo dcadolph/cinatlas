@@ -606,3 +606,78 @@ func TestPlaceBackedArticle(t *testing.T) {
 		})
 	}
 }
+
+// TestSentenceStart checks that reading back from a position finds the same
+// sentence start as the last sentence end before it.
+func TestSentenceStart(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In string
+	}{{ // Test 0: Nothing.
+		In: "",
+	}, { // Test 1: Every sentence mark, with and without a closing quote.
+		In: "One. Two! Three? He said \"four.\" Then 'five.' (Six.) Seven.\tEight.\r\nNine",
+	}, { // Test 2: Line breaks alone, doubled, and after a period.
+		In: "One\nTwo\n\nThree.\nFour.\n\n Five",
+	}, { // Test 3: Marks that end nothing.
+		In: "At 3.5 miles, wait... what? \" ) ' .) x .\") y\u00a0z.\u00a0Zürich é. É",
+	}, { // Test 4: Marks at the very start.
+		In: ". \" ? ! \n",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			for at := range len(test.In) + 1 {
+				want := 0
+				for _, m := range sentenceEnd.FindAllStringIndex(test.In[:at], -1) {
+					want = m[1]
+				}
+				if got := sentenceStart(test.In, at); got != want {
+					t.Errorf("at %d: got %d, want %d", at, got, want)
+				}
+			}
+		})
+	}
+}
+
+// roundTripperFunc adapts a function to http.RoundTripper.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+// RoundTrip calls the function.
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestBackedSavesPartway checks that a long read saves its verdicts as it
+// goes, so a restart partway through keeps them.
+func TestBackedSavesPartway(t *testing.T) {
+	t.Parallel()
+	pages := map[string]backingPage{}
+	var claims []Claim
+	for i := range backingSaveEvery*backingReadBatch + 1 {
+		title := fmt.Sprintf("Film %03d", i)
+		pages[title] = backingPage{rev: 1, text: "It was filmed in [[Rome]]."}
+		claims = append(claims, Claim{Article: title, Place: "Rome", Label: "Rome"})
+	}
+	client, reads := newBackingAPI(t, pages)
+	path := filepath.Join(t.TempDir(), "backing.json.gz")
+	saved := -1
+	base := client.httpClient.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	client.httpClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Query().Get("rvprop"), "content") && reads.Load() == backingSaveEvery {
+			partway := NewBacking(client, path)
+			if err := partway.Load(); err != nil {
+				t.Errorf("load failed: %v", err)
+			}
+			saved = len(partway.cache)
+		}
+		return base.RoundTrip(r)
+	})}
+	if _, err := NewBacking(client, path).Backed(t.Context(), claims); err != nil {
+		t.Fatalf("backed failed: %v", err)
+	}
+	if want := backingSaveEvery * backingReadBatch; saved != want {
+		t.Errorf("saved %d articles before the last read, want %d", saved, want)
+	}
+}

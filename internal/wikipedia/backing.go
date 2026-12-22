@@ -82,6 +82,13 @@ const (
 	// backingRules versions how verdicts are reached. Saved verdicts from
 	// another version are read again.
 	backingRules = 6
+	// backingRest is how many times as long as it worked the check rests
+	// after each article. It shares one small processor with the site, and a
+	// full read with no rests leaves visitors waiting until it ends.
+	backingRest = 9
+	// backingSaveEvery is how many content requests pass between saves, so a
+	// restart partway through a full read loses little of it.
+	backingSaveEvery = 25
 )
 
 // wikiCode matches a Wikipedia language code.
@@ -275,9 +282,16 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 	if wiki != "en" && len(stale) > 0 {
 		local = b.localTitles(ctx, wiki, stale, byArticle, claims)
 	}
-	for _, batch := range titleBatches(stale, backingReadBatch) {
+	for n, batch := range titleBatches(stale, backingReadBatch) {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if n > 0 && n%backingSaveEvery == 0 {
+			began := time.Now()
+			if err := b.save(); err != nil {
+				errs = append(errs, err)
+			}
+			rest(ctx, time.Since(began))
 		}
 		var pages map[string]readPage
 		err := b.patiently(ctx, func() (err error) {
@@ -288,8 +302,8 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 			errs = append(errs, err)
 			continue
 		}
-		b.mu.Lock()
 		for a, page := range pages {
+			began := time.Now()
 			entry := backingEntry{Rev: page.rev, Rules: backingRules, Verdicts: map[string]bool{},
 				Named: page.named(), Mentioned: page.mentioned, Blind: page.blind}
 			for _, i := range byArticle[a] {
@@ -299,11 +313,22 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 				entry.Verdicts[c.key()] = backed
 				verdicts[i] = entry.verdict(backed)
 			}
+			b.mu.Lock()
 			b.cache[cacheKey(wiki, a)] = entry
+			b.mu.Unlock()
+			rest(ctx, time.Since(began))
 		}
-		b.mu.Unlock()
 	}
 	return errors.Join(errs...)
+}
+
+// rest waits backingRest times as long as the work just done took, or until
+// ctx ends. Work slowed by a busy processor earns a longer rest.
+func rest(ctx context.Context, worked time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(worked * backingRest):
+	}
 }
 
 // titleBatches splits titles, in order, into batches of at most size titles
@@ -445,9 +470,11 @@ func (c *HTTPClient) readPages(ctx context.Context, wiki string, titles []string
 	}
 	pages := make(map[string]readPage, len(texts))
 	for a, page := range texts {
+		began := time.Now()
 		text, links := plainText(storyless(page.text))
 		pages[a] = readPage{rev: page.rev, text: text, links: links, shotIn: shotInCategories(page.text),
 			mentioned: mentions(text, links)}
+		rest(ctx, time.Since(began))
 	}
 	return pages, nil
 }

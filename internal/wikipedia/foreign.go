@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dcadolph/cinatlas/internal/fold"
 )
@@ -113,7 +114,9 @@ func (c *HTTPClient) foreignRead(ctx context.Context, wiki string, titles []stri
 				page.rev = p.Revisions[0].RevID
 				page.blind = matcher == nil
 				if matcher != nil {
+					began := time.Now()
 					page.filmLines, page.filmLinks = filmingLines(p.Revisions[0].Slots.Main.Content, matcher)
+					rest(ctx, time.Since(began))
 				}
 			}
 			pages[from] = page

@@ -166,16 +166,34 @@ func undoneAfter(rest string) bool {
 	return cutLater.MatchString(rest)
 }
 
+// sentenceStart returns where the sentence holding text[at:] begins: the end
+// of the last sentenceEnd match before at. It reads back from at, since a
+// search from the top for each link costs a long article the square of its
+// length.
+func sentenceStart(text string, at int) int {
+	for end := at; end > 0; end-- {
+		switch text[end-1] {
+		case '\n':
+			return end
+		case ' ', '\t', '\f', '\r':
+			mark := end - 2
+			if mark > 0 && strings.IndexByte(`"')`, text[mark]) >= 0 {
+				mark--
+			}
+			if mark >= 0 && strings.IndexByte(".!?", text[mark]) >= 0 {
+				return end
+			}
+		}
+	}
+	return 0
+}
+
 // filmedAt reports whether the sentence holding text[at:] puts shooting there:
 // the last filming phrase before it is a verb that is not undone just before
 // itself, and nothing between the phrase and the place makes the place
 // something else.
 func filmedAt(text string, at int) bool {
-	start := 0
-	for _, m := range sentenceEnd.FindAllStringIndex(text[:at], -1) {
-		start = m[1]
-	}
-	before := text[start:at]
+	before := text[sentenceStart(text, at):at]
 	phrases := filmingPhrase.FindAllStringIndex(before, -1)
 	if len(phrases) == 0 {
 		return false

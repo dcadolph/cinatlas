@@ -179,10 +179,7 @@ func filmedNamed(text, place string) bool {
 // shoot, with nothing before the place saying the shoot did not happen and
 // nothing just before it making it the story's.
 func shootNear(text string, at, end int) bool {
-	start := 0
-	for _, m := range sentenceEnd.FindAllStringIndex(text[:at], -1) {
-		start = m[1]
-	}
+	start := sentenceStart(text, at)
 	stop := len(text)
 	if m := sentenceEnd.FindStringIndex(text[end:]); m != nil {
 		stop = end + m[0]
