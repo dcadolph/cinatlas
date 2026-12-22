@@ -196,7 +196,8 @@ func namedServer(t *testing.T, places map[string][]string) *Atlas {
 // TestDecideDropsSources checks that a doubtful place drops only when its
 // article names filming places and none is the place, inside it, or around
 // it, and the exemptions: a documentary, a confirmed animated place, an
-// article in the title's own language, and no article at all.
+// article in the title's own language, no article at all, and a
+// live-action/animated title, which is checked as live action.
 func TestDecideDropsSources(t *testing.T) {
 	t.Parallel()
 	elsewhere := func(c SetClaim) SetVerdict {
@@ -354,6 +355,27 @@ func TestDecideDropsSources(t *testing.T) {
 	}, { // Test 15: With the own-language pull failed, no set-only place drops.
 		World:      func(_ *testing.T, p *atlasPulls) { p.ownArticlesFailed = true },
 		Verdict:    elsewhere,
+		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
+		WantClaims: 3,
+	}, { // Test 16: A live-action/animated title's setting drops as set-only,
+		// not as animated, when its article names only a place elsewhere.
+		World: func(t *testing.T, p *atlasPulls) {
+			feed(t, p, "mixed", map[string]string{"film": "Q126"})
+		},
+		Verdict:    elsewhere,
+		WantDrops:  map[string]string{"Q53|Q34": DropSet, "Q53|Q1558": DropSet, "Q126|Q51": DropSet},
+		WantClaims: 3,
+	}, { // Test 17: A live-action/animated title keeps a place when its
+		// article names no filming place.
+		World: func(t *testing.T, p *atlasPulls) {
+			feed(t, p, "mixed", map[string]string{"film": "Q126"})
+		},
+		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true} },
+		WantDrops:  map[string]string{},
+		WantClaims: 3,
+	}, { // Test 18: An animated title drops a place its article names no
+		// filming place for.
+		Verdict:    func(SetClaim) SetVerdict { return SetVerdict{Known: true} },
 		WantDrops:  map[string]string{"Q126|Q51": DropAnimated},
 		WantClaims: 3,
 	}}

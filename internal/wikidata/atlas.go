@@ -128,6 +128,16 @@ const atlasAnimatedQuery = `SELECT DISTINCT ?film WHERE {
   { ?film wdt:P31 ?kind . } UNION { ?film wdt:P136 ?kind . }
 }`
 
+// atlasMixedQuery pulls every title with a recorded filming location that
+// is live-action/animated or rotoscoped, traced over live footage. Such a
+// title is shot in part on location, so it is checked as a live-action
+// title, never as an animated one.
+const atlasMixedQuery = `SELECT DISTINCT ?film WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
+  { ?film wdt:P31 wd:Q25110269 . } UNION { ?film wdt:P136 wd:Q25110269 . }
+  UNION { ?film wdt:P2079 wd:Q1046057 . }
+}`
+
 // atlasNonfictionQuery pulls every documentary title with a recorded filming
 // location. A documentary is shot where its subject is, so its places skip
 // the set-only check. Mockumentaries and docufiction are fiction and are not
@@ -149,14 +159,9 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
   ?article schema:about ?film ; schema:inLanguage ?code .
 }`
 
-// animatedDropsLive reports whether the animated drops reach the atlas. They
-// wait on a read of every pair they drop. Until then they are decided and
-// logged, and every such place stays.
-const animatedDropsLive = false
-
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 4
+const atlasRules = 5
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -641,16 +646,6 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	}
 	p.ids = nil
 	drops := a.decideDrops(ctx, p)
-	if !animatedDropsLive {
-		held := 0
-		for key, why := range drops {
-			if why == DropAnimated {
-				delete(drops, key)
-				held++
-			}
-		}
-		log.Info("atlas animated drops held", "pairs", held)
-	}
 	data := assembleAtlas(time.Now().UTC(), p, drops, a.wrong, a.confirmed)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)

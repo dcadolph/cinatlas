@@ -90,8 +90,10 @@ const (
 // place that is the story's setting or contains it, is checked against the
 // title's article: its English one, or else its one in the title's own
 // language. A pair the English one would drop is checked against the
-// own-language one too, and either can keep it. A documentary skips the check. An animated title keeps only a
-// place the article puts the shoot at or names a place inside. A set-only
+// own-language one too, and either can keep it. A documentary skips the
+// check. An animated title keeps only a place the article puts the shoot at
+// or names a place inside. A live-action/animated or rotoscoped title is
+// checked as a live-action one. A set-only
 // pair of a live-action title drops only on positive evidence: the article
 // names filming places, and none of them is the spot, inside it, or around
 // it. It stays with no article to read, with an article that could not be
@@ -127,7 +129,7 @@ func (a *Atlas) decideDrops(ctx context.Context, p *atlasPulls) map[string]strin
 			continue
 		}
 		seen[key] = true
-		anim := p.animated[film]
+		anim := p.animated[film] && !p.mixed[film]
 		if !anim && !setOnly(spot, p.settings[film], p.settingAncestry) {
 			continue
 		}

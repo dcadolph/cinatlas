@@ -76,6 +76,8 @@ type atlasPulls struct {
 	spotArticles map[string]string
 	// animated marks the animated title items.
 	animated map[string]bool
+	// mixed marks the live-action/animated and rotoscoped title items.
+	mixed map[string]bool
 	// nonfiction marks the documentary title items.
 	nonfiction map[string]bool
 	// ownArticles lists the titles' Wikipedia articles in their original
@@ -94,7 +96,7 @@ func newAtlasPulls() *atlasPulls {
 		filmLabels: map[string]string{}, spotLabels: map[string]string{}, released: map[string]int{},
 		series: map[string]pulledSeries{}, ancestry: map[string][]string{}, settings: map[string][]string{},
 		settingAncestry: map[string][]string{}, articles: map[string]string{}, spotArticles: map[string]string{},
-		animated: map[string]bool{}, nonfiction: map[string]bool{}, ids: map[string]string{},
+		animated: map[string]bool{}, mixed: map[string]bool{}, nonfiction: map[string]bool{}, ids: map[string]string{},
 	}
 }
 
@@ -170,6 +172,9 @@ func atlasPullList() []atlasPull {
 		}, failed: func(p *atlasPulls) { p.spotArticles = map[string]string{} }},
 		{name: "animated", query: atlasAnimatedQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.animated[p.item(row, "film")] = true
+		}},
+		{name: "mixed", query: atlasMixedQuery, add: func(p *atlasPulls, row sparqlRow) {
+			p.mixed[p.item(row, "film")] = true
 		}},
 		{name: "nonfiction", query: atlasNonfictionQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.nonfiction[p.item(row, "film")] = true
