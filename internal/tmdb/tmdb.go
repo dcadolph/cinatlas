@@ -533,6 +533,7 @@ type movieDTO struct {
 	Tagline      string     `json:"tagline"`
 	Runtime      int        `json:"runtime"`
 	VoteAverage  float64    `json:"vote_average"`
+	VoteCount    int        `json:"vote_count"`
 	Popularity   float64    `json:"popularity"`
 	Genres       []genreDTO `json:"genres"`
 	GenreIDs     []int      `json:"genre_ids"`
@@ -632,6 +633,7 @@ func (m movieDTO) toModel() model.Movie {
 		Tagline:     m.Tagline,
 		Runtime:     m.Runtime,
 		Rating:      m.VoteAverage,
+		Votes:       m.VoteCount,
 		Popularity:  m.Popularity,
 		Genres:      genres,
 		PosterURL:   imageURL("w342", m.PosterPath),

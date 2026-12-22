@@ -269,6 +269,13 @@ includes = [
   { place = "Kauai", items = ["Q201026", "Q111517"], reason = "The island's own name carries an okina, so a search for Kauai misses it." },
 ]
 
+# Stand-ins read by hand. Each counts as proven whatever the reader makes of the
+# title's article. title is the IMDB id, place the Wikidata item id where the camera
+# was, story the item id of the place it played. `cinatlas standins` builds them in.
+# Kept by hand: `cinatlas prompts` carries it over.
+proven_standins = [
+]
+
 # Titles too explicit for the general pages that the explicit rule misses. title is
 # the IMDB id. Kept by hand: `cinatlas prompts` carries it over.
 explicit_exclude = [

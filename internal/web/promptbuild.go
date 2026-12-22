@@ -256,12 +256,13 @@ func withFixed(entries []promptEntry, slot int) []promptEntry {
 }
 
 // keepHandLists returns pools with the lists kept by hand taken from
-// current: the wrong pairs, the confirmed pairs, the includes, and the
-// explicit excludes.
+// current: the wrong pairs, the confirmed pairs, the includes, the proven
+// stand-ins, and the explicit excludes.
 func keepHandLists(pools, current promptPools) promptPools {
 	pools.WrongPairs = current.WrongPairs
 	pools.ConfirmedPairs = current.ConfirmedPairs
 	pools.Includes = current.Includes
+	pools.ProvenStandIns = current.ProvenStandIns
 	pools.ExplicitExclude = current.ExplicitExclude
 	return pools
 }
@@ -315,6 +316,16 @@ func encodePromptPools(pools promptPools) []byte {
 		}
 		fmt.Fprintf(&b, "  { place = %s, items = [%s], reason = %s },\n",
 			tomlString(in.Place), strings.Join(items, ", "), tomlString(in.Reason))
+	}
+	b.WriteString("]\n")
+	b.WriteString("\n# Stand-ins read by hand. Each counts as proven whatever the reader makes of the\n")
+	b.WriteString("# title's article. title is the IMDB id, place the Wikidata item id where the camera\n")
+	b.WriteString("# was, story the item id of the place it played. `cinatlas standins` builds them in.\n")
+	b.WriteString("# Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("proven_standins = [\n")
+	for _, p := range pools.ProvenStandIns {
+		fmt.Fprintf(&b, "  { title = %s, place = %s, story = %s, reason = %s, article = %s },\n",
+			tomlString(p.Title), tomlString(p.Place), tomlString(p.Story), tomlString(p.Reason), tomlString(p.Article))
 	}
 	b.WriteString("]\n")
 	b.WriteString("\n# Titles too explicit for the general pages that the explicit rule misses. title is\n")

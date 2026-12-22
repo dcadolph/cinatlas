@@ -19,6 +19,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/dcadolph/cinatlas/internal/standins/gather"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
@@ -75,6 +76,9 @@ type promptPools struct {
 	// Includes lists, for a pin's place, the places beside it whose films
 	// its page takes in.
 	Includes []placeInclude `toml:"includes"`
+	// ProvenStandIns lists the stand-ins read by hand, which count as proven
+	// whatever the reader makes of the title's article.
+	ProvenStandIns []provenStandIn `toml:"proven_standins"`
 	// ExplicitExclude lists titles too explicit for the general pages that
 	// the explicit rule misses.
 	ExplicitExclude []explicitExclude `toml:"explicit_exclude"`
@@ -120,6 +124,21 @@ type confirmedPair struct {
 	Article string `toml:"article"`
 }
 
+// provenStandIn is a title whose filming place played a place of its story,
+// read by hand.
+type provenStandIn struct {
+	// Title is the title's IMDB id.
+	Title string `toml:"title"`
+	// Place is the filming place's Wikidata item id.
+	Place string `toml:"place"`
+	// Story is the Wikidata item id of the place it played.
+	Story string `toml:"story"`
+	// Reason says in a line what the article shows.
+	Reason string `toml:"reason"`
+	// Article links the Wikipedia article that shows it.
+	Article string `toml:"article"`
+}
+
 var (
 	// imdbTitleID matches an IMDB title id.
 	imdbTitleID = regexp.MustCompile(`^tt[0-9]+$`)
@@ -155,6 +174,21 @@ func ConfirmedPairs() []wikidata.ConfirmedPair {
 	out := make([]wikidata.ConfirmedPair, 0, len(pools.ConfirmedPairs))
 	for _, p := range pools.ConfirmedPairs {
 		out = append(out, wikidata.ConfirmedPair{IMDBID: p.Title, Place: p.Place})
+	}
+	return out
+}
+
+// ProvenStandIns returns the hand-read stand-ins in the embedded
+// prompts.toml, for `cinatlas standins` to build in. A file that does not
+// parse yields none, and the build tests catch it.
+func ProvenStandIns() []gather.Hand {
+	pools, err := parsePromptPools(promptsTOML)
+	if err != nil {
+		return nil
+	}
+	out := make([]gather.Hand, 0, len(pools.ProvenStandIns))
+	for _, p := range pools.ProvenStandIns {
+		out = append(out, gather.Hand{IMDBID: p.Title, Shot: p.Place, Story: p.Story, Article: p.Article})
 	}
 	return out
 }
@@ -226,6 +260,18 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 		}
 		if wrong[p.Title+"|"+p.Place] {
 			return promptPools{}, fmt.Errorf("prompt pools: pair %s at %s is both wrong and confirmed", p.Title, p.Place)
+		}
+	}
+	for _, p := range pools.ProvenStandIns {
+		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) ||
+			!wikidataItemID.MatchString(p.Story) || p.Place == p.Story || p.Reason == "" ||
+			!wikipediaArticle.MatchString(p.Article) {
+			return promptPools{}, fmt.Errorf("prompt pools: proven stand-in %+v needs an IMDB title, "+
+				"two Wikidata places, a reason, and a Wikipedia article", p)
+		}
+		if wrong[p.Title+"|"+p.Place] {
+			return promptPools{}, fmt.Errorf("prompt pools: pair %s at %s is both wrong and a proven stand-in",
+				p.Title, p.Place)
 		}
 	}
 	for _, in := range pools.Includes {

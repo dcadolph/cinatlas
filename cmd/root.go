@@ -33,6 +33,7 @@ Commands:
   fit      Films that fit your family (--profile <payload> or --ceiling <rating>)
   serve    Run the cinatlas website locally (--addr, default 127.0.0.1:8878)
   prompts  Fill the home page prompt pools from live data (--out, default internal/web/prompts.toml)
+  standins Rebuild the proven stand-ins the site ships with (--work <folder>)
   version  Print the build version
   help     Show this help
 

@@ -108,6 +108,7 @@ type showDTO struct {
 	Overview         string              `json:"overview"`
 	Tagline          string              `json:"tagline"`
 	VoteAverage      float64             `json:"vote_average"`
+	VoteCount        int                 `json:"vote_count"`
 	Popularity       float64             `json:"popularity"`
 	Seasons          int                 `json:"number_of_seasons"`
 	Episodes         int                 `json:"number_of_episodes"`
@@ -179,6 +180,7 @@ func (s showDTO) toModel() model.Movie {
 		Tagline:     s.Tagline,
 		Runtime:     runtime,
 		Rating:      s.VoteAverage,
+		Votes:       s.VoteCount,
 		Popularity:  s.Popularity,
 		Genres:      genres,
 		PosterURL:   imageURL("w342", s.PosterPath),

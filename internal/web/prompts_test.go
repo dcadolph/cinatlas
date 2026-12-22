@@ -99,6 +99,18 @@ func TestParsePromptPools(t *testing.T) {
 		Raw: `includes = [{ place = "Tunis", items = [], reason = "Filed nearby." }]`, WantErr: true,
 	}, { // Test 8: An explicit exclude with a title and a reason parses.
 		Raw: `explicit_exclude = [{ title = "tt0114436", reason = "Rated NC-17." }]`,
+	}, { // A stand-in read by hand.
+		Raw: `proven_standins = [{ title = "tt0319343", place = "Q24639", story = "Q60", reason = "x",
+			article = "https://en.wikipedia.org/wiki/Elf_(film)" }]`,
+	}, { // A stand-in with no story place.
+		Raw: `proven_standins = [{ title = "tt0319343", place = "Q24639", reason = "x",
+			article = "https://en.wikipedia.org/wiki/Elf_(film)" }]`, WantErr: true,
+	}, { // A stand-in with no article.
+		Raw: `proven_standins = [{ title = "tt0319343", place = "Q24639", story = "Q60", reason = "x" }]`, WantErr: true,
+	}, { // A stand-in at a place the title was not shot at.
+		Raw: `wrong_pairs = [{ title = "tt0319343", place = "Q24639", reason = "x" }]
+proven_standins = [{ title = "tt0319343", place = "Q24639", story = "Q60", reason = "x",
+			article = "https://en.wikipedia.org/wiki/Elf_(film)" }]`, WantErr: true,
 	}, { // Test 9: An explicit exclude naming a title by name is refused.
 		Raw: `explicit_exclude = [{ title = "Showgirls", reason = "Rated NC-17." }]`, WantErr: true,
 	}, { // Test 10: An explicit exclude with no reason is refused.
@@ -305,7 +317,9 @@ func TestEncodePromptPools(t *testing.T) {
 		WrongPairs: []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: `Set in "Seattle" only.`}},
 		ConfirmedPairs: []confirmedPair{{Title: "tt0363328", Place: "Q10336724", Reason: `Taped at "Nickelodeon on Sunset".`,
 			Article: "https://en.wikipedia.org/wiki/Drake_%26_Josh"}},
-		Includes:        []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
+		Includes: []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
+		ProvenStandIns: []provenStandIn{{Title: "tt0319343", Place: "Q24639", Story: "Q60",
+			Reason: `Vancouver played "New York".`, Article: "https://en.wikipedia.org/wiki/Elf_(film)"}},
 		ExplicitExclude: []explicitExclude{{Title: "tt0114436", Reason: `Rated "NC-17".`}},
 	}
 	got, err := parsePromptPools(encodePromptPools(want))
@@ -516,6 +530,7 @@ func TestKeepHandLists(t *testing.T) {
 		WrongPairs:      []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: "x"}},
 		ConfirmedPairs:  []confirmedPair{{Title: "tt0053125", Place: "Q18438", Reason: "x", Article: "a"}},
 		Includes:        []placeInclude{{Place: "Tunis", Items: []string{"Q179570"}, Reason: "x"}},
+		ProvenStandIns:  []provenStandIn{{Title: "tt0319343", Place: "Q24639", Story: "Q60", Reason: "x", Article: "a"}},
 		ExplicitExclude: []explicitExclude{{Title: "tt0114436", Reason: "x"}},
 	}
 	want := promptPools{
@@ -523,6 +538,7 @@ func TestKeepHandLists(t *testing.T) {
 		WrongPairs:      current.WrongPairs,
 		ConfirmedPairs:  current.ConfirmedPairs,
 		Includes:        current.Includes,
+		ProvenStandIns:  current.ProvenStandIns,
 		ExplicitExclude: current.ExplicitExclude,
 	}
 	if diff := cmp.Diff(want, keepHandLists(built, current)); diff != "" {
