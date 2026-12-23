@@ -596,3 +596,66 @@ func TestSweepWarnsOnTransportLogger(t *testing.T) {
 		}
 	}
 }
+
+// TestSweepManyBatches checks that a sweep of more files than one batch evicts
+// the oldest entries, only as many as it must, and leaves other files alone.
+func TestSweepManyBatches(t *testing.T) {
+	t.Parallel()
+	const entries, extra = 2*sweepBatch + 100, 300
+	tests := []struct {
+		// Same gives every entry one time instead of a second apart.
+		Same bool
+	}{{ // Test 0: Each entry a second newer than the last.
+		Same: false,
+	}, { // Test 1: All stored at one moment.
+		Same: true,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			now := time.Now()
+			start := now.Add(-30 * time.Minute)
+			name := func(i int) string { return filepath.Join(dir, fmt.Sprintf("%064x.json", i*7919%entries)) }
+			var size int64
+			for i := range entries {
+				if err := os.WriteFile(name(i), []byte("x"), 0o644); err != nil {
+					t.Fatalf("write entry: %v", err)
+				}
+				when := start
+				if !test.Same {
+					when = start.Add(time.Duration(i) * time.Second)
+				}
+				if err := os.Chtimes(name(i), when, when); err != nil {
+					t.Fatalf("backdate entry: %v", err)
+				}
+				info, err := os.Stat(name(i))
+				if err != nil {
+					t.Fatalf("stat entry: %v", err)
+				}
+				size = diskSize(info)
+			}
+			other := filepath.Join(dir, "prompts.history")
+			if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+				t.Fatalf("write other file: %v", err)
+			}
+			New(dir, time.Hour, WithMaxBytes((entries-extra)*size)).sweep(now)
+			left := 0
+			for i := range entries {
+				_, err := os.Stat(name(i))
+				if err == nil {
+					left++
+				}
+				if kept := err == nil; !test.Same && kept != (i >= extra) {
+					t.Fatalf("entry %d kept = %v, want %v", i, kept, i >= extra)
+				}
+			}
+			if left != entries-extra {
+				t.Errorf("entries left = %d, want %d", left, entries-extra)
+			}
+			if _, err := os.Stat(other); err != nil {
+				t.Errorf("other file: %v", err)
+			}
+		})
+	}
+}

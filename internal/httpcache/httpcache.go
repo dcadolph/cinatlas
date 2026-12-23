@@ -6,6 +6,7 @@ package httpcache
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,7 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,13 @@ const defaultSweepEvery = time.Minute
 // tmpMaxAge is how long an orphaned temp file may linger before a sweep
 // removes it. A healthy store renames its temp file within milliseconds.
 const tmpMaxAge = time.Hour
+
+const (
+	// tmpPrefix starts the name of a file still being written.
+	tmpPrefix = ".tmp-"
+	// sweepBatch is how many names a sweep reads at a time.
+	sweepBatch = 512
+)
 
 // Option configures a Transport at construction time.
 type Option func(*Transport)
@@ -268,71 +276,96 @@ func (t *Transport) sweep(now time.Time) {
 		return
 	}
 	defer t.sweepMu.Unlock()
-	dirents, err := os.ReadDir(t.dir)
-	if err != nil {
-		return
-	}
 	// A file name does not say which host it came from, so the sweep keeps
 	// every entry for the longest window any host has. Loads still enforce
 	// each entry's own window, and the byte cap evicts oldest first.
 	keep := t.longestTTL()
+	// cacheFile is what choosing entries to evict needs, and no more: a sweep
+	// sees every file, and there can be hundreds of thousands.
 	type cacheFile struct {
-		// path locates the file for removal.
-		path string
+		// mod is the Unix nanosecond time the entry was stored.
+		mod int64
 		// size counts its bytes toward the cap.
 		size int64
-		// mod orders eviction, oldest first.
-		mod time.Time
 	}
-	files := make([]cacheFile, 0, len(dirents))
+	var files []cacheFile
 	var total int64
-	for _, d := range dirents {
-		info, err := d.Info()
-		if err != nil {
-			continue
-		}
-		path := filepath.Join(t.dir, d.Name())
-		if strings.HasPrefix(d.Name(), ".tmp-") {
-			if now.Sub(info.ModTime()) > tmpMaxAge {
+	t.eachFile(func(path string, info os.FileInfo) {
+		age := now.Sub(info.ModTime())
+		if strings.HasPrefix(info.Name(), tmpPrefix) {
+			if age > tmpMaxAge {
 				_ = os.Remove(path)
 			}
-			continue
+			return
 		}
-		if !strings.HasSuffix(d.Name(), ".json") {
-			continue
-		}
-		if now.Sub(info.ModTime()) > keep {
+		if age > keep {
 			_ = os.Remove(path)
-			continue
+			return
 		}
 		size := diskSize(info)
-		files = append(files, cacheFile{path: path, size: size, mod: info.ModTime()})
+		files = append(files, cacheFile{mod: info.ModTime().UnixNano(), size: size})
 		total += size
-	}
+	})
 	needBytes, needFiles := t.shortfall()
-	over := func() bool {
-		return (t.maxBytes > 0 && total > t.maxBytes) || needBytes > 0 || needFiles > 0
+	short := needBytes > 0 || needFiles > 0
+	if t.maxBytes > 0 {
+		needBytes = max(needBytes, total-t.maxBytes)
 	}
-	if !over() {
+	if needBytes <= 0 && needFiles <= 0 {
 		return
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
-	short := needBytes > 0 || needFiles > 0
-	evicted := 0
+	slices.SortFunc(files, func(a, b cacheFile) int { return cmp.Compare(a.mod, b.mod) })
+	// Everything older than newest goes, and of those stored at that very
+	// moment as many as it takes.
+	var newest, bytes, count int64
 	for _, f := range files {
-		if !over() {
+		if bytes >= needBytes && count >= needFiles {
 			break
 		}
-		if os.Remove(f.path) == nil {
-			total -= f.size
-			needBytes -= f.size
+		newest = f.mod
+		bytes += f.size
+		count++
+	}
+	evicted := 0
+	t.eachFile(func(path string, info os.FileInfo) {
+		mod := info.ModTime().UnixNano()
+		if strings.HasPrefix(info.Name(), tmpPrefix) || mod > newest || mod == newest && needBytes <= 0 && needFiles <= 0 {
+			return
+		}
+		size := diskSize(info)
+		if os.Remove(path) == nil {
+			needBytes -= size
 			needFiles--
 			evicted++
 		}
-	}
+	})
 	if short {
 		t.log.Warn("cache volume low on room: evicted oldest entries", "evicted", evicted,
 			"still_short_bytes", max(needBytes, 0), "still_short_files", max(needFiles, 0))
+	}
+}
+
+// eachFile calls visit with every entry and temp file in the directory,
+// reading sweepBatch names at a time so the whole listing is never held.
+func (t *Transport) eachFile(visit func(path string, info os.FileInfo)) {
+	dir, err := os.Open(t.dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = dir.Close() }()
+	for {
+		dirents, err := dir.ReadDir(sweepBatch)
+		for _, d := range dirents {
+			if !strings.HasPrefix(d.Name(), tmpPrefix) && !strings.HasSuffix(d.Name(), ".json") {
+				continue
+			}
+			if info, err := d.Info(); err == nil {
+				visit(filepath.Join(t.dir, d.Name()), info)
+			}
+		}
+		if err != nil || len(dirents) == 0 {
+			return
+		}
 	}
 }
 
@@ -427,7 +460,7 @@ func (t *Transport) store(path string, resp *http.Response, body []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(t.dir, ".tmp-*")
+	tmp, err := os.CreateTemp(t.dir, tmpPrefix+"*")
 	if err != nil {
 		return err
 	}
