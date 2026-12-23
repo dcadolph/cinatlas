@@ -170,9 +170,9 @@ func TestParsePoint(t *testing.T) {
 	for testNum, test := range tests {
 		t.Run("parse", func(t *testing.T) {
 			t.Parallel()
-			lat, lon, ok := parsePoint(test.In)
+			lat, lon, ok := ParsePoint(test.In)
 			if ok != test.WantOK || (ok && (lat != test.WantLat || lon != test.WantLon)) {
-				t.Errorf("test %d: parsePoint(%q) = %v,%v,%v, want %v,%v,%v",
+				t.Errorf("test %d: ParsePoint(%q) = %v,%v,%v, want %v,%v,%v",
 					testNum, test.In, lat, lon, ok, test.WantLat, test.WantLon, test.WantOK)
 			}
 		})

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -120,11 +121,21 @@ const atlasSpotArticlesQuery = `SELECT DISTINCT ?spot ?article WHERE {
   ?article schema:about ?spot ; schema:isPartOf <https://en.wikipedia.org/> .
 }`
 
+// AnimatedKinds are the Wikidata classes and genres of animated titles.
+const AnimatedKinds = "wd:Q202866 wd:Q29168811 wd:Q581714 wd:Q117467246"
+
+// MixedKind is the Wikidata class and genre of a live-action/animated title.
+const MixedKind = "wd:Q25110269"
+
+// Rotoscoping is the Wikidata item of the technique that traces animation
+// over live footage.
+const Rotoscoping = "wd:Q1046057"
+
 // atlasAnimatedQuery pulls every animated title with a recorded filming
 // location. Nothing in an animated title is shot on location.
 const atlasAnimatedQuery = `SELECT DISTINCT ?film WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
-  VALUES ?kind { wd:Q202866 wd:Q29168811 wd:Q581714 wd:Q117467246 }
+  VALUES ?kind { ` + AnimatedKinds + ` }
   { ?film wdt:P31 ?kind . } UNION { ?film wdt:P136 ?kind . }
 }`
 
@@ -134,8 +145,8 @@ const atlasAnimatedQuery = `SELECT DISTINCT ?film WHERE {
 // title, never as an animated one.
 const atlasMixedQuery = `SELECT DISTINCT ?film WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb .
-  { ?film wdt:P31 wd:Q25110269 . } UNION { ?film wdt:P136 wd:Q25110269 . }
-  UNION { ?film wdt:P2079 wd:Q1046057 . }
+  { ?film wdt:P31 ` + MixedKind + ` . } UNION { ?film wdt:P136 ` + MixedKind + ` . }
+  UNION { ?film wdt:P2079 ` + Rotoscoping + ` . }
 }`
 
 // atlasNonfictionQuery pulls every documentary title with a recorded filming
@@ -161,7 +172,7 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 6
+const atlasRules = 7
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -268,6 +279,9 @@ type Atlas struct {
 	// includes maps a lowercase place name to the items its page takes in
 	// besides its own place.
 	includes map[string][]string
+	// shotIn opens the filming places Wikipedia's categories record, nil for
+	// none.
+	shotIn func() io.Reader
 
 	// choiceMu guards choicesFor and choices.
 	choiceMu sync.Mutex
@@ -653,6 +667,12 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	}
 	p.ids = nil
 	drops := a.decideDrops(ctx, p)
+	shot, err := a.addShotIn(p, drops)
+	if err != nil {
+		return fmt.Errorf("atlas: %w", err)
+	}
+	log.Info("atlas categories added", "pairs", shot.pairs, "known", shot.known,
+		"confirmed", shot.confirmed, "animated", shot.animated)
 	data := assembleAtlas(time.Now().UTC(), p, drops, a.wrong, a.confirmed)
 	if len(data.Films) == 0 {
 		return fmt.Errorf("%w: atlas pull found no films", ErrRequest)

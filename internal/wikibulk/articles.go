@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -18,29 +17,26 @@ const (
 	maxRedirects = 3
 )
 
-// articlesAnswer is the action API's answer to a request for wikitext.
-type articlesAnswer struct {
-	// Error names what the API refused, with an empty code when it did not.
-	Error struct {
-		Code string `json:"code"`
-	} `json:"error"`
-	// Continue holds the parameters that ask for the rest.
-	Continue map[string]string `json:"continue"`
-	// Query is the answer itself.
-	Query struct {
-		Normalized []renamed `json:"normalized"`
-		Redirects  []renamed `json:"redirects"`
-		Pages      []struct {
-			Title     string `json:"title"`
-			Revisions []struct {
-				Slots struct {
-					Main struct {
-						Content string `json:"content"`
-					} `json:"main"`
-				} `json:"slots"`
-			} `json:"revisions"`
-		} `json:"pages"`
-	} `json:"query"`
+// pagesPart is the part of an answer that describes pages.
+type pagesPart struct {
+	// Normalized lists the titles the API spelled another way.
+	Normalized []renamed `json:"normalized"`
+	// Redirects lists the titles that lead to another page.
+	Redirects []renamed `json:"redirects"`
+	// Pages lists the pages themselves.
+	Pages []struct {
+		Title     string `json:"title"`
+		PageProps struct {
+			Item string `json:"wikibase_item"`
+		} `json:"pageprops"`
+		Revisions []struct {
+			Slots struct {
+				Main struct {
+					Content string `json:"content"`
+				} `json:"main"`
+			} `json:"slots"`
+		} `json:"revisions"`
+	} `json:"pages"`
 }
 
 // renamed is a title the API answered under another name.
@@ -51,53 +47,81 @@ type renamed struct {
 	To string `json:"to"`
 }
 
+// Page is one page as a bulk read returns it.
+type Page struct {
+	// Item is the page's Wikidata item id, empty when it has none.
+	Item string
+	// Text is the page's wikitext, empty when it was not asked for.
+	Text string
+}
+
 // Articles returns the wikitext of every title in names, following redirects
 // back to the title asked for. A title with no article maps to "".
 func (s *Source) Articles(ctx context.Context, names []string) (map[string]string, error) {
-	form := url.Values{
-		"action": {"query"}, "prop": {"revisions"}, "rvprop": {"content"}, "rvslots": {"main"},
-		"titles": {strings.Join(names, "|")}, "redirects": {"1"}, "format": {"json"},
-		"formatversion": {"2"}, "maxlag": {"5"},
-	}
-	texts, to := map[string]string{}, map[string]string{}
-	for {
-		var answer articlesAnswer
-		err := s.Post(ctx, s.Wikipedia, "application/json", form, func(r io.Reader) error {
-			answer = articlesAnswer{}
-			if err := json.NewDecoder(r).Decode(&answer); err != nil {
-				return fmt.Errorf("decode articles: %w", err)
-			}
-			switch answer.Error.Code {
-			case "":
-				return nil
-			case "maxlag", "ratelimited", "readonly":
-				return fmt.Errorf("api error %s", answer.Error.Code)
-			default:
-				return fmt.Errorf("%w: api error %s", ErrStopped, answer.Error.Code)
-			}
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range slices.Concat(answer.Query.Normalized, answer.Query.Redirects) {
-			to[m.From] = m.To
-		}
-		for _, p := range answer.Query.Pages {
-			if len(p.Revisions) > 0 {
-				texts[p.Title] = p.Revisions[0].Slots.Main.Content
-			}
-		}
-		if len(answer.Continue) == 0 {
-			break
-		}
-		for k, v := range answer.Continue {
-			form.Set(k, v)
-		}
-		if err := s.Sleep(ctx, Gap); err != nil {
-			return nil, err
-		}
+	pages, err := s.pages(ctx, names, url.Values{
+		"prop": {"revisions"}, "rvprop": {"content"}, "rvslots": {"main"}, "redirects": {"1"}})
+	if err != nil {
+		return nil, err
 	}
 	out := make(map[string]string, len(names))
+	for _, name := range names {
+		out[name] = pages[name].Text
+	}
+	return out, nil
+}
+
+// Pages returns the item and wikitext of every page in names as it stands, a
+// redirect included.
+func (s *Source) Pages(ctx context.Context, names []string) (map[string]Page, error) {
+	return s.pages(ctx, names, url.Values{"prop": {"pageprops|revisions"}, "ppprop": {"wikibase_item"},
+		"rvprop": {"content"}, "rvslots": {"main"}})
+}
+
+// Items returns the Wikidata item of every title in names that has one,
+// following redirects back to the title asked for.
+func (s *Source) Items(ctx context.Context, names []string) (map[string]string, error) {
+	pages, err := s.pages(ctx, names, url.Values{
+		"prop": {"pageprops"}, "ppprop": {"wikibase_item"}, "redirects": {"1"}})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(names))
+	for _, name := range names {
+		if item := pages[name].Item; item != "" {
+			out[name] = item
+		}
+	}
+	return out, nil
+}
+
+// pages asks for the pages in names and returns them under the names asked for.
+func (s *Source) pages(ctx context.Context, names []string, params url.Values) (map[string]Page, error) {
+	params.Set("titles", strings.Join(names, "|"))
+	got, to := map[string]Page{}, map[string]string{}
+	err := s.Query(ctx, params, func(raw json.RawMessage) error {
+		var part pagesPart
+		if err := json.Unmarshal(raw, &part); err != nil {
+			return fmt.Errorf("decode pages: %w", err)
+		}
+		for _, m := range slices.Concat(part.Normalized, part.Redirects) {
+			to[m.From] = m.To
+		}
+		for _, p := range part.Pages {
+			page := got[p.Title]
+			if p.PageProps.Item != "" {
+				page.Item = p.PageProps.Item
+			}
+			if len(p.Revisions) > 0 {
+				page.Text = p.Revisions[0].Slots.Main.Content
+			}
+			got[p.Title] = page
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Page, len(names))
 	for _, name := range names {
 		final := name
 		for range maxRedirects {
@@ -105,7 +129,7 @@ func (s *Source) Articles(ctx context.Context, names []string) (map[string]strin
 				final = next
 			}
 		}
-		out[name] = texts[final]
+		out[name] = got[final]
 	}
 	return out, nil
 }

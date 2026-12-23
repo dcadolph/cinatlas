@@ -237,11 +237,15 @@ func (c Credit) Path() string {
 type Location struct {
 	// Name is the human-readable place description.
 	Name string `json:"name"`
-	// Source names where the fact came from: wikidata, wikipedia, or country.
+	// Source names where the fact came from: wikidata, wikipedia, wikipedia
+	// category, or country.
 	Source string `json:"source,omitempty"`
 	// SourceURL links the page the fact came from: the film's Wikidata entry
 	// or its Wikipedia article, empty when unknown.
 	SourceURL string `json:"sourceUrl,omitempty"`
+	// CategoryURL links a Wikipedia category that records the place too, empty
+	// when none does or when the category is the source itself.
+	CategoryURL string `json:"categoryUrl,omitempty"`
 	// Item is the place's Wikidata item id, such as Q90, empty when unknown.
 	Item string `json:"-"`
 	// Latitude is the decimal latitude, valid only when Resolved is true.

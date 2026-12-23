@@ -8,6 +8,7 @@ package locate
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -134,12 +135,30 @@ type Service struct {
 	finder IMDBFinder
 	// doubles answers which places have stood in for which on screen.
 	doubles wikidata.DoublesFinder
+	// stored answers the places Wikipedia's categories record, from the copy
+	// that ships with the program, nil for none.
+	stored StoredPlaces
+}
+
+// CategorySource is the Source of a place a Wikipedia category records.
+const CategorySource = "wikipedia category"
+
+// StoredPlaces returns the places Wikipedia's categories record for an IMDB
+// title id, without asking anyone.
+type StoredPlaces func(imdbID string) []model.Location
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithStoredPlaces adds the filming places stored answers.
+func WithStoredPlaces(stored StoredPlaces) Option {
+	return func(s *Service) { s.stored = stored }
 }
 
 // New returns a Service. It panics on nil dependencies, which are developer errors.
 func New(resolver wikidata.Resolver, places wikidata.PlaceSearcher,
 	doubles wikidata.DoublesFinder, sections wikipedia.SectionLocator,
-	categories wikipedia.CategoryLocator, companies CompanyFinder, finder IMDBFinder) *Service {
+	categories wikipedia.CategoryLocator, companies CompanyFinder, finder IMDBFinder, opts ...Option) *Service {
 	if resolver == nil {
 		panic("locate.New: wikidata resolver required")
 	}
@@ -161,8 +180,12 @@ func New(resolver wikidata.Resolver, places wikidata.PlaceSearcher,
 	if finder == nil {
 		panic("locate.New: imdb finder required")
 	}
-	return &Service{resolver: resolver, places: places, doubles: doubles,
+	s := &Service{resolver: resolver, places: places, doubles: doubles,
 		sections: sections, categories: categories, companies: companies, finder: finder}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Doubles reports the places the named place has stood in for on screen, or
@@ -301,6 +324,10 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	}
 	merged := facts.Filming
 	partial := false
+	var stored []model.Location
+	if s.stored != nil {
+		stored = s.stored(imdbID)
+	}
 	if facts.ArticleTitle != "" {
 		log := logutil.FromContext(ctx)
 		var mined, shot []model.Location
@@ -322,11 +349,14 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		} else {
 			merged = mergeLocations(merged, s.dropCompanies(ctx, mined))
 		}
+		merged = addStored(merged, stored)
 		if shotErr != nil {
 			log.Error("wikipedia categories failed", "article", facts.ArticleTitle, "err", shotErr)
 		} else {
 			merged = addShotIn(merged, shot)
 		}
+	} else {
+		merged = addStored(merged, stored)
 	}
 	if len(merged) == 0 {
 		merged = facts.Countries
@@ -370,6 +400,31 @@ func (s *Service) dropCompanies(ctx context.Context, mined []model.Location) []m
 // add nothing, so a film pinned at Griffith Observatory gets no second pin in
 // the middle of Los Angeles.
 const shotInNearKM = 40
+
+// addStored folds the places Wikipedia's categories record into the known
+// places. One already listed gets a link to its category as well, and the rest
+// join as addShotIn has it.
+func addStored(known, stored []model.Location) []model.Location {
+	if len(stored) == 0 {
+		return known
+	}
+	known = slices.Clone(known)
+	var fresh []model.Location
+	for _, loc := range stored {
+		at := slices.IndexFunc(known, func(k model.Location) bool {
+			return k.Item != "" && k.Item == loc.Item || locationKey(k.Name) == locationKey(loc.Name)
+		})
+		switch {
+		case at < 0:
+			fresh = append(fresh, loc)
+		case known[at].Resolved:
+			known[at].CategoryURL = loc.SourceURL
+		default:
+			known[at] = loc
+		}
+	}
+	return addShotIn(known, fresh)
+}
 
 // addShotIn folds the places a film's categories say it shot in into the
 // known places. Categories name whole cities, states, and countries, so they

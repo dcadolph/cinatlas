@@ -6,11 +6,11 @@ import "github.com/dcadolph/cinatlas/internal/model"
 // point literals, or zero when either fails to parse. It answers how far a
 // production traveled from the place it filmed to the place it claims to be.
 func haversine(a, b string) float64 {
-	aLat, aLon, ok := parsePoint(a)
+	aLat, aLon, ok := ParsePoint(a)
 	if !ok {
 		return 0
 	}
-	bLat, bLon, ok := parsePoint(b)
+	bLat, bLon, ok := ParsePoint(b)
 	if !ok {
 		return 0
 	}

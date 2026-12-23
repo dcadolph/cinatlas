@@ -415,7 +415,7 @@ func (r sparqlResponse) result() *Result {
 		}
 		seen[kind+"/"+name] = true
 		var loc model.Location
-		if lat, lon, ok := parsePoint(row["coord"].Value); ok {
+		if lat, lon, ok := ParsePoint(row["coord"].Value); ok {
 			loc = model.ResolvedLocation(name, "wikidata", lat, lon)
 		} else {
 			loc = model.UnresolvedLocation(name, "wikidata")
@@ -466,8 +466,8 @@ func articleTitle(link string) string {
 	return title
 }
 
-// parsePoint reads a WKT point of the form "Point(lon lat)" into coordinates.
-func parsePoint(wkt string) (lat, lon float64, ok bool) {
+// ParsePoint reads a WKT point of the form "Point(lon lat)" into coordinates.
+func ParsePoint(wkt string) (lat, lon float64, ok bool) {
 	wkt = strings.TrimSpace(wkt)
 	if !strings.HasPrefix(wkt, "Point(") || !strings.HasSuffix(wkt, ")") {
 		return 0, 0, false

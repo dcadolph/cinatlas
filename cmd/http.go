@@ -13,6 +13,8 @@ import (
 	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
+	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/shotin"
 	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/web"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -129,7 +131,7 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	var backingPath string
 	opts := []wikidata.AtlasOption{
 		wikidata.WithWrongPairs(web.WrongPairs()), wikidata.WithConfirmedPairs(web.ConfirmedPairs()),
-		wikidata.WithIncludes(web.PlaceIncludes()),
+		wikidata.WithIncludes(web.PlaceIncludes()), wikidata.WithShotIn(shotin.Embedded),
 	}
 	if dir := cacheDir(); dir != "" {
 		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
@@ -141,7 +143,22 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	}
 	opts = append(opts, wikidata.WithBacker(atlasBacker(backing)))
 	atlas := wikidata.NewAtlas(wd, opts...)
-	return locate.New(wd, atlas, wd, wp, wp, wd, finder), atlas
+	return locate.New(wd, atlas, wd, wp, wp, wd, finder, locate.WithStoredPlaces(storedPlaces(shotin.Default()))), atlas
+}
+
+// storedPlaces answers a title's filming places from the category data built
+// into the program.
+func storedPlaces(index *shotin.Index) locate.StoredPlaces {
+	return func(imdbID string) []model.Location {
+		hits := index.For(imdbID)
+		out := make([]model.Location, len(hits))
+		for i, hit := range hits {
+			loc := model.ResolvedLocation(hit.Place.Name, locate.CategorySource, hit.Place.Lat, hit.Place.Lon)
+			loc.Item, loc.Wide, loc.SourceURL = hit.Place.Item, hit.Place.Wide, hit.Source.Link()
+			out[i] = loc
+		}
+		return out
+	}
 }
 
 // atlasBacker checks the atlas's doubtful places against articles through b.
