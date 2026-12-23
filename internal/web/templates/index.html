@@ -218,31 +218,10 @@
   </section>
   {{end}}
 
-  {{if or .SearchMovies .SearchShows .SearchPeople .AtMovies .NamedPeople}}
-  {{if .Corrected}}
-  <p class="did-you-mean">Nothing matched “{{.Query}}”, so these are results for <strong>{{.Corrected}}</strong>.</p>
-  {{end}}
-  {{if .NamedPeople}}
-    {{range .NamedPeople}}{{template "personFilms" .}}{{end}}
-    {{if .SearchMovies}}{{template "movieShelf" (shelf .TitlesHeading .SearchMovies)}}{{end}}
-    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
-    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
-  {{else if .PeopleFirst}}
-    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
-    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
-    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
-  {{else if .ShowsFirst}}
-    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
-    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
-    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
-  {{else}}
-    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
-    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
-    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
-  {{end}}
+  {{define "placeHit"}}
   {{if .AtMovies}}
   <section class="search-section">
-    <h2>Filmed at “{{.Query}}”</h2>
+    <h2>Filmed in {{.PlaceHit.Name}}</h2>
     <div class="shelf">
       {{range .AtMovies}}
       {{if .TMDBID}}
@@ -262,9 +241,46 @@
       </a>
       {{end}}
     </div>
-    <p class="muted"><a href="/place?q={{.Query}}">See the full filmed-here page →</a></p>
+    <p class="muted"><a href="{{.PlaceHit.URL}}">See everything filmed here →</a></p>
   </section>
   {{end}}
+  {{end}}
+
+  {{define "placeNote"}}
+  <div class="place-note">
+    {{with .Lead}}<p class="place-lead">{{.}}</p>{{end}}
+    {{with .Similar}}
+    <p class="did-you-mean">Did you mean {{range $i, $p := .}}{{if $i}}, {{end}}<a href="{{$p.Path}}">{{$p.Name}}</a>{{end}}?</p>
+    {{end}}
+    {{with .Near}}{{template "nearResults" .}}{{end}}
+  </div>
+  {{end}}
+
+  {{with .PlaceNote}}{{template "placeNote" .}}{{end}}
+  {{if or .SearchMovies .SearchShows .SearchPeople .AtMovies .NamedPeople}}
+  {{if .Corrected}}
+  <p class="did-you-mean">Nothing matched “{{.Query}}”, so these are results for <strong>{{.Corrected}}</strong>.</p>
+  {{end}}
+  {{if .PlaceFirst}}{{template "placeHit" .}}{{end}}
+  {{if .NamedPeople}}
+    {{range .NamedPeople}}{{template "personFilms" .}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf .TitlesHeading .SearchMovies)}}{{end}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
+  {{else if .PeopleFirst}}
+    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+  {{else if .ShowsFirst}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
+    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
+  {{else}}
+    {{if .SearchMovies}}{{template "movieShelf" (shelf "Movies" .SearchMovies)}}{{end}}
+    {{if .SearchShows}}{{template "movieShelf" (shelf "Series" .SearchShows)}}{{end}}
+    {{if .SearchPeople}}{{template "peopleShelf" .SearchPeople}}{{end}}
+  {{end}}
+  {{if not .PlaceFirst}}{{template "placeHit" .}}{{end}}
   {{end}}
 
   {{with .Movie}}
@@ -671,7 +687,7 @@
   </section>
   {{end}}
 
-  {{if and (not .Movie) (not .Person) (not .Place) (not .SearchMovies) (not .SearchPeople) (not .AtMovies) (not .Error)}}
+  {{if and (not .Movie) (not .Person) (not .Place) (not .SearchMovies) (not .SearchPeople) (not .AtMovies) (not .PlaceNote) (not .Error)}}
   <section class="home-hero">
     <div class="home-head">
       <span class="eyebrow">Feature presentation</span>

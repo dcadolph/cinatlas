@@ -3,6 +3,9 @@ package web
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/dcadolph/cinatlas/internal/fold"
 )
 
 // minRelaxLen is the shortest a word may be truncated to when generating
@@ -182,47 +185,6 @@ func similarity(a, b string) float64 {
 	if a == b {
 		return 1
 	}
-	ra, rb := []rune(a), []rune(b)
-	longest := len(ra)
-	if len(rb) > longest {
-		longest = len(rb)
-	}
-	if longest == 0 {
-		return 1
-	}
-	return 1 - float64(levenshtein(ra, rb))/float64(longest)
-}
-
-// levenshtein returns the edit distance between two rune slices using a single
-// rolling row of costs.
-func levenshtein(a, b []rune) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		curr := make([]int, len(b)+1)
-		curr[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			curr[j] = min3(curr[j-1]+1, prev[j]+1, prev[j-1]+cost)
-		}
-		prev = curr
-	}
-	return prev[len(b)]
-}
-
-// min3 returns the smallest of three ints.
-func min3(a, b, c int) int {
-	m := a
-	if b < m {
-		m = b
-	}
-	if c < m {
-		m = c
-	}
-	return m
+	longest := max(utf8.RuneCountInString(a), utf8.RuneCountInString(b))
+	return 1 - float64(fold.Distance(a, b))/float64(longest)
 }

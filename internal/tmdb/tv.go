@@ -94,6 +94,7 @@ func (m multiDTO) show() model.Movie {
 		Year:        parseYear(m.FirstAirDate),
 		ReleaseDate: m.FirstAirDate,
 		PosterURL:   imageURL("w342", m.PosterPath),
+		Votes:       m.VoteCount,
 	}
 }
 

@@ -399,7 +399,7 @@ func TestPages(t *testing.T) {
 		WantContains: []string{"Deep Cut", "Page 2 of 2", "page=1", "Previous"},
 	}, { // Test 9: Place with no recorded films renders the honest empty state.
 		Path: "/place?q=nowhere", WantStatus: http.StatusNotFound,
-		WantContains: []string{"No films with recorded locations"},
+		WantContains: []string{"We could not find a place called"},
 	}, { // Test 9a: The bare place page asks for a place and seeds some to try.
 		Path: "/place", WantStatus: http.StatusOK,
 		WantContains: []string{
@@ -416,7 +416,7 @@ func TestPages(t *testing.T) {
 		WantContains: []string{
 			"Movies", "Heat", "/movie/1-heat",
 			"People", "Michael Mann", "/person?id=5",
-			"Filmed at", "filmed-here page",
+			"Filmed in", "everything filmed here",
 		},
 	}, { // Test 10b: Unified search lists series in their own shelf, linked
 		// to series pages.

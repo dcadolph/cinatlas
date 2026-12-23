@@ -177,6 +177,9 @@ type Person struct {
 	KnownFor string `json:"knownFor,omitempty"`
 	// KnownTitle is a notable title the person is known for, empty when none.
 	KnownTitle string `json:"knownTitle,omitempty"`
+	// KnownVotes counts the TMDB votes on the best known of those titles, set
+	// only by a blended search.
+	KnownVotes int `json:"-"`
 	// PhotoURL is the profile image, empty when none exists.
 	PhotoURL string `json:"photoUrl,omitempty"`
 	// Credits lists notable filmography entries.

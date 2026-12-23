@@ -267,3 +267,11 @@ func TestWarmFollowsAddresses(t *testing.T) {
 		t.Errorf("built %d pages of %d requests, %d of them followed", built, len(asked), followed)
 	}
 }
+
+// Similar knows Austin, and takes Austen for a slip of it.
+func (a testAddresses) Similar(name string, _, _ int) []wikidata.Address {
+	if a.loading || !strings.HasPrefix(name, "Aust") {
+		return nil
+	}
+	return austins[:1]
+}

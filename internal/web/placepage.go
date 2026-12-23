@@ -30,6 +30,9 @@ type PlaceAddresses interface {
 	// Nearby returns up to n places within km of a place with at least
 	// atLeast titles, most filmed first.
 	Nearby(item string, atLeast int, km float64, n int) []wikidata.NearPlace
+	// Similar returns up to n places with at least atLeast titles whose names
+	// are a slip or two from name, most filmed first.
+	Similar(name string, atLeast, n int) []wikidata.Address
 }
 
 // UsePlaceAddresses sets where place addresses come from. Without them every
@@ -178,6 +181,15 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 		s.log.Error("place search failed", "place", view.Name, "err", err)
 		data.Error = "Place search failed. Try again."
 		s.render(w, http.StatusBadGateway, "index.html", data)
+		return
+	}
+	if result.Total == 0 && decade == 0 && view.Query != "" {
+		data.PlaceNote = s.placeNoteFor(r.Context(), view.Name)
+		status := http.StatusNotFound
+		if data.PlaceNote.Near != nil {
+			status = http.StatusOK
+		}
+		s.render(w, status, "index.html", data)
 		return
 	}
 	if result.Total == 0 && decade == 0 {

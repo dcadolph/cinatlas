@@ -1714,7 +1714,9 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   color: var(--dim);
   font-size: 15px;
 }
-.did-you-mean strong { color: var(--gold); font-weight: 600; }
+.did-you-mean strong,
+.did-you-mean a { color: var(--gold); font-weight: 600; }
+.place-lead { margin: 0 0 10px; font-size: 18px; font-weight: 600; }
 
 .search-section h2 .count {
   display: inline-block;

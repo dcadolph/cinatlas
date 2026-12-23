@@ -342,12 +342,14 @@ type multiDTO struct {
 	ProfilePath  string        `json:"profile_path"`
 	KnownFor     string        `json:"known_for_department"`
 	KnownForArr  []knownForDTO `json:"known_for"`
+	VoteCount    int           `json:"vote_count"`
 }
 
 // knownForDTO is one title a person is known for, movie or tv.
 type knownForDTO struct {
-	Title string `json:"title"`
-	Name  string `json:"name"`
+	Title     string `json:"title"`
+	Name      string `json:"name"`
+	VoteCount int    `json:"vote_count"`
 }
 
 // firstKnownTitle returns the first known-for title, movie title or tv name,
@@ -364,6 +366,15 @@ func firstKnownTitle(list []knownForDTO) string {
 	return ""
 }
 
+// mostVotes returns the votes of the best known title in the list.
+func mostVotes(list []knownForDTO) int {
+	most := 0
+	for _, k := range list {
+		most = max(most, k.VoteCount)
+	}
+	return most
+}
+
 // movie converts a movie-typed result to the shared movie type.
 func (m multiDTO) movie() model.Movie {
 	return model.Movie{
@@ -372,6 +383,7 @@ func (m multiDTO) movie() model.Movie {
 		Year:        parseYear(m.ReleaseDate),
 		ReleaseDate: m.ReleaseDate,
 		PosterURL:   imageURL("w342", m.PosterPath),
+		Votes:       m.VoteCount,
 	}
 }
 
@@ -382,6 +394,7 @@ func (m multiDTO) person() model.Person {
 		Name:       m.Name,
 		KnownFor:   m.KnownFor,
 		KnownTitle: firstKnownTitle(m.KnownForArr),
+		KnownVotes: mostVotes(m.KnownForArr),
 		PhotoURL:   imageURL("w185", m.ProfilePath),
 	}
 }

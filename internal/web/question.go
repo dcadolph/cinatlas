@@ -193,11 +193,34 @@ var placeAliases = map[string]string{
 }
 
 // placeName returns the place a typed name means, expanding a short name such
-// as NYC to its city and leaving every other name as typed.
+// as NYC to its city and a state's initials at the end, as in "Austin, TX", to
+// the state. Every other name stays as typed.
 func placeName(raw string) string {
 	name := strings.TrimSpace(raw)
 	if full, ok := placeAliases[strings.ToLower(name)]; ok {
 		return full
 	}
+	head, last := name, ""
+	if at := strings.LastIndexAny(name, " ,"); at > 0 {
+		head, last = strings.TrimRight(name[:at], " ,"), name[at+1:]
+	}
+	comma := strings.Contains(name[len(head):], ",")
+	if state, ok := stateInitials[strings.ToUpper(last)]; ok && head != "" && (comma || last == strings.ToUpper(last)) {
+		return head + ", " + state
+	}
 	return name
+}
+
+// stateInitials are the postal initials of the states of the United States.
+var stateInitials = map[string]string{
+	"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
+	"CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "FL": "Florida", "GA": "Georgia",
+	"HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas",
+	"KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts",
+	"MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana",
+	"NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico",
+	"NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
+	"OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina",
+	"SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont",
+	"VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
 }

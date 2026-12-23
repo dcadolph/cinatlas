@@ -403,6 +403,13 @@ type pageData struct {
 	TitlesHeading string
 	// AtMovies are unified-search films shot at the query as a place.
 	AtMovies []model.Movie
+	// PlaceHit is the place AtMovies were shot at, nil when there is none.
+	PlaceHit *placeHit
+	// PlaceFirst reports that the place goes above the titles and people.
+	PlaceFirst bool
+	// PlaceNote answers for a name no film was shot at, nil when there is
+	// nothing to say of it.
+	PlaceNote *placeNote
 	// SearchShows are unified-search series matches in relevance order.
 	SearchShows []model.Movie
 	// PeopleFirst orders the people shelf above movies when a person
@@ -424,11 +431,14 @@ type pageData struct {
 }
 
 // applyMulti fills the unified-search shelves from one blended search, each
-// capped at a shelf's length.
-func (d *pageData) applyMulti(m tmdb.Multi) {
+// capped at a shelf's length, and ranks them for the query.
+func (d *pageData) applyMulti(query string, m tmdb.Multi) {
 	d.SearchMovies = m.Movies[:min(len(m.Movies), maxShelf)]
 	d.SearchShows = m.Shows[:min(len(m.Shows), maxShelf)]
 	d.SearchPeople = m.People[:min(len(m.People), maxShelf)]
+	d.PeopleFirst = m.First == "person"
+	d.ShowsFirst = m.First == model.MediaTV
+	rankSearch(query, d)
 }
 
 // hasSearchResults reports whether any unified-search shelf has an entry.
@@ -467,43 +477,59 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var wg sync.WaitGroup
-	var first string
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		multi, err := s.tmdb.SearchMulti(ctx, query)
 		if err != nil {
 			s.log.Error("multi search failed", "query", query, "err", err)
 			return
 		}
-		data.applyMulti(multi)
-		first = multi.First
-	}()
-	go func() {
-		defer wg.Done()
-		result, err := s.locator.At(ctx, query, locate.AtQuery{Limit: maxSimilar})
-		if err != nil {
-			s.log.Error("place search failed", "place", query, "err", err)
-			return
-		}
-		data.AtMovies = result.Movies
-	}()
+		data.applyMulti(query, multi)
+	})
+	wg.Go(func() { data.PlaceHit, data.AtMovies = s.searchPlace(ctx, query) })
 	wg.Wait()
 
-	data.PeopleFirst = first == "person"
-	data.ShowsFirst = first == model.MediaTV
-	if !data.hasSearchResults() {
-		s.fuzzyFallback(ctx, query, &data)
+	if data.PlaceHit == nil {
+		data.PlaceNote = s.searchNote(ctx, query, &data)
+	}
+	data.PlaceFirst = placeLeads(query, &data)
+	if !data.hasSearchResults() && (data.PlaceNote == nil || data.PlaceNote.Near == nil) {
+		s.correctSearch(ctx, query, &data)
 	}
 	if data.Corrected == "" {
 		s.attachPersonFilms(ctx, query, data.PeopleFirst, &data)
 	}
-	if !data.hasSearchResults() {
-		data.Error = fmt.Sprintf("Nothing found for %q. Try another film, name, or place.", query)
+	if !data.hasSearchResults() && data.PlaceNote == nil {
+		data.Error = fmt.Sprintf("We could not find a film, a person, or a place called %q.", query)
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
 	}
 	s.render(w, http.StatusOK, "index.html", data)
+}
+
+// correctSearch answers a search that found nothing as typed: with the films
+// of the place it nearly names, with the titles and people nearly named, or
+// with both when each is close.
+func (s *Server) correctSearch(ctx context.Context, query string, data *pageData) {
+	var similar []wikidata.Address
+	if data.PlaceNote != nil {
+		similar = data.PlaceNote.Similar
+	}
+	s.fuzzyFallback(ctx, query, data)
+	if len(similar) == 0 {
+		return
+	}
+	if nameScore(query, data.Corrected) < titleTypoScore {
+		*data = pageData{Query: data.Query, PlaceNote: data.PlaceNote}
+	}
+	result, err := s.locator.At(ctx, similar[0].Item, locate.AtQuery{Limit: maxSimilar})
+	if err != nil {
+		s.log.Error("place search failed", "place", similar[0].Name, "err", err)
+		return
+	}
+	if len(result.Movies) > 0 {
+		data.PlaceHit, data.AtMovies = addressHit(similar[0]), result.Movies
+		data.PlaceFirst = mostVoted(data) < wellKnownVotes
+	}
 }
 
 // fuzzyFallback retries the multi search with typo-tolerant variants of the
@@ -521,9 +547,7 @@ func (s *Server) fuzzyFallback(ctx context.Context, query string, data *pageData
 		if len(multi.Movies) == 0 && len(multi.Shows) == 0 && len(multi.People) == 0 {
 			continue
 		}
-		data.applyMulti(multi)
-		data.PeopleFirst = multi.First == "person"
-		data.ShowsFirst = multi.First == model.MediaTV
+		data.applyMulti(query, multi)
 		data.Corrected = topName(multi)
 		return
 	}
@@ -800,6 +824,7 @@ func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageD
 		data.Error = fmt.Sprintf("No series found for %q.", data.Query)
 		return 0, false
 	}
+	leadTies(data.Query, results)
 	if len(results) > 1 {
 		end := min(len(results), maxAlternates+1)
 		data.MovieAlternates = results[1:end]
@@ -844,6 +869,7 @@ func (s *Server) resolveMovieID(ctx context.Context, r *http.Request, data *page
 		data.Error = fmt.Sprintf("No movie found for %q.", data.Query)
 		return 0, false
 	}
+	leadTies(data.Query, results)
 	if len(results) > 1 {
 		end := min(len(results), maxAlternates+1)
 		data.MovieAlternates = results[1:end]
