@@ -55,6 +55,11 @@ func (p place) wide() bool {
 	return slices.ContainsFunc(wideClasses, is) && !slices.ContainsFunc(cityClasses, is)
 }
 
+// country reports whether the place is a whole country.
+func (p place) country() bool {
+	return slices.ContainsFunc(countryClasses, func(class string) bool { return slices.Contains(p.Classes, class) })
+}
+
 // skip returns why the data cannot hold the place, or "".
 func (p place) skip() string {
 	_, _, ok := wikidata.ParsePoint(p.Coord)
@@ -80,9 +85,7 @@ func unfit(name string, c category, p place) string {
 		return why
 	}
 	head, _, _ := strings.Cut(placeName(name), ", ")
-	if !sharesWord(head, p.Label) && slices.ContainsFunc(countryClasses, func(class string) bool {
-		return slices.Contains(p.Classes, class)
-	}) {
+	if !sharesWord(head, p.Label) && p.country() {
 		return "place is the country around the one named"
 	}
 	return ""

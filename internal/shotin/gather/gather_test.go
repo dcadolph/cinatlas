@@ -193,6 +193,9 @@ var answers = []struct{ part, text string }{
 	{"titles=Office Space|Paris, Texas (film)", `{"query":{"pages":[
 		{"title":"Office Space","revisions":[{"slots":{"main":{"content":"Filming took place in Austin, Texas."}}}]},
 		{"title":"Paris, Texas (film)","revisions":[{"slots":{"main":{"content":"A road movie by Wim Wenders."}}}]}]}}`},
+	{"prop=categories", `{"query":{"pages":[{"title":"Category:Films shot in Technicolor","categories":[
+		{"title":"Category:Color films"},{"title":"Category:Films shot in Texas"}]}]}}`},
+	{"titles=Technicolor", `{"query":{"pages":[{"title":"Technicolor","pageprops":{"wikibase_item":"Q15"}}]}}`},
 	{"redirects=", `{"query":{"redirects":[{"from":"Austin, TX","to":"Austin"}],
 		"pages":[{"title":"Austin","pageprops":{"wikibase_item":"Q16559"}}]}}`},
 	{"rvprop=", `{"query":{"pages":[
@@ -291,7 +294,7 @@ func TestRun(t *testing.T) {
 		how[c.Category] = c.How
 	}
 	wantHow := map[string]string{"Films shot in Austin, Texas": byLead, "Films shot in Texas": byLocation,
-		"Films shot in Technicolor": unplaced}
+		"Films shot in Technicolor": "place has no name"}
 	if diff := cmp.Diff(wantHow, how); diff != "" {
 		t.Errorf("categories mismatch (-want +got):\n%s", diff)
 	}

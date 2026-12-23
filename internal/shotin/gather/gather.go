@@ -1,7 +1,8 @@
 // Package gather builds the shot-in data the site reads. It lists English
 // Wikipedia's "Films shot in" and "Television shows shot in" categories, finds
 // the place each is about through its Wikidata item or the first words of its
-// page, never by matching its name, and turns the articles inside into titles
+// page, or last through the article of exactly its name when that lies inside
+// the place of a category above it, and turns the articles inside into titles
 // by IMDB id. Every stage keeps its answers in a work folder, so a stopped
 // run picks up where it left off, and an empty folder starts afresh.
 package gather
@@ -93,13 +94,7 @@ func (g *gatherer) run(ctx context.Context) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	var items []string
-	for _, name := range names {
-		if item := categories[name].Place; item != "" {
-			items = append(items, item)
-		}
-	}
-	places, err := g.loadPlaces(ctx, items)
+	categories, places, err := g.placeByName(ctx, names, categories)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +108,7 @@ func (g *gatherer) run(ctx context.Context) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	items = nil
+	var items []string
 	for _, name := range usable {
 		for _, m := range members[name] {
 			if m.Item != "" {
