@@ -680,6 +680,7 @@
     <div class="home-body">
       <p class="hero-sub">Where was it really shot? Spin the globe and tap a pin,
          or name any place to see the films shot there.</p>
+      <a class="btn-ghost near-link" href="/near" data-near>Shot near you</a>
       <ul class="home-hooks">
         {{- range .HomePrompts}}
         <li><a href="{{.URL}}"><span>{{.Before}}<strong>{{.Subject}}</strong>{{.After}}</span></a></li>
@@ -778,6 +779,7 @@
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>
 <script src="{{asset "hints.js"}}"></script>
+{{if .HomePins}}<script src="{{asset "near.js"}}"></script>{{end}}
 {{if .Movie}}<script src="{{asset "trailer.js"}}"></script>{{end}}
 {{if .HomePins}}
 <script src="{{asset "flatmap.js"}}" data-land="{{asset "land.svg"}}"></script>

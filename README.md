@@ -135,6 +135,10 @@ pin where the camera really was. `internal/game/films.json` holds the film pool,
 each entry read by hand against its article, and `cinatlas game` deals the films
 no day has used yet into new days. Days already dealt never change.
 
+`/near` lists what was shot around you, or around a city you name. Your browser rounds
+your location to a tenth of a degree before sending it, and the site never stores or
+logs it.
+
 Output is human-readable text by default. Add `--json` for machine output, and
 `--pretty` to indent that JSON. Logs go to stderr, so data and diagnostics never mix.
 

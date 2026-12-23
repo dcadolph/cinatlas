@@ -227,6 +227,13 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 	}
 	hits = hits[query.Offset:min(result.Total, query.Offset+query.Limit)]
 
+	result.Movies = Enrich(ctx, s.finder, hits)
+	return result, nil
+}
+
+// Enrich returns the titles behind hits, in order, with their images and ids
+// from finder. A title it does not know keeps the facts of its hit.
+func Enrich(ctx context.Context, finder IMDBFinder, hits []wikidata.Film) []model.Movie {
 	log := logutil.FromContext(ctx)
 	movies := make([]model.Movie, len(hits))
 	sem := make(chan struct{}, findWorkers)
@@ -241,12 +248,11 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 		go func(at int, hit wikidata.Film) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			movies[at] = enrichHit(ctx, s.finder, log, hit)
+			movies[at] = enrichHit(ctx, finder, log, hit)
 		}(i, hit)
 	}
 	wg.Wait()
-	result.Movies = movies
-	return result, nil
+	return movies
 }
 
 // Picture returns a photo for the named place when the place source can find

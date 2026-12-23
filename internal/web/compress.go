@@ -26,6 +26,7 @@ Disallow: /people
 Disallow: /play/day
 Disallow: /play/guess
 Disallow: /play/share
+Disallow: /near/here
 Disallow: /*?
 
 Sitemap: ` + siteURL + `/sitemap.xml

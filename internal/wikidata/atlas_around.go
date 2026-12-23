@@ -29,6 +29,13 @@ type Landmark struct {
 	Wide bool
 }
 
+// PointsKnown reports whether the copy in use knows where its places are. A
+// copy saved by an older version does not until it is refreshed.
+func (a *Atlas) PointsKnown() bool {
+	data := a.loaded()
+	return data != nil && slices.ContainsFunc(data.Spots, func(s atlasSpot) bool { return s.At != nil })
+}
+
 // Around returns every title shot within km of a point, most famous first,
 // each with its nearest filming place. A country, a state, a county, or
 // anything else whose middle says little counts for nothing, and so does a

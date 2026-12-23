@@ -26,7 +26,7 @@
   // titleKey returns the key for the title a card links to: the id for a
   // film, "tv" and the id for a series, or "" for any other card.
   function titleKey(card) {
-    var m = /^\/(movie|tv)\?id=(\d+)$/.exec(card.getAttribute("href") || "");
+    var m = /^\/(movie|tv)\/(\d+)(-[^/?#]*)?$/.exec(card.getAttribute("href") || "");
     if (!m) {
       return "";
     }

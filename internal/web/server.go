@@ -116,6 +116,8 @@ type Server struct {
 	addresses PlaceAddresses
 	// directory lists the places the Places page shows, nil to list none.
 	directory PlaceDirectory
+	// near finds titles by where they were shot, nil to find none.
+	near NearFinder
 	// placeCards holds the Places page's cards the background build left.
 	placeCards *placeCards
 	// pinGaps holds the pin films their place pages no longer list.
@@ -247,6 +249,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /place/{place}", s.handlePlaceAddress)
 	mux.HandleFunc("GET /place/films", s.handlePlaceFilms)
 	mux.HandleFunc("GET /doubles", s.handleDoubles)
+	mux.HandleFunc("GET /near", s.handleNear)
+	mux.HandleFunc("POST /near/here", s.handleNearHere)
 	mux.HandleFunc("GET /play", s.handlePlay)
 	mux.HandleFunc("GET /play/day/{day}", s.handlePlayDay)
 	mux.HandleFunc("GET /play/share/{day}", s.handlePlayShare)

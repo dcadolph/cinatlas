@@ -96,6 +96,7 @@ func TestPagesUseVersionedAssets(t *testing.T) {
 	}{
 		{Site: site, Path: "/"}, {Site: site, Path: "/movie/1-heat"}, {Site: site, Path: "/find"},
 		{Site: site, Path: "/fit"}, {Site: site, Path: "/globe?id=1"}, {Site: site, Path: "/doubles"}, {Site: site, Path: "/play"},
+		{Site: site, Path: "/near"},
 		{Site: sinSite, Path: "/sin"},
 	}
 	for _, page := range pages {

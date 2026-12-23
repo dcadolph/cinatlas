@@ -1312,6 +1312,13 @@ a.shelf-card:hover .shelf-art {
   margin: 0 0 22px;
 }
 
+.near-link { margin: 0 0 22px; }
+.near-own { margin: 0 0 14px; }
+.near-note { margin: 12px 0 0; color: var(--dim); font-size: 14px; }
+.near-results:empty { display: none; }
+.near-results h2 { margin-top: 0; }
+.near-results .shelf { margin-bottom: 26px; }
+
 .home-hooks { list-style: none; margin: 0; padding: 0; }
 .home-hooks li { border-top: 1px solid var(--line); }
 .home-hooks li:last-child { border-bottom: 1px solid var(--line); }

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Titles}}{{.Heading}}{{else}}Shot near you{{end}} · cinatlas</title>
+<link rel="canonical" href="{{.Canonical}}">
+<meta name="description" content="See which movies and series were shot around you, or around any city you name.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="What was shot near you?">
+<meta property="og:description" content="See which movies and series were shot around you, or around any city you name.">
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+<link rel="icon" type="image/png" href="{{asset "logo.png"}}">
+</head>
+<body>
+
+{{template "topbar" "every frame has a place"}}
+<div class="marquee-lights" aria-hidden="true"></div>
+
+<main class="wrap">
+  <section class="find-panel">
+    <h1 class="find-head">What was shot near you?</h1>
+    <p class="find-sub">The movies and series filmed around you, or around any city you name.</p>
+    <p class="near-own" id="near-own" hidden><button type="button" class="btn-primary" id="near-ask">Use my location</button></p>
+    <form class="find-form" action="/near" method="get">
+      <input class="find-input" name="q" required placeholder="Austin, Glasgow, Osaka" value="{{.Query}}"
+        aria-label="City">
+      <button class="btn-primary" type="submit">Look around</button>
+    </form>
+    <p class="near-note">Your location is rounded to about 10 km before it leaves your device. We never store or log it.</p>
+    <p class="near-note" id="near-status" role="status"></p>
+  </section>
+
+  <div class="near-results" id="near-results">{{if or .Heading .Error}}{{template "nearResults" .}}{{end}}</div>
+</main>
+
+<script src="{{asset "prefs.js"}}"></script>
+<script src="{{asset "badges.js"}}"></script>
+<script src="{{asset "near.js"}}"></script>
+</body>
+</html>
+{{define "nearResults"}}
+{{if .Error}}
+<p class="find-sub near-error">{{.Error}}</p>
+{{else}}
+<section class="search-section">
+  <h2>{{.Heading}}</h2>
+  <p class="coverage">{{.Line}}</p>
+  {{if .Titles}}
+  <div class="shelf">
+    {{range .Titles}}
+    <a class="shelf-card" href="{{if .TMDBID}}{{.Path}}{{else}}{{.IMDBURL}}{{end}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if not .TMDBID}} on IMDB{{end}}">
+      <div class="shelf-art">
+        {{if .PosterURL}}
+        <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
+        {{else}}
+        <div class="art-empty art-title">{{.Title}}</div>
+        {{end}}
+        {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+      </div>
+      <span class="shelf-title">{{.Title}}</span>
+      <span class="shelf-sub">{{.Where}}</span>
+    </a>
+    {{end}}
+  </div>
+  {{end}}
+  {{if .Places}}
+  <h2>Filming places around here</h2>
+  <div class="alternates">
+    {{range .Places}}<a class="alt-pill" href="{{.Path}}"><span>{{.Name}} <em>{{count .Films}} {{if eq .Films 1}}title{{else}}titles{{end}}{{with .Away}}, {{.}}{{end}}</em></span></a>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

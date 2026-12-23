@@ -85,6 +85,7 @@ func runServe(ctx context.Context, args []string) int {
 	server.UseNamesakes(atlas)
 	server.UsePlaceAddresses(atlas)
 	server.UsePlaceDirectory(atlas)
+	server.UseNear(atlas)
 	if dir := cacheDir(); dir != "" {
 		if err := server.UsePromptHistory(filepath.Join(dir, promptHistoryFile)); err != nil {
 			log.Warn("prompt history load failed", "err", err)

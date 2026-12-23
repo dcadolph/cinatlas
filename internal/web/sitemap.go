@@ -20,7 +20,7 @@ const (
 
 // mainPages are the pages the sitemap lists besides the saved ones. After
 // dark is never among them.
-var mainPages = []string{"/", "/play", "/place", "/doubles", "/person"}
+var mainPages = []string{"/", "/play", "/place", "/near", "/doubles", "/person"}
 
 // sitemapEntry is one address in a sitemap, or one file in a sitemap index.
 type sitemapEntry struct {

@@ -32,7 +32,17 @@ func TestAround(t *testing.T) {
 	if a.Around(30, -97, 50) != nil || a.PlacesAround(30, -97, 50, 1, 3) != nil {
 		t.Error("a point has neighbors before a copy loads")
 	}
+	if a.PointsKnown() {
+		t.Error("points are known before a copy loads")
+	}
+	a.swap(&atlasData{Spots: []atlasSpot{{Label: "Town", Within: []string{"Q9999801"}}}})
+	if a.PointsKnown() {
+		t.Error("points are known in a copy that has none")
+	}
 	a.swap(d)
+	if !a.PointsKnown() {
+		t.Error("points are not known in a copy that has them")
+	}
 	got := a.Around(30, -97, 50)
 	for i := range got {
 		got[i].KM = float64(int(got[i].KM))
