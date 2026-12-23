@@ -355,7 +355,7 @@ func TestPages(t *testing.T) {
 	}, { // Test 8: Place page renders the shelf, pagination, and controls.
 		Path: "/place?q=los+angeles", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Filmed here", "los angeles", "Heat", "/movie/1-heat",
+			"Movies filmed in", "los angeles", "Heat", "/movie/1-heat",
 			"Night Shift", "/tv/77-night-shift", "30 films", "Page 1 of 2", "page=2", "Next",
 			"https://upload.wikimedia.org/la.jpg", "Photo by A Photographer, CC BY-SA 4.0",
 			"https://commons.wikimedia.org/wiki/File:LA.jpg", "Only what I can stream",

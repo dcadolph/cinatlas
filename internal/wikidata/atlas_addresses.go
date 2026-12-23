@@ -23,6 +23,11 @@ type Address struct {
 	Films int
 }
 
+// Path returns the place's page on the site.
+func (a Address) Path() string {
+	return "/place/" + a.Slug
+}
+
 // addressBook finds places by address and addresses by place.
 type addressBook struct {
 	// all lists every address, most filmed first.

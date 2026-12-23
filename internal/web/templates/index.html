@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cinatlas{{if .Movie}} · {{.Movie.Title}}{{else if .Person}} · {{.Person.Name}}{{end}}</title>
-<meta name="description" content="Where movies were really filmed. Search a place for the films shot there, see which cities stand in for others, and map a career on a globe.">
+<title>{{if .Title}}{{.Title}} · cinatlas{{else}}cinatlas{{with .Person}} · {{.Name}}{{end}}{{end}}</title>
+<meta name="description" content="{{if .Description}}{{.Description}}{{else}}Where movies were really filmed. Search a place for the films shot there, see which cities stand in for others, and map a career on a globe.{{end}}">
+{{with .Canonical}}<link rel="canonical" href="{{.}}">
+{{end -}}
 {{if .Movie}}
 <meta property="og:type" content="video.movie">
 <meta property="og:title" content="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}} · cinatlas">
@@ -15,6 +17,11 @@
 <meta property="og:title" content="{{.Person.Name}} · cinatlas">
 <meta property="og:description" content="Filmography and quick facts.">
 {{if .Person.PhotoURL}}<meta property="og:image" content="{{.Person.PhotoURL}}">{{end}}
+{{else if .Place}}
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{.Title}} · cinatlas">
+<meta property="og:description" content="{{.Description}}">
+{{with .PlacePicture}}<meta property="og:image" content="{{.URL}}">{{end}}
 {{else}}
 <meta property="og:type" content="website">
 <meta property="og:title" content="cinatlas · every frame has a place">
@@ -530,17 +537,16 @@
   </section>
   {{end}}
 
-  {{if .PlaceName}}
+  {{if .Place}}
   <section class="result">
     <div class="hero hero-place{{if not .PlacePicture}} hero-plain{{end}}"
          {{with .PlacePicture}}style="background-image:url('{{.URL}}')"{{end}}>
       <div class="hero-scrim">
         <div class="hero-inner">
           <div class="hero-text">
-            <span class="eyebrow">Filmed here</span>
-            <h1>{{.PlaceName}}</h1>
-            <p class="tagline-line">{{count .PlaceTotal}} films shot here, best known first.</p>
-            {{with .PlaceAlso}}<p class="place-also">Also: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="/place?q={{$n.Name}}">{{$n.Name}}</a>{{end}}</p>{{end}}
+            <h1><span class="eyebrow">Movies filmed in</span> {{.Place.Name}}</h1>
+            <p class="tagline-line">{{if eq .PlaceTotal 1}}1 film shot here.{{else}}{{count .PlaceTotal}} films shot here, best known first.{{end}}</p>
+            {{with .Place.Also}}<p class="place-also">Also: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="{{$n.URL}}">{{$n.Name}}</a>{{end}}</p>{{end}}
           </div>
         </div>
         {{with .PlacePicture}}
@@ -549,10 +555,10 @@
       </div>
     </div>
     <div class="result-body">
-      <div class="place-stream" data-place-stream data-q="{{.Query}}" data-sort="{{.Sort}}"
+      <div class="place-stream" data-place-stream data-q="{{.Place.Key}}" data-sort="{{.Sort}}"
            data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}">
-        <form class="place-filters" action="/place" method="get">
-          <input type="hidden" name="q" value="{{.Query}}">
+        <form class="place-filters" action="{{.Place.Path}}" method="get">
+          {{with .Place.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
           <input type="hidden" name="mine" value="1" data-mine-field disabled>
           <div class="filter-row">
             <label class="field">
@@ -635,9 +641,9 @@
       {{end}}
       {{if gt .TotalPages 1}}
       <nav class="pager">
-        {{if gt .Page 1}}<a class="alt-pill" href="/place?q={{.Query}}&sort={{.Sort}}&decade={{if .Decade}}{{.Decade}}{{end}}&page={{sub .Page 1}}">← Previous</a>{{end}}
+        {{with .PlacePrev}}<a class="alt-pill" href="{{.}}">← Previous</a>{{end}}
         <span class="muted">Page {{.Page}} of {{.TotalPages}}</span>
-        {{if lt .Page .TotalPages}}<a class="alt-pill" href="/place?q={{.Query}}&sort={{.Sort}}&decade={{if .Decade}}{{.Decade}}{{end}}&page={{add .Page 1}}">Next →</a>{{end}}
+        {{with .PlaceNext}}<a class="alt-pill" href="{{.}}">Next →</a>{{end}}
       </nav>
       {{end}}
       </div>
@@ -645,7 +651,7 @@
   </section>
   {{end}}
 
-  {{if and (not .Movie) (not .Person) (not .PlaceMovies) (not .SearchMovies) (not .SearchPeople) (not .AtMovies) (not .Error)}}
+  {{if and (not .Movie) (not .Person) (not .Place) (not .SearchMovies) (not .SearchPeople) (not .AtMovies) (not .Error)}}
   <section class="home-hero">
     <div class="home-head">
       <span class="eyebrow">Feature presentation</span>
@@ -756,7 +762,7 @@
 <script src="{{asset "prefs.js"}}"></script>
 <script src="{{asset "watch.js"}}"></script>
 <script src="{{asset "badges.js"}}"></script>
-{{if .PlaceName}}<script src="{{asset "placewatch.js"}}"></script>{{end}}
+{{if .Place}}<script src="{{asset "placewatch.js"}}"></script>{{end}}
 <script src="{{asset "services.js"}}"></script>
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>

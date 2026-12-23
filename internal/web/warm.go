@@ -99,9 +99,10 @@ func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.D
 		if ctx.Err() != nil {
 			return built
 		}
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-		rec := httptest.NewRecorder()
-		routes.ServeHTTP(rec, req)
+		rec := warmGet(ctx, routes, path)
+		if to := rec.Header().Get("Location"); rec.Code == http.StatusMovedPermanently && to != "" {
+			rec = warmGet(ctx, routes, to)
+		}
 		if strings.HasPrefix(path, "/globe/pins") {
 			s.waitIdle(ctx, pinsWorkTimeout, warmIdleCheck)
 		}
@@ -112,6 +113,13 @@ func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.D
 		built++
 	}
 	return built
+}
+
+// warmGet asks the site's own routes for one page.
+func warmGet(ctx context.Context, routes http.Handler, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	routes.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+	return rec
 }
 
 // waitIdle waits until no title lookup or refresh is running, checking every

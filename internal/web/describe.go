@@ -1,0 +1,99 @@
+package web
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/dcadolph/cinatlas/internal/model"
+)
+
+const (
+	// siteURL is the site's public address, which canonical links carry.
+	siteURL = "https://cinatlas.com"
+	// maxAlsoNamed caps the places a page names as sharing its name.
+	maxAlsoNamed = 6
+	// describeNames caps the titles or places a page description names.
+	describeNames = 3
+)
+
+// takesThe matches the place names said with "the" before them, as
+// placewatch.js does for countries.
+var takesThe = regexp.MustCompile(`^(United |Netherlands$|Philippines$|Bahamas$|Czech Republic$|` +
+	`Dominican Republic$|Democratic Republic|Republic of|Gambia$|Maldives$|Comoros$|Central African|` +
+	`Isle of )|( Islands| River| Mountains| Desert)$`)
+
+// withThe returns a place's name as a sentence says it: "the Netherlands".
+func withThe(name string) string {
+	if takesThe.MatchString(name) {
+		return "the " + name
+	}
+	return name
+}
+
+// listNames joins names as a sentence does: "A", "A and B", "A, B, and C".
+func listNames(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1]
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + ", and " + names[last]
+}
+
+// placeDescription is the one line that describes a place page: how many
+// titles it lists and the best known of them. A total of zero leaves the
+// count out.
+func placeDescription(place string, total int, famous []model.Movie) string {
+	line := "Movies and series"
+	switch {
+	case total == 1:
+		line = "1 movie or series"
+	case total > 1:
+		line = model.FormatCount(total) + " movies and series"
+	}
+	line += " filmed in " + withThe(place)
+	var names []string
+	for _, m := range famous[:min(len(famous), describeNames)] {
+		names = append(names, m.Title)
+	}
+	if len(names) > 0 {
+		line += ", including " + listNames(names)
+	}
+	return line + "."
+}
+
+// titleDescription is the one line that describes a title page: where it was
+// filmed, exact places ahead of states and countries.
+func titleDescription(m *model.Movie) string {
+	name := m.Title
+	if m.Year > 0 {
+		name = fmt.Sprintf("%s (%d)", name, m.Year)
+	}
+	var exact, wide []string
+	seen := map[string]bool{}
+	for _, l := range m.Locations {
+		switch {
+		case seen[l.Name]:
+		case l.Wide:
+			wide = append(wide, l.Name)
+		default:
+			exact = append(exact, l.Name)
+		}
+		seen[l.Name] = true
+	}
+	places := append(exact, wide...)
+	if len(places) == 0 {
+		return "No filming place is on record yet for " + name + "."
+	}
+	if more := len(places) - describeNames; more == 1 {
+		places = append(places[:describeNames:describeNames], "1 more place")
+	} else if more > 1 {
+		places = append(places[:describeNames:describeNames], fmt.Sprintf("%d more places", more))
+	}
+	return "Where " + name + " was filmed: " + listNames(places) + ". With a source for each place."
+}

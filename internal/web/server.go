@@ -110,6 +110,8 @@ type Server struct {
 	// namesakes names the other places that share a place's name, nil to
 	// name none.
 	namesakes Namesaker
+	// addresses gives places their own addresses, nil to give none.
+	addresses PlaceAddresses
 	// pinGaps holds the pin films their place pages no longer list.
 	pinGaps *pinGaps
 }
@@ -211,6 +213,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /tv/{title}", s.handleShow)
 	mux.HandleFunc("GET /person", s.handlePerson)
 	mux.HandleFunc("GET /place", s.handlePlace)
+	mux.HandleFunc("GET /place/{place}", s.handlePlaceAddress)
 	mux.HandleFunc("GET /place/films", s.handlePlaceFilms)
 	mux.HandleFunc("GET /doubles", s.handleDoubles)
 	mux.HandleFunc("GET /find", s.handleFind)
@@ -270,11 +273,20 @@ type pageData struct {
 	// Regions lists the countries the movie page can show availability for,
 	// empty when the list could not be fetched.
 	Regions []model.Region
-	// PlaceName is the place a reverse search matched.
+	// Title is the page's own title, empty for the site's.
+	Title string
+	// Description is the one line that describes the page, empty for the
+	// site's.
+	Description string
+	// Canonical is the page's one full address, empty when it has none.
+	Canonical string
+	// PlaceName is the place the doubles page answers for.
 	PlaceName string
-	// PlaceAlso lists the other places with films that share the place's
-	// name, each qualified so its own page opens.
-	PlaceAlso []wikidata.Namesake
+	// Place is the place a place page lists, nil on other pages.
+	Place *placeView
+	// PlacePrev and PlaceNext link the pages of a place's films around this
+	// one, empty at either end.
+	PlacePrev, PlaceNext string
 	// Doubles are the proven stand-ins for the doubles page.
 	Doubles []standins.Double
 	// DoublesTotal counts the proven title and place pairs behind Doubles.
@@ -522,66 +534,6 @@ func (s *Server) fuzzyPeople(ctx context.Context, query string) []model.Person {
 	return matches
 }
 
-// handlePlace renders one page of the films shot at a searched place. Every
-// match stays reachable through pagination; nothing is hidden. With no place
-// named it shows the Places page, which asks for one.
-func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
-	query := placeName(r.URL.Query().Get("q"))
-	data := pageData{Query: query}
-	if query == "" {
-		s.render(w, http.StatusOK, "places.html", data)
-		return
-	}
-	page, err := strconv.Atoi(r.URL.Query().Get("page"))
-	if err != nil || page < 1 {
-		page = 1
-	}
-	sortOrder := r.URL.Query().Get("sort")
-	decade, _ := strconv.Atoi(r.URL.Query().Get("decade"))
-	pictureCh := make(chan *wikidata.Picture, 1)
-	go func() {
-		pic, err := s.locator.Picture(r.Context(), query)
-		if err != nil {
-			s.log.Warn("place picture failed", "place", query, "err", err)
-		}
-		pictureCh <- pic
-	}()
-	result, err := s.locator.At(r.Context(), query, locate.AtQuery{
-		Offset: (page - 1) * maxPlaceMovies,
-		Limit:  maxPlaceMovies,
-		Sort:   sortOrder,
-		Decade: decade,
-	})
-	if err != nil {
-		s.log.Error("place search failed", "place", query, "err", err)
-		data.Error = "Place search failed. Try again."
-		s.render(w, http.StatusBadGateway, "index.html", data)
-		return
-	}
-	if result.Total == 0 && decade == 0 {
-		data.Error = fmt.Sprintf("No films with recorded locations at %q yet. "+
-			"Location data is thin outside film hubs. Try a nearby city.", query)
-		s.render(w, http.StatusNotFound, "index.html", data)
-		return
-	}
-	data.PlaceName = query
-	data.PlaceAlso = s.placeAlso(r.Context(), query)
-	data.PlacePicture = <-pictureCh
-	data.PlaceMovies = result.Movies
-	data.PlaceTotal = result.Total
-	data.Page = page
-	data.TotalPages = (result.Total + maxPlaceMovies - 1) / maxPlaceMovies
-	data.Sort = sortOrder
-	data.Decade = decade
-	data.Decades = result.Decades
-	if regions, err := s.tmdb.WatchRegions(r.Context()); err != nil {
-		s.log.Error("watch regions fetch failed", "err", err)
-	} else {
-		data.Regions = regions
-	}
-	s.render(w, http.StatusOK, "index.html", data)
-}
-
 // handleHome renders the search page with the globe of famous filming
 // places over the shelves the background build left. Nothing unreleased is
 // shown, and no title is checked while the visitor waits.
@@ -694,6 +646,9 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	data.Movie = title
+	data.Title = "Where was " + title.Title + " filmed?"
+	data.Description = titleDescription(title)
+	data.Canonical = siteURL + title.Path()
 	s.render(w, http.StatusOK, "index.html", data)
 }
 

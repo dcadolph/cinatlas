@@ -178,7 +178,7 @@ func TestPlaceAlso(t *testing.T) {
 			if status != http.StatusOK {
 				t.Fatalf("status %d", status)
 			}
-			line := `Also: <a href="/place?q=Los%20Angeles%2c%20Chile">Los Angeles, Chile</a>`
+			line := `Also: <a href="/place?q=Los&#43;Angeles%2C&#43;Chile">Los Angeles, Chile</a>`
 			if got := strings.Contains(body, line); got != test.WantPresent {
 				t.Errorf("Also line present = %v, want %v", got, test.WantPresent)
 			}
