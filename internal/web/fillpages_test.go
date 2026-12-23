@@ -19,6 +19,8 @@ import (
 
 // testCatalog lists fixed places and titles.
 type testCatalog struct {
+	// built is when the places were pulled.
+	built time.Time
 	// places are the places listed.
 	places []wikidata.Address
 	// linked are the titles the places link.
@@ -26,6 +28,9 @@ type testCatalog struct {
 	// titles are the titles listed.
 	titles []string
 }
+
+// Built returns the fixed time.
+func (c testCatalog) Built() time.Time { return c.built }
 
 // CurrentAddresses returns the fixed places.
 func (c testCatalog) CurrentAddresses(int) []wikidata.Address { return c.places }
@@ -155,6 +160,30 @@ func TestFillerFollowsMovedPlaces(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"/place/austin-texas"}, storePaths(server.pages)); diff != "" {
 		t.Errorf("saved pages mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestFillerRedrawsAfterPull checks a place's saved page is drawn again once
+// the places are pulled anew, and only once.
+func TestFillerRedrawsAfterPull(t *testing.T) {
+	t.Parallel()
+	server, _ := newPlaceServer(t)
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Second)
+	server.pages.now = func() time.Time { return now }
+	filler := newPageFiller(server, testCatalog{places: austins[:1], built: now})
+	if !stepNext(t, filler) || stepNext(t, filler) {
+		t.Fatal("the place was not saved once")
+	}
+	now = now.Add(time.Hour)
+	filler.catalog = testCatalog{places: austins[:1], built: now.Add(-time.Minute)}
+	if !stepNext(t, filler) {
+		t.Error("a page older than the places' facts was not drawn again")
+	}
+	if stepNext(t, filler) {
+		t.Error("a page newer than the places' facts was drawn again")
 	}
 }
 

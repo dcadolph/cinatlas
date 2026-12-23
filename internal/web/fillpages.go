@@ -59,6 +59,9 @@ const (
 
 // PageCatalog lists what the pages saved for crawlers are about.
 type PageCatalog interface {
+	// Built returns when the places were last pulled, the zero time when they
+	// have not been.
+	Built() time.Time
 	// CurrentAddresses returns the places with at least atLeast titles that
 	// still exist as places, most filmed first.
 	CurrentAddresses(atLeast int) []wikidata.Address
@@ -188,13 +191,15 @@ func (f *pageFiller) due(page savedPage) bool {
 }
 
 // next returns the page to draw now: the first place with none saved at the
-// address it has now, else the first title with none, else the oldest title
+// address it has now, or one older than the places' own facts, else the first title with none, else the oldest title
 // past fillRenew. It reports false when there is nothing to draw.
 func (f *pageFiller) next() (fillJob, bool) {
+	pulled := f.catalog.Built()
 	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
 		job := fillJob{key: addr.Item, path: addr.Path()}
 		page, saved := f.server.pages.Find(job.key)
-		if (!saved || page.Path != job.path) && !f.left(job) {
+		stale := !saved || page.Path != job.path || page.Built.Before(pulled)
+		if stale && !f.left(job) {
 			return job, true
 		}
 	}
