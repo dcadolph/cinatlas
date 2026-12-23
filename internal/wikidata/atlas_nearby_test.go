@@ -63,6 +63,33 @@ func TestNearby(t *testing.T) {
 	}
 }
 
+// TestNearbyRegion checks a thin place is not told that the wide region around
+// it is some way off.
+func TestNearbyRegion(t *testing.T) {
+	t.Parallel()
+	d := coverWorld()
+	points := map[string]atlasPoint{"Q9999910": {40.5, -90}, "Q9999911": {41, -90}, "Q9999914": {40.1, -90}}
+	for i := range d.Spots {
+		s := &d.Spots[i]
+		if at, ok := points[s.Within[0]]; ok {
+			s.At = &at
+		}
+		if s.Within[0] == "Q9999914" {
+			s.Within = []string{"Q9999914", "Q9999910", "Q30"}
+		}
+	}
+	d.index()
+	a := NewAtlas(New())
+	a.swap(d)
+	var got []string
+	for _, near := range a.Nearby("Q9999914", 8, 150, 3) {
+		got = append(got, near.Name)
+	}
+	if diff := cmp.Diff([]string{"Town 1, United States"}, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestSpotPoints checks a refresh keeps where the spots are, and falls back
 // to the last copy's points when it pulls none.
 func TestSpotPoints(t *testing.T) {

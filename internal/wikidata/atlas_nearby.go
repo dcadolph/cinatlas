@@ -7,6 +7,10 @@ import (
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
+// cityHolderKM is how far from a place the middle of its own city may be.
+// Whatever holds the place from farther off is a region, and never near it.
+const cityHolderKM = 20
+
 // NearPlace is a filmed place near another one.
 type NearPlace struct {
 	Address
@@ -33,7 +37,8 @@ func (a *Atlas) lastPoints() map[string]atlasPoint {
 // Nearby returns up to n places within km of the place with the given item
 // id that have at least atLeast titles, most filmed first. Countries, states,
 // studios, and places that are mostly one smaller place are left out, and no
-// place returned holds another. It returns none for a country or a state,
+// place returned holds another. A place inside a city is sent to the city, but
+// not to the wide region around it. It returns none for a country or a state,
 // whose middle is near nothing in particular.
 func (a *Atlas) Nearby(item string, atLeast int, km float64, n int) []NearPlace {
 	data := a.loaded()
@@ -45,23 +50,31 @@ func (a *Atlas) Nearby(item string, atLeast int, km float64, n int) []NearPlace 
 	if !ok || isDivision || data.spotOf(at).At == nil {
 		return nil
 	}
-	from := *data.spotOf(at).At
-	hulls := data.hulls()
+	return data.placesAround(*data.spotOf(at).At, item, atLeast, km, n)
+}
+
+// placesAround is Nearby from a point, leaving out the place with item id
+// skip.
+func (d *atlasData) placesAround(from atlasPoint, skip string, atLeast int, km float64, n int) []NearPlace {
+	hulls := d.hulls()
 	taken, holding := map[string]bool{}, map[string]bool{}
+	var around []string
+	if at, ok := d.addresses.byItem[skip]; ok {
+		around = d.spotOf(at).Within
+	}
 	var out []NearPlace
-	for i, addr := range data.addresses.all {
+	for i, addr := range d.addresses.all {
 		if len(out) == n || addr.Films < atLeast {
 			break
 		}
-		spot := data.spotOf(int32(i)) //nolint:gosec // Far below the limit.
-		_, isDivision := divisions()[addr.Item]
-		if addr.Item == item || spot.At == nil || isDivision || formerStates[addr.Item] || hulls[int32(i)] ||
+		spot := d.spotOf(int32(i)) //nolint:gosec // Far below the limit.
+		if addr.Item == skip || spot.At == nil || tooWide(addr.Item, addr.Name) || hulls[int32(i)] ||
 			holding[addr.Item] || isStudio(addr.Name) ||
 			slices.ContainsFunc(spot.Within, func(outer string) bool { return taken[outer] }) {
 			continue
 		}
 		away := model.DistanceKM(from[0], from[1], spot.At[0], spot.At[1])
-		if away > km {
+		if away > km || away > cityHolderKM && slices.Contains(around, addr.Item) {
 			continue
 		}
 		taken[addr.Item] = true
