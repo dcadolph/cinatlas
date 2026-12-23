@@ -1,0 +1,168 @@
+package game
+
+import (
+	"cmp"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+)
+
+const (
+	// repeatDays is how many days pass before a film may come back.
+	repeatDays = 90
+	// scheduleTries is how many shuffles a schedule gets before it settles
+	// for one day fewer.
+	scheduleTries = 200
+)
+
+// Film is one film of the pool: its scene, and where the camera really was.
+type Film struct {
+	// IMDBID is the film's IMDB id.
+	IMDBID string `json:"imdb"`
+	// Votes counts the film's TMDB votes. More votes make an easier round.
+	Votes int `json:"votes"`
+	// Abroad reports that the film was made outside the United States and
+	// Canada.
+	Abroad bool `json:"abroad,omitempty"`
+	// Real lists the proven places the camera was at.
+	Real []Spot `json:"real"`
+}
+
+// Day is one day's films in the order played, by IMDB id.
+type Day []string
+
+// sharePlace reports whether two films were shot at one place, near enough
+// that a pin for one would win the other.
+func sharePlace(a, b Film) bool {
+	return slices.ContainsFunc(a.Real, func(spot Spot) bool {
+		_, km := Nearest(spot, b.Real)
+		return km <= fullKM
+	})
+}
+
+// fits reports whether film may join the films already in a day.
+func fits(film Film, day []Film) bool {
+	return !slices.ContainsFunc(day, func(other Film) bool {
+		return other.IMDBID == film.IMDBID || sharePlace(film, other)
+	})
+}
+
+// Check reports the first rule a schedule breaks: five films a day, easiest
+// first, one at least from abroad, no place twice in a day, and no film twice
+// within repeatDays.
+func Check(pool []Film, days []Day) error {
+	films := make(map[string]Film, len(pool))
+	for _, f := range pool {
+		films[f.IMDBID] = f
+	}
+	last := map[string]int{}
+	for n, day := range days {
+		if len(day) != Rounds {
+			return fmt.Errorf("%w: day %d has %d films", ErrSchedule, n+1, len(day))
+		}
+		var played []Film
+		for _, id := range day {
+			film, ok := films[id]
+			if !ok || len(film.Real) == 0 {
+				return fmt.Errorf("%w: day %d: %s is not in the pool with a place", ErrSchedule, n+1, id)
+			}
+			if !fits(film, played) {
+				return fmt.Errorf("%w: day %d: %s shares a place with another film", ErrSchedule, n+1, id)
+			}
+			if len(played) > 0 && played[len(played)-1].Votes < film.Votes {
+				return fmt.Errorf("%w: day %d: %s is easier than the film before it", ErrSchedule, n+1, id)
+			}
+			if before, again := last[id]; again && n-before < repeatDays {
+				return fmt.Errorf("%w: day %d: %s was played %d days before", ErrSchedule, n+1, id, n-before)
+			}
+			last[id] = n
+			played = append(played, film)
+		}
+		if !slices.ContainsFunc(played, func(f Film) bool { return f.Abroad }) {
+			return fmt.Errorf("%w: day %d has no film from abroad", ErrSchedule, n+1)
+		}
+	}
+	return nil
+}
+
+// Extend returns days with as many new days added as the films not yet
+// scheduled can fill. The days given never change, so a game already played
+// stays the game it was. The same films always give the same days.
+func Extend(pool []Film, days []Day) ([]Day, error) {
+	if err := Check(pool, days); err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	for _, day := range days {
+		for _, id := range day {
+			used[id] = true
+		}
+	}
+	var fresh []Film
+	for _, f := range pool {
+		if !used[f.IMDBID] {
+			fresh = append(fresh, f)
+		}
+	}
+	slices.SortFunc(fresh, func(a, b Film) int {
+		return cmp.Or(cmp.Compare(b.Votes, a.Votes), cmp.Compare(a.IMDBID, b.IMDBID))
+	})
+	rng := rand.New(rand.NewPCG(uint64(len(days)), uint64(len(fresh))))
+	for want := len(fresh) / Rounds; want > 0; want-- {
+		for range scheduleTries {
+			if added, ok := deal(fresh, want, rng); ok {
+				return append(slices.Clone(days), added...), nil
+			}
+		}
+	}
+	return slices.Clone(days), nil
+}
+
+// deal shares films out over count days. Each day gets one film from abroad,
+// the scarcer kind, then one from each quarter of the rest by fame, so every
+// day runs from a film most people know to one few do. It reports false when
+// the shuffle left a day breaking a rule.
+func deal(films []Film, count int, rng *rand.Rand) ([]Day, bool) {
+	var abroad []Film
+	for _, f := range films {
+		if f.Abroad {
+			abroad = append(abroad, f)
+		}
+	}
+	if len(abroad) < count {
+		return nil, false
+	}
+	rng.Shuffle(len(abroad), func(i, j int) { abroad[i], abroad[j] = abroad[j], abroad[i] })
+	played, taken := make([][]Film, count), map[string]bool{}
+	for d := range played {
+		played[d] = []Film{abroad[d]}
+		taken[abroad[d].IMDBID] = true
+	}
+	var rest []Film
+	for _, f := range films {
+		if !taken[f.IMDBID] {
+			rest = append(rest, f)
+		}
+	}
+	const bands = Rounds - 1
+	for band := range bands {
+		quarter := slices.Clone(rest[band*len(rest)/bands : (band+1)*len(rest)/bands])
+		rng.Shuffle(len(quarter), func(i, j int) { quarter[i], quarter[j] = quarter[j], quarter[i] })
+		for d := range played {
+			at := slices.IndexFunc(quarter, func(f Film) bool { return fits(f, played[d]) })
+			if at < 0 {
+				return nil, false
+			}
+			played[d] = append(played[d], quarter[at])
+			quarter = slices.Delete(quarter, at, at+1)
+		}
+	}
+	days := make([]Day, count)
+	for d, films := range played {
+		slices.SortStableFunc(films, func(a, b Film) int { return cmp.Compare(b.Votes, a.Votes) })
+		for _, f := range films {
+			days[d] = append(days[d], f.IMDBID)
+		}
+	}
+	return days, true
+}
