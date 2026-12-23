@@ -92,3 +92,36 @@ func TestCountryOnlyKeptOut(t *testing.T) {
 		})
 	}
 }
+
+// TestCountryOnlyNeverPinned checks a bare country record gets no pin on a map
+// or a link picture, though Wikidata does not class the place as a country,
+// and that the same place keeps its pin when the record is a better one.
+func TestCountryOnlyNeverPinned(t *testing.T) {
+	t.Parallel()
+	hongKong := model.ResolvedLocation("Hong Kong", "wikidata", 22.28, 114.16)
+	hongKong.Item = "Q8646"
+	tests := []struct {
+		Bare     []string
+		WantPins int
+	}{{ // Test 0: The record is bare.
+		Bare: []string{"Q8646"}, WantPins: 0,
+	}, { // Test 1: The record has something behind it.
+		Bare: nil, WantPins: 1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			in := &locate.Located{Filming: []model.Location{hongKong}}
+			m := &model.Movie{Title: "Bare", Locations: locate.MarkCountryOnly(in, test.Bare).Filming}
+			if got := len(moviePins(m)); got != test.WantPins {
+				t.Errorf("map has %d pins, want %d", got, test.WantPins)
+			}
+			if got := len(titleCard(m).Shot); got != test.WantPins {
+				t.Errorf("picture has %d points, want %d", got, test.WantPins)
+			}
+			if in.Filming[0].Wide || in.Filming[0].CountryOnly {
+				t.Error("the remembered answer was changed")
+			}
+		})
+	}
+}

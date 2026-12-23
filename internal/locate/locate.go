@@ -617,8 +617,9 @@ func ArticleConfirmed(located *Located) *Located {
 }
 
 // MarkCountryOnly returns a copy of located with Wikidata's filming places
-// among items marked as nothing but a country. It returns located itself when
-// none is.
+// among items marked as nothing but a country, and wide, so no map pins one
+// Wikidata does not class as a country, such as Hong Kong. It returns located
+// itself when none is.
 func MarkCountryOnly(located *Located, items []string) *Located {
 	bare := func(l model.Location) bool {
 		return l.Source == "wikidata" && l.Item != "" && slices.Contains(items, l.Item)
@@ -629,7 +630,9 @@ func MarkCountryOnly(located *Located, items []string) *Located {
 	out := *located
 	out.Filming = slices.Clone(located.Filming)
 	for i, l := range out.Filming {
-		out.Filming[i].CountryOnly = bare(l)
+		if bare(l) {
+			out.Filming[i].CountryOnly, out.Filming[i].Wide = true, true
+		}
 	}
 	return &out
 }
