@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where was the camera? · cinatlas</title>
+<meta name="description" content="The daily film game. Five films, five places that were faked. Drop a pin where the camera really was.">
+<link rel="canonical" href="{{.Canonical}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Where was the camera?">
+<meta property="og:description" content="Five films, five places that were faked. Drop a pin where the camera really was.">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin>
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{asset "maplibre-gl-5.24.1.css"}}">
+<link rel="stylesheet" href="{{asset "globe.css"}}">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+<link rel="stylesheet" href="{{asset "play.css"}}">
+<link rel="icon" type="image/png" href="{{asset "logo.png"}}">
+</head>
+<body class="play-page">
+
+{{template "topbar" "five films a day"}}
+
+<main class="play" id="play" data-launch="{{.Launch}}">
+  <section class="play-card" aria-live="polite">
+    <header class="play-top">
+      <h1 class="play-name">Where was the camera?</h1>
+      <span class="play-count" id="play-count"></span>
+    </header>
+    <p class="play-line" id="play-line">Loading today's five films.</p>
+    <noscript><p class="play-line">The game needs JavaScript to run.</p></noscript>
+
+    <div id="play-round" hidden>
+      <img class="play-still" id="play-still" alt="">
+      <h2 class="play-title" id="play-title" tabindex="-1"></h2>
+      <p class="play-story">On screen: <strong id="play-story"></strong>.</p>
+      <div id="play-ask">
+        <p class="play-ask" id="play-prompt"></p>
+        <button type="button" class="btn-ghost play-list-btn" id="play-list-btn">Choose from six places instead</button>
+        <div class="play-places" id="play-places" role="group" aria-label="Six places to choose from" hidden></div>
+        <button type="button" class="btn-primary play-go" id="play-go" disabled>That's my guess</button>
+      </div>
+      <div id="play-answer" hidden>
+        <p class="play-real" id="play-real" tabindex="-1"></p>
+        <p class="play-score"><strong id="play-points"></strong><span id="play-far"></span></p>
+        <p class="play-text"><span id="play-text"></span> <a id="play-source" target="_blank" rel="noopener">Source</a></p>
+        <button type="button" class="btn-primary play-go" id="play-next">Next film</button>
+      </div>
+    </div>
+
+    <div id="play-end" hidden>
+      <p class="play-total" id="play-total" tabindex="-1"></p>
+      <p class="play-squares" id="play-squares" aria-hidden="true"></p>
+      <p class="play-streak" id="play-streak"></p>
+      <button type="button" class="btn-primary play-go" id="play-share" hidden>Share</button>
+      <details class="play-films" open>
+        <summary>See all five films</summary>
+        <ol id="play-films"></ol>
+      </details>
+      <p class="play-line" id="play-again"></p>
+    </div>
+
+    <details class="play-past" id="play-past" hidden>
+      <summary>Earlier days</summary>
+      <p class="play-line">These do not count toward your days in a row.</p>
+      <div class="play-days" id="play-days"></div>
+    </details>
+  </section>
+
+  <div class="play-globe">
+    <div id="map" data-globe data-mode="play" role="region" aria-label="Globe to drop your pin on"></div>
+    <p class="play-hint">Zoom in for city names.</p>
+  </div>
+</main>
+
+<script src="{{asset "flatmap.js"}}" data-land="{{asset "land.svg"}}"></script>
+<script src="{{asset "maplibre-gl-5.24.1.js"}}"></script>
+<script src="{{asset "globe.js"}}"></script>
+<script src="{{asset "play.js"}}"></script>
+<script defer src="{{asset "loading.js"}}"></script>
+<script defer src="{{asset "nav.js"}}"></script>
+</body>
+</html>

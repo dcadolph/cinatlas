@@ -114,7 +114,7 @@
   // padding returns the pixels around the map that the page's own panels
   // cover, so no pin sits under one.
   function padding() {
-    if (mode === "home") {
+    if (mode === "home" || mode === "play") {
       return { top: 30, bottom: 44, left: 30, right: 30 };
     }
     if (mode === "person" && window.innerWidth > 720) {

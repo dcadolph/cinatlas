@@ -23,6 +23,9 @@ Disallow: /watch
 Disallow: /sin
 Disallow: /globe
 Disallow: /people
+Disallow: /play/day
+Disallow: /play/guess
+Disallow: /play/share
 Disallow: /*?
 
 Sitemap: ` + siteURL + `/sitemap.xml

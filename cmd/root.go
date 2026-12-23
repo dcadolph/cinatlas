@@ -35,6 +35,7 @@ Commands:
   prompts  Fill the home page prompt pools from live data (--out, default internal/web/prompts.toml)
   standins Rebuild the proven stand-ins the site ships with (--work <folder>)
   shotin   Rebuild the filming places read from Wikipedia's categories (--work <folder>)
+  game     Deal the daily game's new films into days (--films, --days)
   version  Print the build version
   help     Show this help
 

@@ -128,7 +128,7 @@ func TestSitemap(t *testing.T) {
 		t.Fatalf("sitemap does not parse: %v", err)
 	}
 	want := []sitemapEntry{
-		{Loc: "https://cinatlas.com/"}, {Loc: "https://cinatlas.com/place"},
+		{Loc: "https://cinatlas.com/"}, {Loc: "https://cinatlas.com/play"}, {Loc: "https://cinatlas.com/place"},
 		{Loc: "https://cinatlas.com/doubles"}, {Loc: "https://cinatlas.com/person"},
 		{Loc: "https://cinatlas.com/movie/1-heat", LastMod: "2026-12-22"},
 	}

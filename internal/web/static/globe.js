@@ -4,7 +4,8 @@
 // person's scoped filmography from /globe/pins and supports live filtering and
 // a focused/all scope toggle. Landing mode shows a slowly turning globe behind
 // the "whose atlas?" prompt. Home mode turns a globe of famous filming places
-// on the home page, where a pin opens the films shot there.
+// on the home page, where a pin opens the films shot there. Play mode shows a
+// still globe and hands it to play.js, which takes the guesses.
 //
 // Every view opens on the whole Earth. Once the pins are known the globe turns
 // to face them and then flies down to frame them, and the world button pulls
@@ -75,6 +76,8 @@
     flatOnly = true;
     if (mode === "person") {
       setupPerson();
+    } else if (mode === "play") {
+      window.cinatlasPlayMap = { map: null };
     } else if (mode === "movie" && readPins("movie-pins").length === 0) {
       noPinsNote();
     }
@@ -166,6 +169,15 @@
     }
   });
 
+  if (mode === "play") {
+    window.cinatlasPlayMap = {
+      map: map,
+      greatCircle: greatCircle,
+      worldZoom: worldZoom,
+      isFlat: function () { return flatOnly; }
+    };
+    return;
+  }
   if (mode === "landing") {
     map.on("load", function () { spin.start(true); });
     return;
@@ -251,6 +263,7 @@
         flatOnly = true;
         spin.stop();
         mapEl.style.visibility = "hidden";
+        mapEl.dispatchEvent(new CustomEvent("cinatlas:flat"));
       }, drawMs);
     };
     map.on("sourcedata", earthIn);

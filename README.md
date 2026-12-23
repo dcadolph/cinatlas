@@ -127,6 +127,11 @@ empty folder starts afresh. The first run reads several thousand articles at the
 pace Wikipedia allows. It writes every matched sentence to `review.tsv` in the
 folder, so a person can check them.
 
+`/play` is the daily game: five films a day, the same for everyone, and a globe to
+pin where the camera really was. `internal/game/films.json` holds the film pool,
+each entry read by hand against its article, and `cinatlas game` deals the films
+no day has used yet into new days. Days already dealt never change.
+
 Output is human-readable text by default. Add `--json` for machine output, and
 `--pretty` to indent that JSON. Logs go to stderr, so data and diagnostics never mix.
 

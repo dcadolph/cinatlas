@@ -32,7 +32,8 @@ var notCrawlers = []string{
 
 // crawlerBarred lists the paths robots.txt keeps crawlers out of. Each also
 // covers what is under it.
-var crawlerBarred = []string{"/search", "/find", "/fit", "/watch", "/sin", "/globe", "/people"}
+var crawlerBarred = []string{"/search", "/find", "/fit", "/watch", "/sin", "/globe", "/people",
+	"/play/day", "/play/guess", "/play/share"}
 
 // isCrawler reports whether a user agent is a search engine's or another
 // crawler's, and not a person's browser or link preview.

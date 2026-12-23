@@ -38,6 +38,8 @@ func Execute(ctx context.Context, args []string) int {
 		return runStandIns(ctx, rest)
 	case "shotin":
 		return runShotIn(ctx, rest)
+	case "game":
+		return runGame(ctx, rest)
 	case "version":
 		return runVersion()
 	case "help", "-h", "--help":

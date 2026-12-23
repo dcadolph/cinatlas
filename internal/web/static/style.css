@@ -99,14 +99,18 @@ button { cursor: pointer; }
 }
 a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
 
-::-webkit-scrollbar { width: 11px; }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb {
-  background: var(--card-hi);
-  border-radius: 6px;
-  border: 2px solid var(--bg);
+/* Only a mouse gets the wide scrollbar. On a touch screen it would take its
+   width out of the page. */
+@media (pointer: fine) {
+  ::-webkit-scrollbar { width: 11px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb {
+    background: var(--card-hi);
+    border-radius: 6px;
+    border: 2px solid var(--bg);
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--gold-deep); }
 }
-::-webkit-scrollbar-thumb:hover { background: var(--gold-deep); }
 
 /* Topbar and marquee lights. */
 

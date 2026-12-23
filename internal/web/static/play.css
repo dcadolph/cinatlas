@@ -1,0 +1,194 @@
+/* play.css lays out the daily game: the film on a card, the globe beside it.
+   On a phone the card's film sits over the globe and the button under both, so
+   a round fits one screen. */
+
+.play {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 20px;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 20px;
+  height: calc(100dvh - 62px);
+  min-height: 560px;
+}
+.play [hidden] { display: none !important; }
+.play-card {
+  overflow-y: auto;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--line-hi);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+.play-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.play-name { margin: 0; font-size: 30px; line-height: 1; }
+.play-count { color: var(--dim); font-size: 14px; white-space: nowrap; }
+.play-line { margin: 10px 0 0; color: var(--dim); }
+.play-line:empty { display: none; }
+
+.play-still {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-top: 14px;
+  object-fit: cover;
+  background: #05060a;
+  border-radius: 10px;
+}
+.play-title {
+  display: block;
+  margin: 14px 0 2px;
+  font: 700 21px/1.25 "Space Grotesk", -apple-system, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg);
+}
+.play-title::after, .play-title::before { content: none; }
+.play-title span { color: var(--dim); font-weight: 400; }
+.play-story { margin: 0; font-size: 16px; }
+.play-ask { margin: 10px 0 0; color: var(--dim); }
+.play-go { width: 100%; margin-top: 14px; }
+.play-go:disabled { filter: grayscale(0.7); opacity: 0.55; cursor: default; box-shadow: none; transform: none; }
+
+/* The list is for a keyboard or a screen reader, so its button shows only
+   once it has the focus. A browser with no globe gets the list outright. */
+.play-list-btn { margin-top: 12px; }
+.play-list-btn:not(:focus) {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.play-places { display: grid; gap: 8px; margin-top: 12px; }
+.play-places button {
+  padding: 10px 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  background: var(--card-hi);
+  border: 1px solid var(--line-hi);
+  border-radius: 10px;
+}
+.play-places button:hover { border-color: var(--gold-line); }
+.play-places button[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+
+.play-real { margin: 12px 0 0; font-size: 18px; font-weight: 600; }
+.play-real:focus, .play-title:focus, .play-total:focus { outline: none; }
+.play-score { display: flex; align-items: baseline; gap: 10px; margin: 2px 0 0; color: var(--dim); }
+.play-score strong {
+  font: 400 40px/1.1 "Bebas Neue", "Arial Narrow", sans-serif;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.play-text { margin: 8px 0 0; }
+
+.play-total { margin: 14px 0 0; font: 400 46px/1.1 "Bebas Neue", "Arial Narrow", sans-serif; }
+.play-total span { color: var(--dim); font-size: 26px; }
+.play-squares { margin: 6px 0 0; font-size: 26px; letter-spacing: 4px; }
+.play-streak { margin: 8px 0 0; color: var(--dim); }
+.play-films, .play-past { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line-hi); }
+.play-films summary, .play-past summary { cursor: pointer; font-weight: 600; }
+.play-films ol { margin: 10px 0 0; padding: 0; list-style: none; }
+.play-films li { display: flex; gap: 12px; padding: 8px 0; }
+.play-films li + li { border-top: 1px solid var(--line); }
+.play-films small { display: block; color: var(--dim); font-size: 13px; }
+.play-films i { color: var(--dim); font-style: normal; }
+.play-films li > span { flex: 1; min-width: 0; }
+.play-films b { font-variant-numeric: tabular-nums; }
+.play-days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.play-days a {
+  padding: 6px 12px;
+  border: 1px solid var(--line-hi);
+  border-radius: 999px;
+  font-size: 14px;
+}
+.play-days a[aria-current] { border-color: var(--gold); }
+
+.play-globe {
+  position: relative;
+  overflow: hidden;
+  background: #05060a;
+  border: 1px solid var(--gold-line);
+  border-radius: var(--radius);
+}
+.play-globe #map { position: absolute; inset: 0; }
+.play-globe .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
+
+.play-hint {
+  position: absolute;
+  left: 0; right: 0; bottom: 10px;
+  z-index: 3;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: #a3a4ab;
+  pointer-events: none;
+}
+.play-ended .play-hint, .play-flat .play-hint { display: none; }
+
+/* The two ends of an answer: the guess in white, the camera in gold. */
+.play-pin {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px #05060a, 0 0 0 4px #fff, 0 0 16px 5px rgba(255, 255, 255, 0.35);
+}
+.play-pin.play-pin-real {
+  background: #f3c95c;
+  box-shadow: 0 0 0 2px #05060a, 0 0 0 4px #f3c95c, 0 0 18px 6px rgba(232, 177, 60, 0.6);
+}
+.play-pin span {
+  position: absolute;
+  left: 50%; top: 26px;
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  font: 600 13px/1.3 -apple-system, sans-serif;
+  white-space: nowrap;
+  color: #f0efec;
+  background: rgba(8, 9, 12, 0.85);
+  border-radius: 6px;
+}
+.play-pin.play-pin-up span { top: auto; bottom: 26px; }
+
+/* On a finished day each pin carries its film's number in the list. */
+.play-pin.play-pin-number {
+  width: 22px; height: 22px;
+  font: 700 12px/22px -apple-system, sans-serif;
+  text-align: center;
+  color: #2a1a00;
+}
+
+@media (max-width: 860px) {
+  .play {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: auto;
+    min-height: 0;
+    padding: 10px;
+  }
+  .play-card, #play-round, #play-ask, #play-answer { display: contents; }
+  .play-top, .play-line, .play-past, #play-end { margin: 0 4px; }
+  .play-name { font-size: 24px; }
+  .play-still { max-height: 20dvh; margin: 0; object-position: 50% 25%; }
+  /* The answer needs the still's room, so the line on the globe is in view. */
+  .play-answered .play-still { display: none; }
+  .play-title { margin: 0 4px; font-size: 18px; }
+  .play-story { margin: -8px 4px 0; }
+  .play-ask, .play-real, .play-text { margin: 0 4px; }
+  .play-score { margin: -8px 4px 0; }
+  .play-score strong { font-size: 32px; }
+  .play-places { margin: 0; }
+  .play-go { margin: 0; }
+  #play-share { margin: 14px 0 0; }
+  .play-globe { order: 2; height: max(260px, 100dvh - 430px); flex: none; }
+  #play-go, #play-next { order: 3; position: sticky; bottom: 10px; z-index: 5; }
+  .play-past { order: 4; }
+  .play-ended .play-globe { order: 3; }
+  #play-go:disabled { position: static; }
+  .play-flat .play-globe { height: 220px; }
+  .play-flat:not(.play-answered):not(.play-ended) .play-globe { display: none; }
+}

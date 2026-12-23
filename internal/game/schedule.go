@@ -19,11 +19,27 @@ const (
 type Film struct {
 	// IMDBID is the film's IMDB id.
 	IMDBID string `json:"imdb"`
+	// TMDBID is the film's TMDB id within its medium.
+	TMDBID int `json:"tmdb"`
+	// Media is model.MediaTV for a series, empty for a film.
+	Media string `json:"media,omitempty"`
+	// Title is the film's name.
+	Title string `json:"title"`
+	// Year is the release year.
+	Year int `json:"year"`
 	// Votes counts the film's TMDB votes. More votes make an easier round.
 	Votes int `json:"votes"`
 	// Abroad reports that the film was made outside the United States and
 	// Canada.
 	Abroad bool `json:"abroad,omitempty"`
+	// Still is the TMDB path of a wide picture with no text on it.
+	Still string `json:"still"`
+	// Story is the place on screen.
+	Story string `json:"story"`
+	// Text says in one sentence what was shot where.
+	Text string `json:"text"`
+	// Article links the article that proves it.
+	Article string `json:"article"`
 	// Real lists the proven places the camera was at.
 	Real []Spot `json:"real"`
 }

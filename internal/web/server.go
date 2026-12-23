@@ -23,6 +23,7 @@ import (
 
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/fitfind"
+	"github.com/dcadolph/cinatlas/internal/game"
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -116,6 +117,10 @@ type Server struct {
 	pinGaps *pinGaps
 	// pages keeps whole pages for crawlers and the sitemap, nil to keep none.
 	pages *pageStore
+	// game is the daily game.
+	game *game.Game
+	// now returns the current time and is replaced in tests.
+	now func() time.Time
 }
 
 // New returns a Server. It panics on nil required dependencies, which are
@@ -179,6 +184,8 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		stands:       stands,
 		pinGaps:      &pinGaps{},
 		shelves:      newHomeShelves(),
+		game:         game.Default(),
+		now:          time.Now,
 	}, nil
 }
 
@@ -218,6 +225,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /place/{place}", s.handlePlaceAddress)
 	mux.HandleFunc("GET /place/films", s.handlePlaceFilms)
 	mux.HandleFunc("GET /doubles", s.handleDoubles)
+	mux.HandleFunc("GET /play", s.handlePlay)
+	mux.HandleFunc("GET /play/day/{day}", s.handlePlayDay)
+	mux.HandleFunc("GET /play/share/{day}", s.handlePlayShare)
+	mux.HandleFunc("POST /play/guess", s.handlePlayGuess)
 	mux.HandleFunc("GET /find", s.handleFind)
 	mux.HandleFunc("GET /sin", s.handleSin)
 	mux.HandleFunc("GET /sin/shelf", s.handleSinShelf)

@@ -95,7 +95,7 @@ func TestPagesUseVersionedAssets(t *testing.T) {
 		Path string
 	}{
 		{Site: site, Path: "/"}, {Site: site, Path: "/movie/1-heat"}, {Site: site, Path: "/find"},
-		{Site: site, Path: "/fit"}, {Site: site, Path: "/globe?id=1"}, {Site: site, Path: "/doubles"},
+		{Site: site, Path: "/fit"}, {Site: site, Path: "/globe?id=1"}, {Site: site, Path: "/doubles"}, {Site: site, Path: "/play"},
 		{Site: sinSite, Path: "/sin"},
 	}
 	for _, page := range pages {
@@ -129,6 +129,8 @@ func TestFlatMapComesFirst(t *testing.T) {
 		Path: "/globe?id=1",
 	}, { // Test 2: The landing globe.
 		Path: "/globe",
+	}, { // Test 3: The daily game.
+		Path: "/play",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
