@@ -179,12 +179,16 @@ func New(dir string, ttl time.Duration, opts ...Option) *Transport {
 
 // RoundTrip serves fresh cached responses for GET requests and stores new
 // successful ones. Anything else passes straight through to the base transport.
+// Under StoredOnly nothing reaches the base transport.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if stored := storedFrom(req.Context()); stored != nil {
+		return t.storedTrip(req, stored)
+	}
 	if t.dir == "" || req.Method != http.MethodGet {
 		return t.base.RoundTrip(req)
 	}
 	log := logutil.FromContext(req.Context())
-	path := filepath.Join(t.dir, cacheKey(req.URL)+".json")
+	path := t.entryPath(req.URL)
 	if !t.refresh {
 		if resp, ok := t.load(path, req); ok {
 			log.Debug("cache hit", "host", req.URL.Host, "path", req.URL.Path)
@@ -213,6 +217,23 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.maybeSweep()
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
+}
+
+// storedTrip answers req from its cache entry whatever its age, and counts
+// it as missing when there is none.
+func (t *Transport) storedTrip(req *http.Request, stored *Stored) (*http.Response, error) {
+	if t.dir != "" && req.Method == http.MethodGet {
+		if resp, _, ok := t.read(t.entryPath(req.URL), req); ok {
+			return resp, nil
+		}
+	}
+	stored.missing.Add(1)
+	return nil, ErrNotStored
+}
+
+// entryPath returns the file that holds the answer to u.
+func (t *Transport) entryPath(u *url.URL) string {
+	return filepath.Join(t.dir, cacheKey(u)+".json")
 }
 
 // maybeSweep sweeps when the interval since the last sweep has passed. The
@@ -333,16 +354,23 @@ func (t *Transport) shortfall() (bytes, files int64) {
 // load reads a cache file and rebuilds the response. It reports false for
 // missing, corrupt, or expired entries.
 func (t *Transport) load(path string, req *http.Request) (*http.Response, bool) {
+	resp, savedAt, ok := t.read(path, req)
+	if !ok || t.now().Sub(savedAt) > t.ttlFor(req.URL) {
+		return nil, false
+	}
+	return resp, true
+}
+
+// read reads a cache file, however old, and rebuilds the response. It returns
+// when the entry was stored, and false for a missing or corrupt one.
+func (t *Transport) read(path string, req *http.Request) (*http.Response, time.Time, bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	var e entry
 	if err := json.Unmarshal(raw, &e); err != nil {
-		return nil, false
-	}
-	if t.now().Sub(e.SavedAt) > t.ttlFor(req.URL) {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	header := http.Header{}
 	if e.ContentType != "" {
@@ -358,7 +386,7 @@ func (t *Transport) load(path string, req *http.Request) (*http.Response, bool) 
 		Body:          io.NopCloser(bytes.NewReader(e.Body)),
 		ContentLength: int64(len(e.Body)),
 		Request:       req,
-	}, true
+	}, e.SavedAt, true
 }
 
 // ttlFor returns the freshness window for the URL: the host's window, or the
