@@ -421,3 +421,34 @@ func TestDisguises(t *testing.T) {
 		})
 	}
 }
+
+// TestMovieLink checks a title links to its page here unless TMDB lacks it.
+func TestMovieLink(t *testing.T) {
+	t.Parallel()
+	const imdbURL = "https://www.imdb.com/title/tt0113277/"
+	tests := []struct {
+		Name       string
+		In         Movie
+		WantResult string
+	}{{ // Test 0: A film TMDB has.
+		Name: "film", In: Movie{TMDBID: 949, Title: "Heat", IMDBID: "tt0113277", IMDBURL: imdbURL},
+		WantResult: "/movie/949-heat",
+	}, { // Test 1: A series TMDB has.
+		Name: "series", In: Movie{TMDBID: 1396, Title: "Breaking Bad", Media: MediaTV},
+		WantResult: "/tv/1396-breaking-bad",
+	}, { // Test 2: A title not looked up yet.
+		Name: "not looked up", In: Movie{Title: "Heat", IMDBID: "tt0113277", IMDBURL: imdbURL},
+		WantResult: "/movie?imdb=tt0113277",
+	}, { // Test 3: A title TMDB lacks.
+		Name: "unlisted", In: Movie{Title: "Heat", IMDBID: "tt0113277", IMDBURL: imdbURL, Unlisted: true},
+		WantResult: imdbURL,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("%d_%s", testNum, test.Name), func(t *testing.T) {
+			t.Parallel()
+			if got := test.In.Link(); got != test.WantResult {
+				t.Errorf("Link() = %q, want %q", got, test.WantResult)
+			}
+		})
+	}
+}

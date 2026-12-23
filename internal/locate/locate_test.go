@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
 )
@@ -64,7 +67,7 @@ type mapFinder map[string]model.Movie
 func (m mapFinder) FindByIMDB(_ context.Context, imdbID string) (*model.Movie, error) {
 	movie, ok := m[imdbID]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, fmt.Errorf("find %s: %w", imdbID, tmdb.ErrNotFound)
 	}
 	return &movie, nil
 }
@@ -222,7 +225,7 @@ func TestAt(t *testing.T) {
 		},
 		{
 			Title: "Obscure Film", Year: 1962, IMDBID: "tt0000062",
-			IMDBURL: "https://www.imdb.com/title/tt0000062/",
+			IMDBURL: "https://www.imdb.com/title/tt0000062/", Unlisted: true,
 		},
 	}
 	if !reflect.DeepEqual(got.Movies, want) {
@@ -502,5 +505,44 @@ func TestConfirmed(t *testing.T) {
 	}
 	if Confirmed(nil) != nil {
 		t.Error("Confirmed(nil) is not nil")
+	}
+}
+
+// failFinder answers every lookup with its error.
+type failFinder struct {
+	// err is the answer.
+	err error
+}
+
+// FindByIMDB returns the error.
+func (f failFinder) FindByIMDB(context.Context, string) (*model.Movie, error) { return nil, f.err }
+
+// TestEnrichHitUnlisted checks a title is called missing from TMDB only when
+// TMDB answered that it is.
+func TestEnrichHitUnlisted(t *testing.T) {
+	t.Parallel()
+	hit := wikidata.Film{Title: "Obscure Film", Year: 1962, IMDBID: "tt0000062"}
+	tests := []struct {
+		Name       string
+		Err        error
+		WantResult bool
+	}{{ // Test 0: TMDB has no such title.
+		Name: "unknown", Err: fmt.Errorf("find: %w", tmdb.ErrNotFound), WantResult: true,
+	}, { // Test 1: The answer is not stored.
+		Name: "not stored", Err: fmt.Errorf("find: %w", httpcache.ErrNotStored),
+	}, { // Test 2: TMDB could not be reached.
+		Name: "unreachable", Err: errors.New("connection refused"),
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("%d_%s", testNum, test.Name), func(t *testing.T) {
+			t.Parallel()
+			got := enrichHit(context.Background(), failFinder{err: test.Err}, slog.New(slog.DiscardHandler), hit)
+			if got.Unlisted != test.WantResult {
+				t.Errorf("Unlisted = %t, want %t", got.Unlisted, test.WantResult)
+			}
+			if got.Title != hit.Title || got.IMDBID != hit.IMDBID {
+				t.Errorf("title = %+v, want the recorded facts", got)
+			}
+		})
 	}
 }

@@ -110,8 +110,11 @@ func briefFact(m model.Movie) titleFact {
 	}
 	address := siteURL + m.Path()
 	if m.TMDBID == 0 {
-		// Only its name and year are known, and it has no page here.
+		// Only its name and year are known.
 		kind, address = "CreativeWork", m.IMDBURL
+		if !m.Unlisted {
+			address = siteURL + m.Link()
+		}
 	}
 	return titleFact{
 		Type: kind, Name: m.Title, URL: address, Image: m.PosterURL, Created: m.ReleaseDate,

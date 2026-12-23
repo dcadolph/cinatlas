@@ -18,8 +18,8 @@ type placeFilm struct {
 	// Key names the title for streaming lookups: its TMDB id for a film, "tv"
 	// and the id for a series, or empty when TMDB does not know the title.
 	Key string `json:"key"`
-	// Link is the title's page on this site, or its IMDb page when TMDB does
-	// not know the title.
+	// Link is the title's page on this site, or its IMDB page when TMDB has no
+	// such title.
 	Link string `json:"link"`
 	// Title is the title's name.
 	Title string `json:"title"`
@@ -88,9 +88,8 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 
 // toPlaceFilm converts a title to its entry in a place's films answer.
 func toPlaceFilm(m model.Movie) placeFilm {
-	film := placeFilm{Title: m.Title, Year: m.Year, Poster: m.PosterURL, Link: m.IMDBURL, Category: m.CategoryURL}
+	film := placeFilm{Title: m.Title, Year: m.Year, Poster: m.PosterURL, Link: m.Link(), Category: m.CategoryURL}
 	if m.TMDBID > 0 {
-		film.Link = m.Path()
 		film.Key = strconv.Itoa(m.TMDBID)
 		if m.IsTV() {
 			film.Key = "tv" + film.Key

@@ -8,6 +8,7 @@ package locate
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
 )
@@ -359,7 +361,7 @@ func decades(hits []wikidata.Film) []int {
 }
 
 // enrichHit upgrades one reverse hit through TMDB, falling back to the
-// Wikidata facts when TMDB does not know the film.
+// Wikidata facts when TMDB does not know the film or could not be asked.
 func enrichHit(ctx context.Context, finder IMDBFinder, log *slog.Logger, hit wikidata.Film) model.Movie {
 	movie, err := finder.FindByIMDB(ctx, hit.IMDBID)
 	if err != nil || movie == nil {
@@ -367,10 +369,11 @@ func enrichHit(ctx context.Context, finder IMDBFinder, log *slog.Logger, hit wik
 			log.Debug("tmdb find failed", "imdbId", hit.IMDBID, "err", err)
 		}
 		return model.Movie{
-			Title:   hit.Title,
-			Year:    hit.Year,
-			IMDBID:  hit.IMDBID,
-			IMDBURL: imdb.TitleURL(hit.IMDBID),
+			Title:    hit.Title,
+			Year:     hit.Year,
+			IMDBID:   hit.IMDBID,
+			IMDBURL:  imdb.TitleURL(hit.IMDBID),
+			Unlisted: err == nil || errors.Is(err, tmdb.ErrNotFound),
 		}
 	}
 	if movie.Year == 0 {

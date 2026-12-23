@@ -53,7 +53,7 @@
   {{if .Titles}}
   <div class="shelf">
     {{range .Titles}}
-    <a class="shelf-card" href="{{if .TMDBID}}{{.Path}}{{else}}{{.IMDBURL}}{{end}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if not .TMDBID}} on IMDB{{end}}">
+    <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if .Unlisted}} on IMDB{{end}}">
       <div class="shelf-art">
         {{if .PosterURL}}
         <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">

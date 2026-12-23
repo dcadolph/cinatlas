@@ -88,6 +88,9 @@ type Movie struct {
 	WatchUnknown bool `json:"watchUnknown,omitempty"`
 	// IMDBURL is the deep link to the IMDB title page.
 	IMDBURL string `json:"imdbUrl,omitempty"`
+	// Unlisted reports that TMDB was asked and has no such title. It is false
+	// when the question could not be answered.
+	Unlisted bool `json:"-"`
 	// IMDBLocationsURL is the deep link to the IMDB filming-locations page.
 	IMDBLocationsURL string `json:"imdbLocationsUrl,omitempty"`
 	// Trailer is the YouTube video id of the title's best trailer, empty when
@@ -123,6 +126,19 @@ func (m Movie) Path() string {
 		return titlePath("/tv/", m.TMDBID, m.Title)
 	}
 	return titlePath("/movie/", m.TMDBID, m.Title)
+}
+
+// Link returns the best address for the title: its page here, else the address
+// that finds that page by IMDB id, else its IMDB page when TMDB has no such
+// title and so there is no page here.
+func (m Movie) Link() string {
+	switch {
+	case m.TMDBID > 0:
+		return m.Path()
+	case m.IMDBID != "" && !m.Unlisted:
+		return "/movie?imdb=" + url.QueryEscape(m.IMDBID)
+	}
+	return m.IMDBURL
 }
 
 // titlePath returns the address of a title's page under dir: its id, then
