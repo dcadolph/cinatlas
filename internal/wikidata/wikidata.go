@@ -104,9 +104,13 @@ type Film struct {
 	IMDBID string
 	// Place is the matched place label.
 	Place string
-	// Unconfirmed reports that no source confirms the title was shot at the
-	// place rather than only set there.
+	// Unconfirmed reports that a source leaves it in doubt whether the title
+	// was shot at the place.
 	Unconfirmed bool
+	// Why is the reason for that: DropSet, DropCategory, or DropElsewhere.
+	Why string
+	// Item is the item id of the place in doubt, empty for a confirmed title.
+	Item string
 }
 
 // PlaceSearcher finds films shot at a named place.

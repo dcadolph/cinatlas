@@ -92,6 +92,12 @@ func TestIndexRefuses(t *testing.T) {
 		{Header: testHeader(), Titles: []Title{one, one}},
 		// Test 4: An id that is not a title's.
 		{Header: testHeader(), Titles: []Title{{IMDBID: "Q1", Name: "One", Sources: []int32{0}}}},
+		// Test 5: Fewer backings than sources.
+		{Header: testHeader(), Titles: []Title{{IMDBID: "tt0000001", Name: "One", Sources: []int32{0, 1},
+			Backing: []Backing{Silent}}}},
+		// Test 6: A backing there is none of.
+		{Header: testHeader(), Titles: []Title{{IMDBID: "tt0000001", Name: "One", Sources: []int32{0},
+			Backing: []Backing{3}}}},
 	}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -143,5 +149,27 @@ func TestEmbeddedAustin(t *testing.T) {
 	}
 	if count < 80 {
 		t.Errorf("Austin has %d titles, want at least 80", count)
+	}
+}
+
+// TestIndexBacking checks an index keeps what the article makes of each place.
+func TestIndexBacking(t *testing.T) {
+	t.Parallel()
+	x, err := NewIndex(write(t, testHeader(),
+		Title{IMDBID: "tt0000001", Name: "Marked", Sources: []int32{0, 1}, Backing: []Backing{Elsewhere, Silent}},
+		Title{IMDBID: "tt0000002", Name: "Plain", Sources: []int32{1}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Backing{}
+	for _, id := range []string{"tt0000001", "tt0000002"} {
+		for _, hit := range x.For(id) {
+			got[id+" "+hit.Place.Name] = hit.Backing
+		}
+	}
+	want := map[string]Backing{"tt0000001 Austin": Elsewhere, "tt0000001 Pinewood Studios": Silent,
+		"tt0000002 Pinewood Studios": Backed}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }

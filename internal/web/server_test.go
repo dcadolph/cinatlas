@@ -67,7 +67,7 @@ func (fakeAtlas) At(_ context.Context, place string, query locate.AtQuery) (*loc
 	if place == "nowhere" {
 		return &locate.AtResult{}, nil
 	}
-	result := &locate.AtResult{Total: 30, Confirmed: 30, Decades: []int{1990, 1960}}
+	result := &locate.AtResult{Total: 30, Counted: 30, Confirmed: 30, Decades: []int{1990, 1960}}
 	if query.Offset > 0 {
 		result.Movies = []model.Movie{{TMDBID: 2, Title: "Deep Cut", Year: 1962}}
 		return result, nil

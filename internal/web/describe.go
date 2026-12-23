@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -85,6 +86,9 @@ func titleDescription(m *model.Movie) string {
 			line += " The story is set in " + listNames(firstNames(set)) + "."
 		}
 		return line
+	}
+	if len(places) == 0 && slices.ContainsFunc(m.Locations, func(l model.Location) bool { return l.CategoryOnly }) {
+		return "Where " + name + " was filmed, by Wikipedia's categories alone."
 	}
 	if len(places) == 0 {
 		return "No filming place is on record yet for " + name + "."

@@ -160,7 +160,21 @@
     name.className = "shelf-title";
     name.textContent = film.title;
     a.appendChild(name);
-    return a;
+    if (!film.category) {
+      return a;
+    }
+    var cell = document.createElement("div");
+    cell.className = "shelf-cell";
+    var mark = document.createElement("a");
+    mark.className = "loc-src";
+    mark.href = film.category;
+    mark.target = "_blank";
+    mark.rel = "noopener";
+    mark.title = "The title's article does not say it was shot here";
+    mark.textContent = "Wikipedia category only ↗";
+    cell.appendChild(a);
+    cell.appendChild(mark);
+    return cell;
   }
 
   // films returns "1 film" or "N films".

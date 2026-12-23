@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/dcadolph/cinatlas/internal/locate"
@@ -207,7 +208,7 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	data.PlacePicture = <-pictureCh
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
-	data.Coverage = placeCoverage(result.Total, decade)
+	data.Coverage = placeCoverage(result.Counted, result.Total-result.Counted, decade)
 	if data.Coverage.Thin && s.addresses != nil {
 		data.Nearby = s.addresses.Nearby(view.Key, floorPlaceFilms, nearbyKM, nearbyPlaces)
 	}
@@ -229,17 +230,18 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 		data.Canonical = siteURL + view.Path
 		data.Card = cardURL(view.Path)
 	}
+	backed := slices.DeleteFunc(slices.Clone(result.Movies), func(m model.Movie) bool { return m.CategoryURL != "" })
 	var famous []model.Movie
 	if page == 1 && sortOrder == "" && decade == 0 {
-		famous = result.Movies
+		famous = backed
 	}
-	total := result.Total
+	total := result.Counted
 	if decade != 0 {
 		total = 0
 	}
 	data.Description = placeDescription(view.Name, total, famous)
 	if data.Canonical != "" {
-		data.Facts = s.factsJS(placeFacts(view.Name, data.Canonical, data.Description, result.Movies))
+		data.Facts = s.factsJS(placeFacts(view.Name, data.Canonical, data.Description, backed))
 	}
 	if regions, err := s.tmdb.WatchRegions(r.Context()); err != nil {
 		s.log.Error("watch regions fetch failed", "err", err)

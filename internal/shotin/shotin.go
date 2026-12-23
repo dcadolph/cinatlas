@@ -55,6 +55,20 @@ type Source struct {
 	Category string `json:"c"`
 }
 
+// Backing says whether a title's article agrees with a category.
+type Backing int8
+
+const (
+	// Backed is a place the article's text agrees the title was shot at.
+	Backed Backing = iota
+	// Silent is a place the article says nothing of, so only the category
+	// records it.
+	Silent
+	// Elsewhere is a place the article says nothing of while it does agree with
+	// another of the title's categories.
+	Elsewhere
+)
+
 // Title is one title and the categories that say where it was shot, each
 // line of the data file after the first.
 type Title struct {
@@ -68,6 +82,18 @@ type Title struct {
 	Links int `json:"l,omitempty"`
 	// Sources indexes Header.Sources.
 	Sources []int32 `json:"s"`
+	// Backing says what the title's article makes of each of Sources, in their
+	// order. It is empty when the article backs them all.
+	Backing []Backing `json:"b,omitempty"`
+}
+
+// BackingOf returns what the article makes of the title's source at position
+// i in Sources.
+func (t Title) BackingOf(i int) Backing {
+	if len(t.Backing) == 0 {
+		return Backed
+	}
+	return t.Backing[i]
 }
 
 // Link returns the category's address.
@@ -112,6 +138,14 @@ func Read(r io.Reader, head func(Header) error, title func(Title) error) error {
 		}
 		if t.IMDBID == "" || t.Name == "" || len(t.Sources) == 0 {
 			return fmt.Errorf("%w: title %q %q lacks an id, a name, or a source", ErrParse, t.IMDBID, t.Name)
+		}
+		if len(t.Backing) != 0 && len(t.Backing) != len(t.Sources) {
+			return fmt.Errorf("%w: title %s has %d sources and %d backings", ErrParse, t.IMDBID, len(t.Sources), len(t.Backing))
+		}
+		for _, b := range t.Backing {
+			if b < Backed || b > Elsewhere {
+				return fmt.Errorf("%w: title %s has backing %d", ErrParse, t.IMDBID, b)
+			}
 		}
 		for _, s := range t.Sources {
 			if s < 0 || int(s) >= len(h.Sources) {

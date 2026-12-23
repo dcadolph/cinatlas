@@ -23,7 +23,19 @@ type coverage struct {
 
 // placeCoverage says how many titles a place page lists. A decade above zero
 // counts only that decade's titles, which say nothing of the whole place.
-func placeCoverage(total, decade int) coverage {
+// Unread is how many more are listed last and left out of the number, since
+// their articles name other places.
+func placeCoverage(total, unread, decade int) coverage {
+	out := placeCount(total, decade)
+	if unread > 0 {
+		out.Line += fmt.Sprintf(" %s more, listed last, wait for a check: "+
+			"a Wikipedia category puts them here and their articles name other places.", model.FormatCount(unread))
+	}
+	return out
+}
+
+// placeCount is placeCoverage for the titles its number counts.
+func placeCount(total, decade int) coverage {
 	titles := "movies and series"
 	if total == 1 {
 		titles = "movie or series"
@@ -63,7 +75,7 @@ func titleCoverage(m *model.Movie) coverage {
 		return coverage{}
 	}
 	seen := map[string]bool{}
-	unsure := 0
+	unsure, marked := 0, 0
 	for _, l := range places {
 		// A state that holds a listed place is where that place is, not one more.
 		if seen[l.Name] || l.Wide && holds[l.Item] {
@@ -72,6 +84,9 @@ func titleCoverage(m *model.Movie) coverage {
 		seen[l.Name] = true
 		if l.Unconfirmed {
 			unsure++
+		}
+		if l.CategoryOnly {
+			marked++
 		}
 	}
 	n := len(seen)
@@ -94,6 +109,17 @@ func titleCoverage(m *model.Movie) coverage {
 		out.Line += " They may only be where the story is set."
 	default:
 		out.Line += fmt.Sprintf(" %d of them may only be where the story is set.", unsure)
+	}
+	switch {
+	case marked == 0:
+	case marked == n && n == 1:
+		out.Line += " Only a Wikipedia category records it."
+	case marked == n:
+		out.Line += " Only Wikipedia categories record them."
+	case marked == 1:
+		out.Line += " Only a Wikipedia category records 1 of them."
+	default:
+		out.Line += fmt.Sprintf(" Only Wikipedia categories record %d of them.", marked)
 	}
 	if out.Thin {
 		out.Line += " Records come from Wikidata and Wikipedia and are thin for this title."

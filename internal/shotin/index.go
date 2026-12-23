@@ -10,12 +10,18 @@ import (
 	"sync"
 )
 
+// sourceBits is how much of a packed source names the category. The bits above
+// hold its backing.
+const sourceBits = 14
+
 // Hit is one filming place of a title and the category that records it.
 type Hit struct {
 	// Place is the filming place.
 	Place Place
 	// Source is the category.
 	Source Source
+	// Backing says what the title's article makes of it.
+	Backing Backing
 }
 
 // Index answers which places a title's categories name. It holds a few bytes
@@ -29,7 +35,8 @@ type Index struct {
 	ids []uint32
 	// starts holds where each title's sources start in at, and one end more.
 	starts []uint32
-	// at lists the titles' sources, one title after another.
+	// at lists the titles' sources, one title after another, each with its
+	// backing above sourceBits.
 	at []uint16
 }
 
@@ -55,7 +62,7 @@ func NewIndex(r io.Reader) (*Index, error) {
 	var rows []row
 	var at []uint16
 	err := Read(r, func(h Header) error {
-		if len(h.Sources) > 1<<16 {
+		if len(h.Sources) > 1<<sourceBits {
 			return fmt.Errorf("%w: %d categories are more than an index holds", ErrParse, len(h.Sources))
 		}
 		x.places, x.sources = h.Places, h.Sources
@@ -66,8 +73,8 @@ func NewIndex(r io.Reader) (*Index, error) {
 			return fmt.Errorf("%w: %q is not a title id", ErrParse, t.IMDBID)
 		}
 		from := uint32(len(at)) //nolint:gosec // Far below the limit.
-		for _, s := range t.Sources {
-			at = append(at, uint16(s)) //nolint:gosec // Bounded by the check above.
+		for i, s := range t.Sources {
+			at = append(at, uint16(s)|uint16(t.BackingOf(i))<<sourceBits) //nolint:gosec // Bounded by the checks in Read.
 		}
 		rows = append(rows, row{id: id, from: from, to: uint32(len(at))}) //nolint:gosec // Far below the limit.
 		return nil
@@ -110,8 +117,8 @@ func (x *Index) For(imdbID string) []Hit {
 	at := x.at[x.starts[n]:x.starts[n+1]]
 	out := make([]Hit, len(at))
 	for i, s := range at {
-		source := x.sources[s]
-		out[i] = Hit{Place: x.places[source.Place], Source: source}
+		source := x.sources[s&(1<<sourceBits-1)]
+		out[i] = Hit{Place: x.places[source.Place], Source: source, Backing: Backing(s >> sourceBits)}
 	}
 	return out
 }

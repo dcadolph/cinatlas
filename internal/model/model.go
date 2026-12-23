@@ -18,6 +18,9 @@ const MediaTV = "tv"
 // it. A series sets Media to MediaTV and fills Series; everything else reads
 // the same for both.
 type Movie struct {
+	// CategoryURL links the Wikipedia category that alone records the title at
+	// the place asked about, empty when more than a category does.
+	CategoryURL string `json:"-"`
 	// TMDBID is the Movie Database identifier, unique within its medium.
 	TMDBID int `json:"tmdbId"`
 	// Media is MediaTV for a series, empty for a film.
@@ -287,6 +290,9 @@ type Location struct {
 	// Unconfirmed reports that no source confirms the title was shot here
 	// rather than only set here.
 	Unconfirmed bool `json:"-"`
+	// CategoryOnly reports that only a Wikipedia category records the place,
+	// and the title's article does not back it.
+	CategoryOnly bool `json:"-"`
 	// MapsURL links the place on Google Maps.
 	MapsURL string `json:"mapsUrl,omitempty"`
 	// EarthURL links the place on Google Earth.

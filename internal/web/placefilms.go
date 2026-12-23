@@ -27,6 +27,9 @@ type placeFilm struct {
 	Year int `json:"year,omitempty"`
 	// Poster is the poster image, empty when none exists.
 	Poster string `json:"poster,omitempty"`
+	// Category links the Wikipedia category that alone records the title here,
+	// empty when more than a category does.
+	Category string `json:"category,omitempty"`
 }
 
 // placeFilmsAnswer is one page of a place's titles, most famous first unless
@@ -81,7 +84,7 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 
 // toPlaceFilm converts a title to its entry in a place's films answer.
 func toPlaceFilm(m model.Movie) placeFilm {
-	film := placeFilm{Title: m.Title, Year: m.Year, Poster: m.PosterURL, Link: m.IMDBURL}
+	film := placeFilm{Title: m.Title, Year: m.Year, Poster: m.PosterURL, Link: m.IMDBURL, Category: m.CategoryURL}
 	if m.TMDBID > 0 {
 		film.Link = m.Path()
 		film.Key = strconv.Itoa(m.TMDBID)

@@ -26,7 +26,7 @@ func TestAround(t *testing.T) {
 		{Title: "Wide", IMDBID: "tt3", Spots: []int32{3, 4, 5}},
 		{Title: "Setting", IMDBID: "tt4", Spots: []int32{0}},
 		{Title: "Next", Year: 1999, IMDBID: "tt5", Spots: []int32{1}},
-	}, Unconfirmed: []atlasDrop{{IMDBID: "tt4", Spot: 0}}}
+	}, Unconfirmed: []atlasDrop{{IMDBID: "tt4", Spot: 0, Why: DropSet}}}
 	d.index()
 	a := NewAtlas(New())
 	if a.Around(30, -97, 50) != nil || a.PlacesAround(30, -97, 50, 1, 3) != nil {

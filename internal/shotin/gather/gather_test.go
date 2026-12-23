@@ -190,6 +190,9 @@ var answers = []struct{ part, text string }{
 		{"category":"Films shot in Texas","pages":2},{"category":"Films shot in Technicolor","pages":1},
 		{"category":"Films shot in Nowhere","pages":0}]}}`},
 	{"acprefix=", `{"query":{"allcategories":[]}}`},
+	{"titles=Office Space|Paris, Texas (film)", `{"query":{"pages":[
+		{"title":"Office Space","revisions":[{"slots":{"main":{"content":"Filming took place in Austin, Texas."}}}]},
+		{"title":"Paris, Texas (film)","revisions":[{"slots":{"main":{"content":"A road movie by Wim Wenders."}}}]}]}}`},
 	{"redirects=", `{"query":{"redirects":[{"from":"Austin, TX","to":"Austin"}],
 		"pages":[{"title":"Austin","pageprops":{"wikibase_item":"Q16559"}}]}}`},
 	{"rvprop=", `{"query":{"pages":[
@@ -230,7 +233,8 @@ func rows(text string) string {
 
 // TestRun walks a small Wikipedia. Austin beats Texas for the title in both,
 // the category about color finds no place, and the cartoon and the redirect are
-// left out. A second run asks nothing.
+// left out. The article that never says where its film was shot leaves the
+// category alone to say it. A second run asks nothing.
 func TestRun(t *testing.T) {
 	t.Parallel()
 	var asked atomic.Int32
@@ -264,7 +268,8 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []shotin.Title{
-		{IMDBID: "tt0087884", Name: "Paris, Texas", Year: 1984, Links: 50, Sources: []int32{1}},
+		{IMDBID: "tt0087884", Name: "Paris, Texas", Year: 1984, Links: 50, Sources: []int32{1},
+			Backing: []shotin.Backing{shotin.Silent}},
 		{IMDBID: "tt0151804", Name: "Office Space", Year: 1999, Links: 40, Sources: []int32{0}},
 	}
 	if diff := cmp.Diff(want, result.Titles); diff != "" {

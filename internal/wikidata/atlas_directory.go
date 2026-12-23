@@ -102,7 +102,7 @@ func (d *atlasData) coverFilms(item string) []Film {
 	hits := d.places[item]
 	for _, hit := range hits[:min(len(hits), coverTitles)] {
 		f := d.Films[hit.film]
-		if d.unconfirmedAt(f, []string{item}) {
+		if why, _ := d.doubtAt(f, []string{item}); why != "" {
 			continue
 		}
 		found = append(found, weighed{

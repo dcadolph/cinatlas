@@ -115,6 +115,23 @@ var (
 	storyLead = regexp.MustCompile(`(?i)\b(set|takes? place|took place|story|depict\w*|portray\w*|travel\w*)\b`)
 )
 
+// ShootText returns an article's wikitext as the plain text CategoryBacked
+// reads: without its category tags or the sections that retell the story.
+func ShootText(wikitext string) string {
+	return backingText(wikitext)
+}
+
+// CategoryBacked reports whether an article's ShootText agrees a title was
+// shot at the place of a "shot in" category, by the name the category gives
+// the place or by the place's own label. The category is named without its
+// "Category:" part.
+func CategoryBacked(text, category, label string) bool {
+	if place, ok := shotInPlace("Category:" + category); ok && filmedNamed(text, place) {
+		return true
+	}
+	return filmedNamed(text, label)
+}
+
 // backingText returns the article as plain text, without its category tags
 // or the sections that retell the story.
 func backingText(wikitext string) string {

@@ -26,7 +26,7 @@ func (austinFilms) At(_ context.Context, place string, _ locate.AtQuery) (*locat
 	if place != austins[0].Item {
 		return &locate.AtResult{}, nil
 	}
-	return &locate.AtResult{Total: 1, Movies: []model.Movie{{TMDBID: 9, Title: "Slacker"}}}, nil
+	return &locate.AtResult{Total: 1, Counted: 1, Movies: []model.Movie{{TMDBID: 9, Title: "Slacker"}}}, nil
 }
 
 // unfilmed is a map that knows one town no film was shot in, and one state.

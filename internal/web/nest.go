@@ -122,7 +122,8 @@ func sortGroups(groups []*placeGroup) {
 // towns, then spots in none of these, then the rest, then states and
 // countries. A state or country that holds another of the places is left out,
 // since that place says more, and so is a country that only paid for the
-// title. Places no source confirms are named only when nothing else is known.
+// title. Places that may be only the story's are named only when nothing else
+// is known, and those only a category records never are.
 func filmedNames(m *model.Movie) []string {
 	if names := rankedNames(m.Locations, false); len(names) > 0 {
 		return names
@@ -136,7 +137,7 @@ func rankedNames(places []model.Location, unconfirmed bool) []string {
 	holds := map[string]int{}
 	settled := map[string]bool{}
 	for _, l := range places {
-		if l.Unconfirmed != unconfirmed {
+		if l.CategoryOnly || l.Unconfirmed != unconfirmed {
 			continue
 		}
 		for _, item := range l.Within {
@@ -153,7 +154,7 @@ func rankedNames(places []model.Location, unconfirmed bool) []string {
 	var out []ranked
 	seen := map[string]bool{}
 	for _, l := range places {
-		if seen[l.Name] || l.Source == "country" || l.Unconfirmed != unconfirmed ||
+		if seen[l.Name] || l.Source == "country" || l.CategoryOnly || l.Unconfirmed != unconfirmed ||
 			l.Wide && holds[l.Item] > 0 {
 			continue
 		}

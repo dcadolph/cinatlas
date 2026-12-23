@@ -79,3 +79,66 @@ func TestAddShotIn(t *testing.T) {
 		t.Errorf("unconfirmed = %v, want none", data.Unconfirmed)
 	}
 }
+
+// TestAddShotInDoubts checks a place only a category records is kept in doubt:
+// one the article is silent on counts for the place, one it contradicts does
+// not, and neither shows near a point. A category the article contradicts
+// settles no doubt, and a confirmed pair has none.
+func TestAddShotInDoubts(t *testing.T) {
+	t.Parallel()
+	head := shotin.Header{
+		Places: []shotin.Place{
+			{Item: "Q9999801", Name: "Town", Lat: 30, Lon: -97, Within: []string{"Q9999802"}},
+			{Item: "Q220", Name: "Rome", Lat: 41, Lon: 12},
+		},
+		Sources: []shotin.Source{{Place: 0, Category: "a"}, {Place: 1, Category: "b"}, {Place: 0, Category: "c"}},
+	}
+	silent, elsewhere := []shotin.Backing{shotin.Silent}, []shotin.Backing{shotin.Elsewhere}
+	var file bytes.Buffer
+	err := shotin.Write(&file, head, []shotin.Title{
+		{IMDBID: "tt9000001", Name: "Backed", Links: 9, Sources: []int32{0}},
+		{IMDBID: "tt9000002", Name: "Silent", Links: 8, Sources: []int32{0}, Backing: silent},
+		{IMDBID: "tt9000003", Name: "Elsewhere", Links: 7, Sources: []int32{0, 1},
+			Backing: []shotin.Backing{shotin.Elsewhere, shotin.Backed}},
+		{IMDBID: "tt9000004", Name: "Read", Links: 6, Sources: []int32{0}, Backing: silent},
+		{IMDBID: "tt9000005", Name: "Twice", Links: 5, Sources: []int32{0, 2},
+			Backing: []shotin.Backing{shotin.Silent, shotin.Backed}},
+		{IMDBID: "tt7777777", Name: "Set Only", Sources: []int32{1}, Backing: elsewhere},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drops := map[string]string{"Q77|Q220": DropSet}
+	a := NewAtlas(New(), WithShotIn(func() io.Reader { return bytes.NewReader(file.Bytes()) }))
+	p := dropWorld(t)
+	if _, err := a.addShotIn(p, drops); err != nil {
+		t.Fatal(err)
+	}
+	data := assembleAtlas(time.Unix(0, 0), p, drops, nil, map[string][]string{"tt9000004": {"Q9999802"}})
+	data.index()
+	a.swap(data)
+	want := []Film{
+		{Title: "Backed", IMDBID: "tt9000001", Place: "Town"},
+		{Title: "Silent", IMDBID: "tt9000002", Place: "Town", Unconfirmed: true, Why: DropCategory, Item: "Q9999801"},
+		{Title: "Elsewhere", IMDBID: "tt9000003", Place: "Town", Unconfirmed: true, Why: DropElsewhere, Item: "Q9999801"},
+		{Title: "Read", IMDBID: "tt9000004", Place: "Town"},
+		{Title: "Twice", IMDBID: "tt9000005", Place: "Town"},
+	}
+	for _, item := range []string{"Q9999801", "Q9999802"} {
+		if diff := cmp.Diff(want, data.filmsAt([]string{item})); diff != "" {
+			t.Errorf("%s mismatch (-want +got):\n%s", item, diff)
+		}
+	}
+	if addr := data.addresses.all[data.addresses.byItem["Q9999801"]]; addr.Films != 4 {
+		t.Errorf("the town counts %d titles, want 4", addr.Films)
+	}
+	if diff := cmp.Diff([]string{"Rome"}, a.UnconfirmedFor("tt7777777")); diff != "" {
+		t.Errorf("set only mismatch (-want +got):\n%s", diff)
+	}
+	if got := a.UnconfirmedFor("tt9000002"); got != nil {
+		t.Errorf("UnconfirmedFor(tt9000002) = %v, want none, since it is not the story's place", got)
+	}
+	if got := a.Around(30, -97, 5); len(got) != 3 {
+		t.Errorf("near the town = %v, want the 3 confirmed titles", got)
+	}
+}

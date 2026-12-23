@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -143,18 +144,27 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	}
 	opts = append(opts, wikidata.WithBacker(atlasBacker(backing)))
 	atlas := wikidata.NewAtlas(wd, opts...)
-	return locate.New(wd, atlas, wd, wp, wp, wd, finder, locate.WithStoredPlaces(storedPlaces(shotin.Default()))), atlas
+	return locate.New(wd, atlas, wd, wp, wp, wd, finder, locate.WithStoredPlaces(storedPlaces(shotin.Default(), web.ConfirmedPairs()))), atlas
 }
 
 // storedPlaces answers a title's filming places from the category data built
-// into the program.
-func storedPlaces(index *shotin.Index) locate.StoredPlaces {
+// into the program. One its article does not back is marked, unless it is at
+// or within the place of a confirmed pair.
+func storedPlaces(index *shotin.Index, pairs []wikidata.ConfirmedPair) locate.StoredPlaces {
+	confirmed := map[string][]string{}
+	for _, p := range pairs {
+		confirmed[p.IMDBID] = append(confirmed[p.IMDBID], p.Place)
+	}
 	return func(imdbID string) []model.Location {
 		hits := index.For(imdbID)
 		out := make([]model.Location, len(hits))
 		for i, hit := range hits {
 			loc := model.ResolvedLocation(hit.Place.Name, locate.CategorySource, hit.Place.Lat, hit.Place.Lon)
 			loc.Item, loc.Wide, loc.SourceURL = hit.Place.Item, hit.Place.Wide, hit.Source.Link()
+			loc.CategoryOnly = hit.Backing != shotin.Backed &&
+				!slices.ContainsFunc(confirmed[imdbID], func(place string) bool {
+					return place == hit.Place.Item || slices.Contains(hit.Place.Within, place)
+				})
 			out[i] = loc
 		}
 		return out

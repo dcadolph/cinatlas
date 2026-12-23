@@ -201,7 +201,7 @@ func titleCard(m *model.Movie) card.Card {
 		c.Detail = []card.Run{{Text: "It is animated, so it has no filming places."}}
 	}
 	for _, l := range m.Locations {
-		if l.Exact() {
+		if l.Exact() && !l.CategoryOnly {
 			c.Shot = append(c.Shot, card.Point{Lat: l.Latitude, Lon: l.Longitude})
 		}
 	}

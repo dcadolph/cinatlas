@@ -6,6 +6,7 @@
 package locate
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -86,10 +87,13 @@ type AtQuery struct {
 type AtResult struct {
 	// Movies is the requested page, enriched through TMDB.
 	Movies []model.Movie
-	// Total counts every match after filtering.
+	// Total counts every match after filtering, for paging.
 	Total int
-	// Confirmed counts the matches after filtering that a source confirms
-	// were shot at the place rather than only set there.
+	// Counted is Total without the titles whose articles name other places
+	// instead, the number a page gives for the place.
+	Counted int
+	// Confirmed counts the matches after filtering that nothing leaves in
+	// doubt.
 	Confirmed int
 	// Decades lists the release decades present across all matches, newest
 	// first, for building filters.
@@ -218,10 +222,14 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 		hits = kept
 	}
 	sortHits(hits, query.Sort)
+	markedLast(hits)
 	result.Total = len(hits)
 	for _, hit := range hits {
 		if !hit.Unconfirmed {
 			result.Confirmed++
+		}
+		if hit.Why != wikidata.DropElsewhere {
+			result.Counted++
 		}
 	}
 	if query.Offset >= result.Total {
@@ -230,7 +238,32 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 	hits = hits[query.Offset:min(result.Total, query.Offset+query.Limit)]
 
 	result.Movies = Enrich(ctx, s.finder, hits)
+	for i, hit := range hits {
+		result.Movies[i].CategoryURL = s.categoryLink(hit)
+	}
 	return result, nil
+}
+
+// markedLast puts the titles only a category records at a place after the
+// rest, and of those the ones whose articles name other places last, keeping
+// the order within each.
+func markedLast(hits []wikidata.Film) {
+	rank := map[string]int{wikidata.DropCategory: 1, wikidata.DropElsewhere: 2}
+	slices.SortStableFunc(hits, func(a, b wikidata.Film) int { return cmp.Compare(rank[a.Why], rank[b.Why]) })
+}
+
+// categoryLink returns the category that alone records a hit, or "" when more
+// than a category does.
+func (s *Service) categoryLink(hit wikidata.Film) string {
+	if s.stored == nil || hit.Why != wikidata.DropCategory && hit.Why != wikidata.DropElsewhere {
+		return ""
+	}
+	for _, loc := range s.stored(hit.IMDBID) {
+		if loc.Item == hit.Item && loc.CategoryOnly {
+			return loc.SourceURL
+		}
+	}
+	return ""
 }
 
 // Enrich returns the titles behind hits, in order, with their images and ids
@@ -419,6 +452,11 @@ func addStored(known, stored []model.Location) []model.Location {
 		return known
 	}
 	known = slices.Clone(known)
+	// A place in doubt must not keep out one near it that is not.
+	stored = slices.Clone(stored)
+	slices.SortStableFunc(stored, func(a, b model.Location) int {
+		return cmp.Compare(btoi(a.CategoryOnly), btoi(b.CategoryOnly))
+	})
 	var fresh []model.Location
 	for _, loc := range stored {
 		at := slices.IndexFunc(known, func(k model.Location) bool {
@@ -436,15 +474,31 @@ func addStored(known, stored []model.Location) []model.Location {
 	return addShotIn(known, fresh)
 }
 
+// btoi returns one for true and zero for false.
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // addShotIn folds the places a film's categories say it shot in into the
 // known places. Categories name whole cities, states, and countries, so they
 // only fill gaps: a city joins when no known place lies within shotInNearKM
-// of it, and a wide place joins only while no known place is a spot. A name
-// already known is never added twice.
+// of it, and a wide place joins only while no known place is a spot. A spot only a
+// category records keeps out no wide place with better grounds. A name
+// already known is never added twice, and loses its doubt when shot names it
+// without one.
 func addShotIn(known, shot []model.Location) []model.Location {
 	names := make(map[string]bool, len(known)+len(shot))
-	for _, loc := range known {
+	sure := make(map[string]bool, len(shot))
+	for _, loc := range shot {
+		sure[locationKey(loc.Name)] = sure[locationKey(loc.Name)] || !loc.CategoryOnly
+	}
+	known = slices.Clone(known)
+	for i, loc := range known {
 		names[locationKey(loc.Name)] = true
+		known[i].CategoryOnly = loc.CategoryOnly && !sure[locationKey(loc.Name)]
 	}
 	for _, loc := range shot {
 		if loc.Wide || names[locationKey(loc.Name)] || nearKnown(known, loc) {
@@ -453,11 +507,9 @@ func addShotIn(known, shot []model.Location) []model.Location {
 		names[locationKey(loc.Name)] = true
 		known = append(known, loc)
 	}
-	if hasSpot(known) {
-		return known
-	}
+	spot, sureSpot := hasSpot(known)
 	for _, loc := range shot {
-		if !loc.Wide || names[locationKey(loc.Name)] {
+		if !loc.Wide || names[locationKey(loc.Name)] || sureSpot || spot && loc.CategoryOnly {
 			continue
 		}
 		names[locationKey(loc.Name)] = true
@@ -478,14 +530,15 @@ func nearKnown(known []model.Location, loc model.Location) bool {
 }
 
 // hasSpot reports whether any place in locs is resolved and smaller than a
-// county.
-func hasSpot(locs []model.Location) bool {
+// county, and whether more than a category records one that is.
+func hasSpot(locs []model.Location) (spot, sure bool) {
 	for _, loc := range locs {
 		if loc.Resolved && !loc.Wide {
-			return true
+			spot = true
+			sure = sure || !loc.CategoryOnly
 		}
 	}
-	return false
+	return spot, sure
 }
 
 // mergeLocations folds mined places into the base list. A mined place with
@@ -541,9 +594,16 @@ func ArticleConfirmed(located *Located) *Located {
 	return &out
 }
 
-// Confirmed returns a copy of located without its unconfirmed filming
-// places, for what the site shows unasked. It returns located itself when none is unconfirmed.
+// Confirmed returns a copy of located without its unconfirmed filming places
+// or those only a category records, for what the site shows unasked. It
+// returns located itself when it has neither.
 func Confirmed(located *Located) *Located {
+	onlyCategory := func(l model.Location) bool { return l.CategoryOnly }
+	if located != nil && slices.ContainsFunc(located.Filming, onlyCategory) {
+		out := *located
+		out.Filming = slices.DeleteFunc(slices.Clone(located.Filming), onlyCategory)
+		located = &out
+	}
 	if located == nil || len(located.Unconfirmed) == 0 {
 		return located
 	}

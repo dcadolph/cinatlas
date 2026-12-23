@@ -68,15 +68,15 @@ func TestPlaceAndStandInCoverage(t *testing.T) {
 		Got        coverage
 		WantResult coverage
 	}{{ // Test 0: At the floor.
-		Got: placeCoverage(8, 0), WantResult: coverage{Line: "8 movies and series with recorded filming places here."},
+		Got: placeCoverage(8, 0, 0), WantResult: coverage{Line: "8 movies and series with recorded filming places here."},
 	}, { // Test 1: Under it.
-		Got: placeCoverage(7, 0), WantResult: coverage{Thin: true,
+		Got: placeCoverage(7, 0, 0), WantResult: coverage{Thin: true,
 			Line: "Only 7 movies and series have filming places recorded here so far." + thin},
 	}, { // Test 2: One title.
-		Got: placeCoverage(1, 0), WantResult: coverage{Thin: true,
+		Got: placeCoverage(1, 0, 0), WantResult: coverage{Thin: true,
 			Line: "Only 1 movie or series has a filming place recorded here so far." + thin},
 	}, { // Test 3: A decade says nothing of the whole place.
-		Got:        placeCoverage(2, 1990),
+		Got:        placeCoverage(2, 0, 1990),
 		WantResult: coverage{Line: "2 movies and series from the 1990s with a filming place recorded here."},
 	}, { // Test 4: No stand-ins.
 		Got: standInCoverage(0), WantResult: coverage{Thin: true, Line: "No confirmed stand-ins yet." + rule},
@@ -139,12 +139,12 @@ func TestCoverageOnPages(t *testing.T) {
 		WantAbsent:   []string{"IMDB may list more"},
 	}, { // Test 2: A thin place points to a richer one.
 		Data: pageData{Place: &placeView{Name: "Austin, Minnesota", Path: "/place/austin-minnesota"},
-			PlaceTotal: 1, Coverage: placeCoverage(1, 0), Nearby: near},
+			PlaceTotal: 1, Coverage: placeCoverage(1, 0, 0), Nearby: near},
 		WantContains: []string{"Only 1 movie or series has a filming place recorded here so far.",
 			"Nearby places with more films", `href="/place/minneapolis-minnesota"`, "41 titles, 145 km away"},
 	}, { // Test 3: A full place does not.
 		Data: pageData{Place: &placeView{Name: "Austin, Texas", Path: "/place/austin-texas"},
-			PlaceTotal: 30, Coverage: placeCoverage(30, 0)},
+			PlaceTotal: 30, Coverage: placeCoverage(30, 0, 0)},
 		WantContains: []string{"30 movies and series with recorded filming places here."},
 		WantAbsent:   []string{"Nearby places with more films"},
 	}}

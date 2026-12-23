@@ -125,7 +125,23 @@ func (g *gatherer) run(ctx context.Context) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := assemble(usable, categories, places, members, titles)
+	var pages []string
+	for _, name := range usable {
+		for _, m := range members[name] {
+			if m.Item != "" && titles[m.Item].skip() == "" {
+				pages = append(pages, m.Page)
+			}
+		}
+	}
+	articles, err := g.loadArticles(ctx, pages)
+	if err != nil {
+		return nil, err
+	}
+	said, err := weigh(usable, categories, places, members, articles)
+	if err != nil {
+		return nil, err
+	}
+	result := assemble(usable, categories, places, members, titles, said)
 	for _, name := range slices.Sorted(slices.Values(names)) {
 		c := categories[name]
 		row := Row{Category: name, Item: c.Place, Place: places[c.Place].Label, How: c.How, Members: len(members[name])}
@@ -143,13 +159,15 @@ type entry struct {
 	title shotin.Title
 	// categories lists the title's categories.
 	categories []string
+	// backed marks the categories an article of the title backs.
+	backed map[string]bool
 }
 
 // assemble joins the stages into the data. Two articles with one IMDB id are
 // one title. A title keeps only its most specific places: a place that holds
-// another of its places is left out.
+// another of its places is left out, unless the articles back only the larger.
 func assemble(names []string, categories map[string]category, places map[string]place,
-	members map[string][]member, titles map[string]title) *Result {
+	members map[string][]member, titles map[string]title, said evidence) *Result {
 	result := &Result{}
 	entries := map[string]*entry{}
 	skipped := map[string]Skipped{}
@@ -159,6 +177,9 @@ func assemble(names []string, categories map[string]category, places map[string]
 			if m.Item != "" {
 				why = titles[m.Item].skip()
 			}
+			if why == "" && said.several[m.Page] {
+				why = "more than one title"
+			}
 			if why != "" {
 				skipped[m.Page] = Skipped{Page: m.Page, Item: m.Item, Why: why}
 				continue
@@ -166,7 +187,7 @@ func assemble(names []string, categories map[string]category, places map[string]
 			t := titles[m.Item]
 			e := entries[t.IMDBID]
 			if e == nil {
-				e = &entry{title: shotin.Title{IMDBID: t.IMDBID}}
+				e = &entry{title: shotin.Title{IMDBID: t.IMDBID}, backed: map[string]bool{}}
 				entries[t.IMDBID] = e
 			}
 			if e.title.Name == "" || t.Links > e.title.Links {
@@ -175,13 +196,16 @@ func assemble(names []string, categories map[string]category, places map[string]
 			if !slices.Contains(e.categories, name) {
 				e.categories = append(e.categories, name)
 			}
+			if said.backed[[2]string{m.Page, name}] {
+				e.backed[name] = true
+			}
 		}
 	}
 	result.Skipped = slices.SortedFunc(maps.Values(skipped), func(a, b Skipped) int { return cmp.Compare(a.Page, b.Page) })
 
 	used := map[string]bool{}
 	for _, e := range entries {
-		e.categories = specific(e.categories, categories, places)
+		e.categories = specific(e.categories, e.backed, categories, places)
 		for _, name := range e.categories {
 			used[name] = true
 		}
@@ -193,10 +217,15 @@ func assemble(names []string, categories map[string]category, places map[string]
 	}
 	for _, id := range slices.Sorted(maps.Keys(entries)) {
 		e := entries[id]
+		// Sources are numbered in order of name, so this order is theirs too.
+		slices.Sort(e.categories)
+		backings := backingsOf(e.categories, e.backed, categories, places)
 		for _, name := range e.categories {
 			e.title.Sources = append(e.title.Sources, at[name])
 		}
-		slices.Sort(e.title.Sources)
+		if slices.ContainsFunc(backings, func(b shotin.Backing) bool { return b != shotin.Backed }) {
+			e.title.Backing = backings
+		}
 		result.Titles = append(result.Titles, e.title)
 	}
 	return result
@@ -222,15 +251,41 @@ func number(names []string, categories map[string]category, places map[string]pl
 	return h
 }
 
-// specific returns the categories whose place holds none of the others'.
-func specific(names []string, categories map[string]category, places map[string]place) []string {
-	holds := func(outer, inner string) bool {
-		return outer != inner && slices.Contains(places[inner].Within, outer) &&
-			!slices.Contains(places[outer].Within, inner)
+// holds reports whether one place lies around another.
+func holds(outer, inner string, places map[string]place) bool {
+	return outer != inner && slices.Contains(places[inner].Within, outer) &&
+		!slices.Contains(places[outer].Within, inner)
+}
+
+// backingsOf returns what a title's articles make of each of its categories.
+// One they do not back is elsewhere when they back another place that neither
+// holds it nor lies inside it.
+func backingsOf(names []string, backed map[string]bool, categories map[string]category,
+	places map[string]place) []shotin.Backing {
+	out := make([]shotin.Backing, len(names))
+	for i, name := range names {
+		if backed[name] {
+			continue
+		}
+		out[i] = shotin.Silent
+		here := categories[name].Place
+		if slices.ContainsFunc(names, func(other string) bool {
+			there := categories[other].Place
+			return backed[other] && there != here && !holds(there, here, places) && !holds(here, there, places)
+		}) {
+			out[i] = shotin.Elsewhere
+		}
 	}
+	return out
+}
+
+// specific returns the categories whose place holds none of the others'. A
+// backed one stays when only unbacked ones lie inside it.
+func specific(names []string, backed map[string]bool, categories map[string]category, places map[string]place) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
 		return slices.ContainsFunc(names, func(other string) bool {
-			return holds(categories[name].Place, categories[other].Place)
+			return (backed[other] || !backed[name]) &&
+				holds(categories[name].Place, categories[other].Place, places)
 		})
 	})
 }

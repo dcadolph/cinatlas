@@ -600,7 +600,11 @@ func TestAssembleDrops(t *testing.T) {
 		t.Errorf("titles mismatch (-want +got):\n%s", diff)
 	}
 	hsm := func(unconfirmed bool) []Film {
-		return []Film{{Title: "High School Musical", IMDBID: "tt0475293", Unconfirmed: unconfirmed}}
+		film := Film{Title: "High School Musical", IMDBID: "tt0475293"}
+		if unconfirmed {
+			film.Unconfirmed, film.Why, film.Item = true, DropSet, "Q1558"
+		}
+		return []Film{film}
 	}
 	places := []struct {
 		Item string
@@ -609,7 +613,7 @@ func TestAssembleDrops(t *testing.T) {
 		{Item: "Q30", Want: hsm(false)},
 		{Item: "Q1558", Want: hsm(true)},
 		{Item: "Q34"},
-		{Item: "Q220", Want: []Film{{Title: "Set Only", IMDBID: "tt7777777", Unconfirmed: true}}},
+		{Item: "Q220", Want: []Film{{Title: "Set Only", IMDBID: "tt7777777", Unconfirmed: true, Why: DropSet, Item: "Q220"}}},
 	}
 	for _, place := range places {
 		got := data.filmsAt([]string{place.Item})
@@ -701,7 +705,7 @@ func TestAssembleConfirmed(t *testing.T) {
 		Confirmed: map[string][]string{"tt0475293": {"Q34"}}, Item: "Q34",
 	}, { // Test 4: A pair for another title changes nothing.
 		Confirmed: map[string][]string{"tt0113277": {"Q220"}}, Item: "Q220",
-		Want: []Film{{Title: "Set Only", IMDBID: "tt7777777", Unconfirmed: true}},
+		Want: []Film{{Title: "Set Only", IMDBID: "tt7777777", Unconfirmed: true, Why: DropSet, Item: "Q220"}},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

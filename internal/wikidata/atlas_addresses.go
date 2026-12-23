@@ -19,7 +19,8 @@ type Address struct {
 	Name string
 	// Slug is the name as an address: "austin-texas".
 	Slug string
-	// Films counts the titles filmed within the place.
+	// Films counts the titles filmed within the place, without those whose
+	// articles name other places instead.
 	Films int
 }
 
@@ -62,7 +63,7 @@ func newAddressBook(d *atlasData) addressBook {
 		item := spot.Within[0]
 		name, rank := spotName(spot)
 		slug := fold.Slug(name)
-		films := len(d.places[item])
+		films := len(d.places[item]) - d.uncounted[item]
 		if slug == "" || films == 0 {
 			continue
 		}

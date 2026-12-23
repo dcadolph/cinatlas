@@ -30,6 +30,8 @@ type shotInTally struct {
 // Wikidata gave, so a title both know keeps its Wikidata name and fame. A
 // category place at or within a doubtful place takes the doubt out of drops.
 // One that is, or holds, a place the title already has for sure adds nothing.
+// A place its article does not back is added with that doubt, and one whose
+// article names other places instead settles no doubt.
 // Wrong pairs still win, since they apply when the copy is put together.
 func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, error) {
 	var tally shotInTally
@@ -67,18 +69,23 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 				return nil
 			}
 		}
-		added := map[string]bool{}
-		for _, si := range t.Sources {
+		best := map[string]shotin.Backing{}
+		var spots []string
+		for i, si := range t.Sources {
 			spot := head.Places[head.Sources[si].Place].Item
-			if added[spot] {
-				continue
+			if was, ok := best[spot]; !ok {
+				spots = append(spots, spot)
+				best[spot] = t.BackingOf(i)
+			} else {
+				best[spot] = min(was, t.BackingOf(i))
 			}
-			added[spot] = true
+		}
+		for _, spot := range spots {
 			covered := false
 			for _, i := range known {
 				row := p.films[i]
 				key := pairKey(row.film, row.spot)
-				if drops[key] == DropSet && placeIn(spot, p.ancestry[spot], []string{row.spot}) {
+				if drops[key] == DropSet && best[spot] != shotin.Elsewhere && placeIn(spot, p.ancestry[spot], []string{row.spot}) {
 					delete(drops, key)
 					tally.confirmed++
 				}
@@ -92,7 +99,8 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 				continue
 			}
 			tally.pairs++
-			p.films = append(p.films, pulledFilm{film: t.IMDBID, spot: spot, imdbID: t.IMDBID, links: t.Links})
+			p.films = append(p.films, pulledFilm{film: t.IMDBID, spot: spot, imdbID: t.IMDBID, links: t.Links,
+				doubt: backingDoubt(best[spot])})
 		}
 		p.filmLabels[t.IMDBID] = t.Name
 		if t.Year != 0 {
@@ -104,4 +112,16 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 		return tally, fmt.Errorf("shot-in categories: %w", err)
 	}
 	return tally, nil
+}
+
+// backingDoubt returns the doubt a category's place carries, empty when the
+// title's article backs it.
+func backingDoubt(b shotin.Backing) string {
+	switch b {
+	case shotin.Silent:
+		return DropCategory
+	case shotin.Elsewhere:
+		return DropElsewhere
+	}
+	return ""
 }

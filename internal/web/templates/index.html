@@ -94,7 +94,7 @@
       </div>
   {{end}}{{end}}
 
-  {{define "placeSource"}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from">{{source .Source .SourceURL}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">Wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{source .Source .SourceURL}}</em>{{end}}{{end}}
+  {{define "placeSource"}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="{{if .CategoryOnly}}The title's article does not mention it{{else}}See where this comes from{{end}}">{{source .Source .SourceURL}}{{if .CategoryOnly}} only{{end}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">Wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{source .Source .SourceURL}}</em>{{end}}{{end}}
 
   {{define "placeGroup"}}
           <li{{if .Inside}} class="loc-group"{{end}}>
@@ -660,6 +660,7 @@
       {{if .PlaceMovies}}
       <div class="shelf">
         {{range .PlaceMovies}}
+        {{if .CategoryURL}}<div class="shelf-cell">{{end}}
         {{if .TMDBID}}
         <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
         {{else}}
@@ -675,6 +676,7 @@
           </div>
           <span class="shelf-title">{{.Title}}</span>
         </a>
+        {{if .CategoryURL}}<a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="The title's article does not say it was shot here">Wikipedia category only ↗</a></div>{{end}}
         {{end}}
       </div>
       {{else}}

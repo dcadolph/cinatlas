@@ -1,12 +1,15 @@
 package locate
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 // TestAddStored checks a category's place links to its category when it is
@@ -37,3 +40,108 @@ func TestAddStored(t *testing.T) {
 		t.Error("the places passed in were changed")
 	}
 }
+
+// TestAddStoredMarked checks a place only a category records joins with its
+// mark, loses it when another source names the place, and keeps out neither a
+// backed place near it nor a backed country.
+func TestAddStoredMarked(t *testing.T) {
+	t.Parallel()
+	at := func(name string, lat, lon float64, marked, wide bool) model.Location {
+		loc := model.ResolvedLocation(name, CategorySource, lat, lon)
+		loc.CategoryOnly, loc.Wide = marked, wide
+		return loc
+	}
+	type kept struct {
+		Name   string
+		Marked bool
+	}
+	tests := []struct {
+		Known, Stored, Shot []model.Location
+		WantResult          []kept
+	}{{ // Test 0: Nothing else is known.
+		Stored: []model.Location{at("Dhaka", 23.8, 90.4, true, false)}, WantResult: []kept{{"Dhaka", true}},
+	}, { // Test 1: Wikidata has it too.
+		Known:      []model.Location{model.ResolvedLocation("Dhaka", "wikidata", 23.8, 90.4)},
+		Stored:     []model.Location{at("Dhaka", 23.8, 90.4, true, false)},
+		WantResult: []kept{{"Dhaka", false}},
+	}, { // Test 2: The live article backs it.
+		Stored:     []model.Location{at("Dhaka", 23.8, 90.4, true, false)},
+		Shot:       []model.Location{at("Dhaka", 23.8, 90.4, false, false)},
+		WantResult: []kept{{"Dhaka", false}},
+	}, { // Test 3: A backed town near a marked one, listed after it.
+		Stored:     []model.Location{at("Dhaka", 23.8, 90.4, true, false), at("Savar", 23.85, 90.27, false, false)},
+		WantResult: []kept{{"Savar", false}},
+	}, { // Test 4: A backed country beside a marked city.
+		Stored:     []model.Location{at("Paris", 48.9, 2.35, true, false), at("France", 46, 2, false, true)},
+		WantResult: []kept{{"Paris", true}, {"France", false}},
+	}, { // Test 5: A marked country beside a marked city adds nothing.
+		Stored:     []model.Location{at("Paris", 48.9, 2.35, true, false), at("Italy", 42, 12, true, true)},
+		WantResult: []kept{{"Paris", true}},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var got []kept
+			for _, loc := range addShotIn(addStored(test.Known, test.Stored), test.Shot) {
+				got = append(got, kept{loc.Name, loc.CategoryOnly})
+			}
+			if diff := cmp.Diff(test.WantResult, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestConfirmedMarked checks what the site shows unasked leaves out a place
+// only a category records, and does not move it to the story's places.
+func TestConfirmedMarked(t *testing.T) {
+	t.Parallel()
+	in := &Located{Filming: []model.Location{{Name: "Dhaka", CategoryOnly: true}, {Name: "Mumbai"}}}
+	want := &Located{Filming: []model.Location{{Name: "Mumbai"}}}
+	if diff := cmp.Diff(want, Confirmed(in)); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+	if len(in.Filming) != 2 {
+		t.Error("the places passed in were changed")
+	}
+}
+
+// TestAtMarked checks a place's list puts marked titles last in any order,
+// links their category, and leaves the contradicted ones out of its number.
+func TestAtMarked(t *testing.T) {
+	t.Parallel()
+	hits := []wikidata.Film{
+		{Title: "A", IMDBID: "tt1", Unconfirmed: true, Why: wikidata.DropElsewhere, Item: "Q1"},
+		{Title: "B", IMDBID: "tt2", Unconfirmed: true, Why: wikidata.DropCategory, Item: "Q1"},
+		{Title: "C", IMDBID: "tt3", Unconfirmed: true, Why: wikidata.DropSet, Item: "Q1"},
+		{Title: "D", IMDBID: "tt4"},
+	}
+	s := &Service{
+		places: wikidata.PlaceSearcherFunc(func(context.Context, string) ([]wikidata.Film, error) { return hits, nil }),
+		finder: noFinder{},
+		stored: func(string) []model.Location {
+			return []model.Location{{Item: "Q2", SourceURL: "other", CategoryOnly: true},
+				{Item: "Q1", SourceURL: "category", CategoryOnly: true}}
+		},
+	}
+	got, err := s.At(t.Context(), "Town", AtQuery{Limit: 9, Sort: SortAZ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, m := range got.Movies {
+		titles = append(titles, m.Title+" "+m.CategoryURL)
+	}
+	if diff := cmp.Diff([]string{"C ", "D ", "B category", "A category"}, titles); diff != "" {
+		t.Errorf("titles mismatch (-want +got):\n%s", diff)
+	}
+	if got.Total != 4 || got.Counted != 3 || got.Confirmed != 1 {
+		t.Errorf("total, counted, confirmed = %d, %d, %d, want 4, 3, 1", got.Total, got.Counted, got.Confirmed)
+	}
+}
+
+// noFinder knows no title.
+type noFinder struct{}
+
+// FindByIMDB finds nothing.
+func (noFinder) FindByIMDB(context.Context, string) (*model.Movie, error) { return nil, nil }

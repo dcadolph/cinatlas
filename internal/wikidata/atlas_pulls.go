@@ -25,6 +25,8 @@ type pulledFilm struct {
 	imdbID string
 	// links is the title's sitelink count.
 	links int
+	// doubt is why the row alone does not settle the place, empty when it does.
+	doubt string
 }
 
 // pulledSeries is the series an episode belongs to.

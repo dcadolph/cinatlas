@@ -114,12 +114,12 @@ func briefFact(m model.Movie) titleFact {
 }
 
 // placeNames names each place once, leaving out a country that only paid for
-// the title.
+// the title and a place only a category records.
 func placeNames(places []model.Location) []namedFact {
 	var out []namedFact
 	seen := map[string]bool{}
 	for _, l := range places {
-		if l.Name == "" || seen[l.Name] || l.Source == "country" {
+		if l.Name == "" || seen[l.Name] || l.Source == "country" || l.CategoryOnly {
 			continue
 		}
 		seen[l.Name] = true

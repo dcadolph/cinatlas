@@ -39,7 +39,7 @@ func (a *Atlas) PointsKnown() bool {
 // Around returns every title shot within km of a point, most famous first,
 // each with its nearest filming place. A country, a state, a county, or
 // anything else whose middle says little counts for nothing, and so does a
-// place that may be only where the story is set.
+// place no source confirms.
 func (a *Atlas) Around(lat, lon, km float64) []NearFilm {
 	data := a.loaded()
 	if data == nil {
@@ -64,7 +64,7 @@ func (a *Atlas) Around(lat, lon, km float64) []NearFilm {
 		nearest, found := int32(0), false
 		for _, si := range f.Spots {
 			d, ok := away[si]
-			if !ok || slices.Contains(unsure, si) || found && d >= away[nearest] {
+			if !ok || whyUnsure(unsure, si) != "" || found && d >= away[nearest] {
 				continue
 			}
 			nearest, found = si, true
@@ -94,7 +94,7 @@ func (a *Atlas) PrecisePlaces(imdbID string) (int, bool) {
 	n := 0
 	for _, si := range data.Films[at].Spots {
 		s := data.Spots[si]
-		if s.Label != "" && len(s.Within) > 0 && !tooWide(s.Within[0], s.Label) && !slices.Contains(unsure, si) {
+		if s.Label != "" && len(s.Within) > 0 && !tooWide(s.Within[0], s.Label) && whyUnsure(unsure, si) == "" {
 			n++
 		}
 	}
