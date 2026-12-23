@@ -20,6 +20,20 @@ import (
 // hanging.
 var ErrBusy = errors.New("throttle: host too busy")
 
+// BusyError is an ErrBusy that knows when the host's pause ends.
+type BusyError struct {
+	// Until is when the host may be asked again.
+	Until time.Time
+}
+
+// Error says how long the pause lasts.
+func (e *BusyError) Error() string {
+	return ErrBusy.Error() + " until " + e.Until.UTC().Format(time.RFC3339)
+}
+
+// Is reports that a BusyError is an ErrBusy.
+func (e *BusyError) Is(target error) bool { return target == ErrBusy }
+
 // Wikimedia asks API clients to keep requests few and in series, and answers
 // a burst with too many requests and a wait. These bound the throttle.
 const (
@@ -32,6 +46,9 @@ const (
 	// maxPause caps the pause a host may ask for, so a bad header cannot
 	// stall the client for long.
 	maxPause = time.Minute
+	// maxRetryAfter caps the seconds read from a header, so a huge number
+	// cannot overflow.
+	maxRetryAfter = 365 * 24 * 60 * 60
 	// attemptTimeout bounds one request once it holds a slot, so time spent
 	// queued never counts against it.
 	attemptTimeout = 20 * time.Second
@@ -60,6 +77,8 @@ type Throttle struct {
 	slots chan struct{}
 	// queueWait bounds the time a request waits before it is sent.
 	queueWait time.Duration
+	// maxPause caps the pause a host may ask for.
+	maxPause time.Duration
 	// mu guards resume.
 	mu sync.Mutex
 	// resume is the time the hosts last asked the client to wait until.
@@ -74,8 +93,29 @@ func New(base http.RoundTripper, hosts ...string) *Throttle {
 		panic("throttle: New: base transport required")
 	}
 	return &Throttle{
-		base: base, hosts: hosts, slots: make(chan struct{}, maxInFlight), queueWait: maxQueueWait,
+		base: base, hosts: hosts, slots: make(chan struct{}, maxInFlight),
+		queueWait: maxQueueWait, maxPause: maxPause,
 	}
+}
+
+// WithSlots lets n requests run at once. Call it before the first request.
+func (t *Throttle) WithSlots(n int) *Throttle {
+	t.slots = make(chan struct{}, max(1, n))
+	return t
+}
+
+// WithQueueWait bounds the time a request waits before it is sent. Call it
+// before the first request.
+func (t *Throttle) WithQueueWait(d time.Duration) *Throttle {
+	t.queueWait = d
+	return t
+}
+
+// WithMaxPause caps the pause a host may ask for. Call it before the first
+// request.
+func (t *Throttle) WithMaxPause(d time.Duration) *Throttle {
+	t.maxPause = d
+	return t
 }
 
 // RoundTrip waits for a slot and for any pause the hosts asked for, then
@@ -104,7 +144,7 @@ func (t *Throttle) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		if refused(resp.StatusCode) {
-			t.pause(pauseFor(resp.Header.Get("Retry-After")))
+			t.pause(min(PauseFor(resp.Header.Get("Retry-After")), t.maxPause))
 		}
 		if !refused(resp.StatusCode) || attempt == maxRetries {
 			resp.Body = &slotBody{ReadCloser: resp.Body, done: func() { cancel(); release() }}
@@ -148,7 +188,7 @@ func (t *Throttle) waitResume(ctx context.Context, giveUp time.Time) error {
 		return nil
 	}
 	if resume.After(giveUp) {
-		return ErrBusy
+		return &BusyError{Until: resume}
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -193,13 +233,15 @@ func (b *slotBody) Close() error {
 	return err
 }
 
-// pauseFor reads a Retry-After header given in seconds, capped at maxPause,
-// and falls back to defaultPause when it is missing or not a number of
-// seconds.
-func pauseFor(header string) time.Duration {
-	secs, err := strconv.Atoi(strings.TrimSpace(header))
-	if err != nil || secs < 0 {
-		return defaultPause
+// PauseFor reads a Retry-After header, given in seconds or as a date, and
+// falls back to a second when it is missing or neither.
+func PauseFor(header string) time.Duration {
+	header = strings.TrimSpace(header)
+	if secs, err := strconv.Atoi(header); err == nil && secs >= 0 {
+		return time.Duration(min(secs, maxRetryAfter)) * time.Second
 	}
-	return min(time.Duration(secs)*time.Second, maxPause)
+	if at, err := http.ParseTime(header); err == nil {
+		return max(0, time.Until(at))
+	}
+	return defaultPause
 }

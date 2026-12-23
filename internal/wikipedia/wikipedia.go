@@ -33,7 +33,7 @@ var ErrRequest = errors.New("wikipedia: request failed")
 const defaultEndpoint = "https://en.wikipedia.org/w/api.php"
 
 // userAgent identifies cinatlas to the API, which Wikimedia asks of clients.
-const userAgent = "cinatlas/0.1 (https://github.com/dcadolph/cinatlas)"
+const userAgent = "cinatlas/1.0 (https://cinatlas.com)"
 
 // maxPlaceTitles caps one coordinate batch, the API limit for normal clients.
 const maxPlaceTitles = 50

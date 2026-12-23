@@ -37,9 +37,20 @@ const wikimediaCacheTTL = 7 * 24 * time.Hour
 // Wikipedia does.
 const wikidataHost = "www.wikidata.org"
 
+// commonsHost is the Wikimedia Commons host, which place photos come from.
+const commonsHost = "commons.wikimedia.org"
+
+const (
+	// commonsQueueWait is how long a photo lookup queues. A page is better
+	// drawn without its photo than held up by one.
+	commonsQueueWait = 3 * time.Second
+	// commonsMaxPause caps the pause Commons may ask for.
+	commonsMaxPause = 24 * time.Hour
+)
+
 // wikimediaHosts are the Wikimedia API hosts the app reads.
 var wikimediaHosts = []string{
-	wikipedia.Host, "query.wikidata.org", wikidataHost, "commons.wikimedia.org",
+	wikipedia.Host, "query.wikidata.org", wikidataHost, commonsHost,
 }
 
 // watchCacheTTL is how long cached streaming availability stays fresh. It is
@@ -77,12 +88,15 @@ const directTimeout = 2 * time.Minute
 // installed, and a client over the same throttles without the cache, for
 // bulk reads that would only crowd it. Wikipedia and Wikidata each get their
 // own throttle under the cache, so only requests the cache cannot answer wait
-// for a slot, and a pause one asks for leaves the other alone. Every refusal
+// for a slot, and a pause one asks for leaves the other alone. Commons is asked
+// one question at a time and given the whole wait it asks for. Every refusal
 // from any source is logged beneath them.
 func newHTTPClients(opt options) (*http.Client, *http.Client) {
 	log := logutil.New(opt.LogLevel)
 	refusals := refusalLog{base: http.DefaultTransport, log: log}
-	throttled := throttle.New(throttle.New(refusals, wikipedia.Hosts), wikidataHost)
+	commons := throttle.New(refusals, commonsHost).
+		WithSlots(1).WithQueueWait(commonsQueueWait).WithMaxPause(commonsMaxPause)
+	throttled := throttle.New(throttle.New(commons, wikipedia.Hosts), wikidataHost)
 	opts := []httpcache.Option{
 		httpcache.WithRefresh(opt.Refresh), httpcache.WithMaxBytes(cacheMaxBytes()),
 		httpcache.WithMinFree(cacheMinFree), httpcache.WithLogger(log),

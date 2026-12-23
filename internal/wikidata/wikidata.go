@@ -21,6 +21,19 @@ import (
 // ErrRequest reports a failed or non-success query.
 var ErrRequest = errors.New("wikidata: request failed")
 
+// RefusedError reports a source that asked the client to come back later.
+type RefusedError struct {
+	// Status is the answer's HTTP status.
+	Status int
+	// Wait is how long the source asked for.
+	Wait time.Duration
+}
+
+// Error names the status and the wait.
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("status %d: asked to wait %s", e.Status, e.Wait)
+}
+
 // ErrLowMemory indicates a refresh stopped because the machine had too little
 // memory left.
 var ErrLowMemory = errors.New("wikidata: low on memory")
@@ -39,7 +52,7 @@ const defaultCommonsEndpoint = "https://commons.wikimedia.org/w/api.php"
 const maxPlaceCandidates = 5
 
 // userAgent identifies cinatlas to the query service, which the service asks of clients.
-const userAgent = "cinatlas/0.1 (https://github.com/dcadolph/cinatlas)"
+const userAgent = "cinatlas/1.0 (https://cinatlas.com)"
 
 // labelLanguages is the label service language list. Wikidata keeps a name
 // that reads the same in every language under mul and drops the English copy,

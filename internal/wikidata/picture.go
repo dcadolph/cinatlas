@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/dcadolph/cinatlas/internal/throttle"
 )
 
 // pictureWidth is the width, in pixels, of a place photo sized for a
@@ -295,6 +297,10 @@ func (c *HTTPClient) getJSON(ctx context.Context, endpoint string, params url.Va
 		return fmt.Errorf("%w: %w", ErrRequest, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		return fmt.Errorf("%w: %w", ErrRequest,
+			&RefusedError{Status: resp.StatusCode, Wait: throttle.PauseFor(resp.Header.Get("Retry-After"))})
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)
 	}

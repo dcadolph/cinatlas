@@ -333,19 +333,19 @@ func TestPauseFor(t *testing.T) {
 	}{{ // Test 0: Seconds are honored.
 		In: "27", WantResult: 27 * time.Second,
 	}, { // Test 1: A long wait is capped.
-		In: "600", WantResult: maxPause,
+		In: "600", WantResult: 10 * time.Minute,
 	}, { // Test 2: A missing header falls back.
 		In: "", WantResult: defaultPause,
-	}, { // Test 3: A date form falls back.
-		In: "Wed, 21 Oct 2026 07:28:00 GMT", WantResult: defaultPause,
+	}, { // Test 3: A date already past asks for no wait.
+		In: "Wed, 21 Oct 2026 07:28:00 GMT", WantResult: 0,
 	}, { // Test 4: A negative number falls back.
 		In: "-3", WantResult: defaultPause,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			if got := pauseFor(test.In); got != test.WantResult {
-				t.Errorf("pauseFor(%q) = %v, want %v", test.In, got, test.WantResult)
+			if got := PauseFor(test.In); got != test.WantResult {
+				t.Errorf("PauseFor(%q) = %v, want %v", test.In, got, test.WantResult)
 			}
 		})
 	}
@@ -377,5 +377,33 @@ func TestCovers(t *testing.T) {
 				t.Errorf("covers(%q) = %v, want %v", test.Host, got, test.Want)
 			}
 		})
+	}
+}
+
+// TestThrottleNamesPauseEnd checks a host's long pause is kept whole when the
+// throttle allows it, and that the caller is told when it ends.
+func TestThrottleNamesPauseEnd(t *testing.T) {
+	t.Parallel()
+	for maxPause, want := range map[time.Duration]time.Duration{24 * time.Hour: time.Hour, time.Minute: time.Minute} {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", "3600")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		t.Cleanup(srv.Close)
+		throttle := New(srv.Client().Transport, srv.Listener.Addr().String()).
+			WithSlots(1).WithQueueWait(time.Second).WithMaxPause(maxPause)
+		_, err := fetch(context.Background(), &http.Client{Transport: throttle}, srv.URL)
+		var busy *BusyError
+		if !errors.As(err, &busy) || !errors.Is(err, ErrBusy) {
+			t.Fatalf("error = %v, want a BusyError", err)
+		}
+		if got := time.Until(busy.Until); got > want || got < want-10*time.Second {
+			t.Errorf("pause ends in %v, want %v", got, want)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Errorf("host saw %d requests, want 1", got)
+		}
 	}
 }
