@@ -11,8 +11,10 @@ primary_region = "dfw"
   # lookups minutes after they were stored.
   CINATLAS_CACHE_MAX_MB = "2048"
   # The runtime collects harder as the heap nears this, so a busy moment
-  # never takes the memory the system and its disk cache need.
-  GOMEMLIMIT = "320MiB"
+  # never takes the memory the system and its disk cache need. About 80 MB is
+  # in use at the height of a refresh, and the rest of what a higher limit
+  # allows is garbage.
+  GOMEMLIMIT = "160MiB"
 
 # The response cache lives on a volume so it survives deploys. On the
 # machine's own disk every deploy emptied it, and every title went cold.
