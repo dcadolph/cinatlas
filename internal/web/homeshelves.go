@@ -25,6 +25,10 @@ const (
 	// surprisePool is how many of the best known proven films the surprise
 	// shelf draws from.
 	surprisePool = 120
+	// surpriseKM is how far apart a surprise film's two places are at least.
+	// The data takes hand-read pairs from 30 km, but a near swap surprises
+	// nobody.
+	surpriseKM = 50
 	// personSlot indexes the person prompt pool.
 	personSlot = 3
 )
@@ -292,8 +296,8 @@ func (s *Server) shelfPeople(ctx context.Context, entries []promptEntry) []model
 }
 
 // surpriseCandidates returns the films the day's surprise shelf is picked
-// from: the surprisePool most voted with a proven stand-in, in the order a
-// hash of the day and the title gives.
+// from: the surprisePool most voted with a proven stand-in at least surpriseKM
+// from the place it played, in the order a hash of the day and the title gives.
 func (s *Server) surpriseCandidates(day string) []model.Movie {
 	type ranked struct {
 		movie model.Movie
@@ -305,7 +309,7 @@ func (s *Server) surpriseCandidates(day string) []model.Movie {
 		if len(pool) == surprisePool {
 			break
 		}
-		if p.Media == model.MediaTV || seen[p.IMDBID] {
+		if p.Media == model.MediaTV || p.KM < surpriseKM || seen[p.IMDBID] {
 			continue
 		}
 		seen[p.IMDBID] = true

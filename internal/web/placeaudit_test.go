@@ -423,7 +423,8 @@ func TestShelfSurpriseSettled(t *testing.T) {
 }
 
 // TestSurpriseCandidates checks the shelf draws each proven film once, never
-// a series, in an order that turns with the day.
+// a series or a film whose places are near each other, in an order that turns
+// with the day.
 func TestSurpriseCandidates(t *testing.T) {
 	t.Parallel()
 	data := heatStands()
@@ -433,7 +434,9 @@ func TestSurpriseCandidates(t *testing.T) {
 			Title: "Film", Shot: "Q172", Story: "Q1297"})
 	}
 	data.Entries = append(data.Entries, data.Entries[0],
-		standins.Entry{IMDBID: "tt99", TMDBID: 99, Title: "Show", Media: model.MediaTV, Shot: "Q172", Story: "Q1297"})
+		standins.Entry{IMDBID: "tt99", TMDBID: 99, Title: "Show", Media: model.MediaTV, Shot: "Q172", Story: "Q1297"},
+		standins.Entry{IMDBID: "tt98", TMDBID: 98, Title: "Near", Shot: "Q172", Story: "Q98"})
+	data.Places = append(data.Places, standins.Place{Item: "Q98", Name: "Near Toronto", Lat: 44, Lon: -79.4})
 	s := newTestServer(t)
 	s.stands = testStands(t, data)
 	first, again, next := s.surpriseCandidates("d1"), s.surpriseCandidates("d1"), s.surpriseCandidates("d2")
