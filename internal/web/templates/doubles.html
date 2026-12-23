@@ -26,13 +26,13 @@
     <h1 class="find-head">The great fakes</h1>
     <p class="find-sub">The film says one place. The camera was in another. Each of these is backed by a source.</p>
     <div class="fakes">
-      {{range .Doubles}}
+      {{range .Fakes}}
       <article class="fake">
         <div class="fake-posters">
           {{range $i, $t := .Titles}}{{if and (lt $i 3) .Poster}}<img src="{{.Poster}}" alt="" loading="lazy">{{end}}{{end}}
         </div>
         <div class="fake-text">
-        <h3 class="fake-pair"><a href="/doubles?q={{.Shot.Name}}">{{.Shot.Name}}</a> as <a href="/doubles?q={{.Story.Name}}&amp;reverse=1">{{.Story.Name}}</a></h3>
+        <h3 class="fake-pair">{{if .ShotLinked}}<a href="/doubles?q={{.Shot.Name}}">{{.Shot.Name}}</a>{{else}}{{.Shot.Name}}{{end}} as {{if .StoryLinked}}<a href="/doubles?q={{.Story.Name}}&amp;reverse=1">{{.Story.Name}}</a>{{else}}{{.Story.Name}}{{end}}</h3>
         <p class="fake-titles">{{range $i, $t := .Titles}}{{if lt $i 3}}{{if $i}}, {{end}}<a href="/{{if .Media}}tv{{else}}movie{{end}}?imdb={{.IMDBID}}">{{.Title}}</a>{{end}}{{end}}</p>
         <p class="stand-meta">{{km .KM}} apart</p>
         </div>

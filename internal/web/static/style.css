@@ -987,6 +987,8 @@ h2::after {
 
 .map-more { margin: 10px 0 14px; font-size: 14px; color: var(--dim); }
 
+.loc-help { margin: 14px 0 0; font-size: 13px; color: var(--dim); }
+
 .loc-name { font-weight: 600; }
 .loc-name::before { content: "📍 "; }
 .loc-links { display: flex; gap: 14px; font-size: 13px; white-space: nowrap; }

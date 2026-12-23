@@ -1,6 +1,9 @@
 package web
 
 import (
+	"strings"
+
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -51,4 +54,25 @@ func (w widePlaces) Lead() string {
 		return "Only a wide area is recorded:"
 	}
 	return "Only wide areas are recorded:"
+}
+
+// sourceLabel names where a place's record comes from, by its source and the
+// page that source links.
+func sourceLabel(source, link string) string {
+	switch source {
+	case "wikidata":
+		return "Wikidata"
+	case "wikipedia":
+		// A stand-in rests on its whole article, and any other place on the
+		// section its link opens.
+		if !strings.Contains(link, "#") {
+			return "Wikipedia"
+		}
+		return "Wikipedia filming section"
+	case locate.CategorySource:
+		return "Wikipedia category"
+	case "country":
+		return "Country that made it"
+	}
+	return source
 }

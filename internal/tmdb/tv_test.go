@@ -132,3 +132,19 @@ func TestWatchProvidersSeries(t *testing.T) {
 		t.Errorf("WatchProviders\n got %+v\nwant %+v", got, want)
 	}
 }
+
+// TestIMDBID checks a series is asked for as a series and an id TMDB lacks
+// comes back empty.
+func TestIMDBID(t *testing.T) {
+	t.Parallel()
+	c := newClient(t, newServer(t, map[string]string{
+		"/tv/1396/external_ids": `{"id":1396,"imdb_id":"tt0903747"}`,
+		"/movie/7/external_ids": `{"id":7,"imdb_id":null}`,
+	}))
+	if id, err := c.IMDBID(context.Background(), model.MediaTV, 1396); err != nil || id != "tt0903747" {
+		t.Errorf("series id = %q, %v", id, err)
+	}
+	if id, err := c.IMDBID(context.Background(), "", 7); err != nil || id != "" {
+		t.Errorf("missing id = %q, %v", id, err)
+	}
+}

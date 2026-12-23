@@ -424,6 +424,16 @@ func (c *HTTPClient) FindByIMDB(ctx context.Context, imdbID string) (*model.Movi
 	return &movie, nil
 }
 
+// IMDBID returns the IMDB id of the film or, for model.MediaTV, the series
+// with the given TMDB id, empty when TMDB records none.
+func (c *HTTPClient) IMDBID(ctx context.Context, media string, id int) (string, error) {
+	var out externalIDsDTO
+	if err := c.get(ctx, titlePath(media, id)+"/external_ids", nil, &out); err != nil {
+		return "", err
+	}
+	return out.IMDBID, nil
+}
+
 // SearchPerson returns people matching the query, best match first.
 func (c *HTTPClient) SearchPerson(ctx context.Context, query string) ([]model.Person, error) {
 	var out struct {

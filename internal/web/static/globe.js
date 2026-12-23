@@ -1685,6 +1685,7 @@
     }
     flat.show(entries.filter(function (entry) { return entry.match; }).map(function (entry) { return entry.pin; }));
     report(countEl, data, shown);
+    listUnplaced(data.unplaced);
   }
 
   // report writes the pin and film tallies into the count line.
@@ -1694,11 +1695,11 @@
     }
     if (!data.pins || data.pins.length === 0) {
       countEl.textContent = data.pending ? "Looking up filming places…" :
-        "None of these titles has an exact filming place on record yet.";
+        "None of these titles has an exact filming place on record yet." + tvNote(data);
       return;
     }
     var from = data.resolved === data.titles ? data.titles : data.resolved + " of " + data.titles;
-    var msg = data.pins.length + " pins from " + from + " titles";
+    var msg = data.pins.length + (data.pins.length === 1 ? " pin from " : " pins from ") + from + " titles";
     if (shown < data.pins.length) {
       msg = "Showing " + shown + " of " + msg;
     }
@@ -1706,9 +1707,37 @@
       msg += " · " + data.pending + " still loading";
     }
     if (data.thin) {
-      msg += ". Records come from Wikidata and Wikipedia and are thin for this person.";
+      msg += ". Records come from Wikidata and Wikipedia and are thin for this person." + tvNote(data);
     }
     countEl.textContent = msg;
+  }
+
+  // tvNote says why a career spent on series has few pins.
+  function tvNote(data) {
+    return data.mostlyTv ? " Mostly TV, and TV filming places are rarely recorded." : "";
+  }
+
+  // listUnplaced names the titles a thin globe has no pin for, so a long career
+  // does not look like an empty one.
+  function listUnplaced(titles) {
+    var box = mount.querySelector(".globe-unplaced");
+    if (!box) {
+      return;
+    }
+    var list = box.querySelector("ul");
+    list.textContent = "";
+    (titles || []).forEach(function (t) {
+      var item = document.createElement("li");
+      var link = document.createElement("a");
+      link.href = t.url;
+      link.textContent = t.title;
+      item.appendChild(link);
+      if (t.year) {
+        item.appendChild(document.createTextNode(" " + t.year));
+      }
+      list.appendChild(item);
+    });
+    box.hidden = !list.firstChild;
   }
 
   // noPinsNote says a title has no pins to show.

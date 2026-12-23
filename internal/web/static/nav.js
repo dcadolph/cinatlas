@@ -6,7 +6,7 @@
 
   var path = location.pathname === "/search" ? "/" : location.pathname;
   document.querySelectorAll(".site-nav a, .nav-explore a").forEach(function (a) {
-    if (a.getAttribute("href") === path) {
+    if (a.getAttribute("href").split("#")[0] === path) {
       a.setAttribute("aria-current", "page");
     }
   });

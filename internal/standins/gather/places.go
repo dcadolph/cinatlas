@@ -24,7 +24,7 @@ const (
 	placesBatch = 200
 	// sameCityKM is how near a setting may be to a filming place and still be
 	// that place playing itself.
-	sameCityKM = 30
+	sameCityKM = 50
 )
 
 // countryClasses are the classes of whole countries. A shoot recorded only as

@@ -399,6 +399,8 @@ type atlasData struct {
 	// unconfirmedFor maps an IMDB id to its unconfirmed spots, as indexes
 	// into Spots.
 	unconfirmedFor map[string][]int32
+	// filmAt maps an IMDB id to its place in Films.
+	filmAt map[string]int32
 	// addresses finds places by the address of their page.
 	addresses addressBook
 }
@@ -478,6 +480,10 @@ func (d *atlasData) index() {
 		for _, place := range d.Spots[drop.Spot].Within {
 			d.droppedAt[place] = append(d.droppedAt[place], i)
 		}
+	}
+	d.filmAt = make(map[string]int32, len(d.Films))
+	for i, f := range d.Films {
+		d.filmAt[f.IMDBID] = int32(i) //nolint:gosec // Far below the limit.
 	}
 	d.unconfirmedFor = map[string][]int32{}
 	for _, u := range d.Unconfirmed {

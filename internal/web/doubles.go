@@ -3,6 +3,8 @@ package web
 import (
 	"fmt"
 	"net/http"
+
+	"github.com/dcadolph/cinatlas/internal/standins"
 )
 
 // maxDoublesPairs is how many proven stand-ins, and how many unconfirmed
@@ -11,6 +13,29 @@ const maxDoublesPairs = 24
 
 // greatFakes is how many stand-ins open the page before a place is named.
 const greatFakes = 12
+
+// fake is one of the great stand-ins, and which of its two places have a
+// stand-ins page worth opening.
+type fake struct {
+	standins.Double
+	// ShotLinked reports that enough is proven of what the filming place played.
+	ShotLinked bool
+	// StoryLinked reports that enough is proven of what played the story's place.
+	StoryLinked bool
+}
+
+// fakes returns the stand-ins that open the page.
+func (s *Server) fakes() []fake {
+	great := s.stands.Great(greatFakes)
+	out := make([]fake, len(great))
+	for i, d := range great {
+		out[i] = fake{Double: d,
+			ShotLinked:  standInsMeetFloor(s.stands.Count(d.Shot.Name, false)),
+			StoryLinked: standInsMeetFloor(s.stands.Count(d.Story.Name, true)),
+		}
+	}
+	return out
+}
 
 // handleDoubles answers the stand-ins page: what a named place has pretended
 // to be, or with reverse set, what has pretended to be it. The proven pairs
@@ -22,7 +47,7 @@ func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
 	reverse := r.URL.Query().Get("reverse") != ""
 	data := pageData{Query: query, Reverse: reverse}
 	if query == "" {
-		data.Doubles = s.stands.Great(greatFakes)
+		data.Fakes = s.fakes()
 		s.render(w, http.StatusOK, "doubles.html", data)
 		return
 	}

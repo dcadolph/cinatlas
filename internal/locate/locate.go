@@ -28,6 +28,8 @@ const findWorkers = 6
 
 // Located holds the merged place facts for one film.
 type Located struct {
+	// Item is the title's Wikidata item id, empty when unknown.
+	Item string
 	// Filming lists where the film shot, resolved pins first.
 	Filming []model.Location
 	// SetIn lists where the story takes place.
@@ -373,7 +375,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if len(merged) > maxLocations {
 		merged = merged[:maxLocations]
 	}
-	return &Located{Filming: merged, SetIn: facts.SetIn, Partial: partial, Mixed: facts.Mixed}, nil
+	return &Located{Item: facts.Item, Filming: merged, SetIn: facts.SetIn, Partial: partial, Mixed: facts.Mixed}, nil
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such

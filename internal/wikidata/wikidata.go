@@ -66,6 +66,8 @@ func bareID(label string) bool {
 
 // Result holds every place fact one film resolves to.
 type Result struct {
+	// Item is the title's own item id, empty when Wikidata has no fact on it.
+	Item string
 	// Filming lists filming locations.
 	Filming []model.Location
 	// SetIn lists narrative settings.
@@ -418,6 +420,9 @@ func (r sparqlResponse) result() *Result {
 	out := &Result{}
 	seen := map[string]bool{}
 	for _, row := range r.Results.Bindings {
+		if film := itemID(row["film"].Value); out.Item == "" && bareID(film) {
+			out.Item = film
+		}
 		if out.ArticleTitle == "" {
 			out.ArticleTitle = articleTitle(row["article"].Value)
 		}

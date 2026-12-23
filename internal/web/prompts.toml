@@ -338,7 +338,6 @@ proven_standins = [
   { title = "tt0831387", place = "Q24639", story = "Q1490", reason = "Vancouver played Tokyo.", article = "https://en.wikipedia.org/wiki/Godzilla_(2014_film)" },
   { title = "tt0831387", place = "Q24639", story = "Q62", reason = "Vancouver played San Francisco.", article = "https://en.wikipedia.org/wiki/Godzilla_(2014_film)" },
   { title = "tt0831387", place = "Q24639", story = "Q928", reason = "Vancouver played Philippines.", article = "https://en.wikipedia.org/wiki/Godzilla_(2014_film)" },
-  { title = "tt0948470", place = "Q8024714", story = "Q1202211", reason = "Windsor Terrace, Brooklyn played Forest Hills, Queens.", article = "https://en.wikipedia.org/wiki/The_Amazing_Spider-Man_(film)" },
   { title = "tt0974554", place = "Q24639", story = "Q60", reason = "Vancouver played New York City.", article = "https://en.wikipedia.org/wiki/Elegy_(film)" },
   { title = "tt10048342", place = "Q64", story = "Q1489", reason = "Berlin played Mexico City.", article = "https://en.wikipedia.org/wiki/The_Queen%27s_Gambit_(miniseries)" },
   { title = "tt10048342", place = "Q64", story = "Q23768", reason = "Berlin played Las Vegas.", article = "https://en.wikipedia.org/wiki/The_Queen%27s_Gambit_(miniseries)" },

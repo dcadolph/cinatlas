@@ -94,7 +94,7 @@
       </div>
   {{end}}{{end}}
 
-  {{define "placeSource"}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from, on {{if eq .Source "wikidata" "country"}}Wikidata{{else}}Wikipedia{{end}}">{{.Source}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}{{end}}
+  {{define "placeSource"}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from">{{source .Source .SourceURL}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">Wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{source .Source .SourceURL}}</em>{{end}}{{end}}
 
   {{define "placeGroup"}}
           <li{{if .Inside}} class="loc-group"{{end}}>
@@ -351,6 +351,11 @@
       <p class="muted">No filming places on record for this one yet.
         {{if .IMDBLocationsURL}}<a href="{{.IMDBLocationsURL}}">Check IMDB filming locations ↗</a>{{end}}
       </p>
+      {{end}}
+
+      {{if and .WikidataURL (or $.Places (not .Animated))}}
+      <p class="loc-help">Places come from Wikidata and Wikipedia. Missing one?
+        <a href="{{.WikidataURL}}" target="_blank" rel="noopener">Add a filming location on Wikidata&nbsp;↗</a></p>
       {{end}}
 
       {{if .StandIns}}

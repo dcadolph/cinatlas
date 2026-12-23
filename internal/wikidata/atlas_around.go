@@ -79,6 +79,28 @@ func (a *Atlas) Around(lat, lon, km float64) []NearFilm {
 	return out
 }
 
+// PrecisePlaces counts a title's filming places smaller than a state, without
+// the ones no source confirms. It reports false while no copy is loaded.
+func (a *Atlas) PrecisePlaces(imdbID string) (int, bool) {
+	data := a.loaded()
+	if data == nil {
+		return 0, false
+	}
+	at, ok := data.filmAt[imdbID]
+	if !ok {
+		return 0, true
+	}
+	unsure := data.unconfirmedFor[imdbID]
+	n := 0
+	for _, si := range data.Films[at].Spots {
+		s := data.Spots[si]
+		if s.Label != "" && len(s.Within) > 0 && !tooWide(s.Within[0], s.Label) && !slices.Contains(unsure, si) {
+			n++
+		}
+	}
+	return n, true
+}
+
 // PlacesAround returns up to n places within km of a point that have at
 // least atLeast titles, most filmed first, under Nearby's rules.
 func (a *Atlas) PlacesAround(lat, lon, km float64, atLeast, n int) []NearPlace {

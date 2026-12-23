@@ -177,9 +177,13 @@ func (c *HTTPClient) holders(ctx context.Context, ids []string) (map[string]bool
 // request well inside URL length limits.
 const evidenceBatch = 150
 
-// sameCityKM is how near a setting must be to the shooting place for the shoot
-// to count as that setting playing itself.
+// sameCityKM is how near a place must be to the best known one of its name to
+// count as the same place.
 const sameCityKM = 30
+
+// playedItselfKM is how near a setting must be to the shooting place for the
+// shoot to count as that setting playing itself.
+const playedItselfKM = 50
 
 // regionKM is how far apart a film's settings may lie and still count as one
 // region, such as New York City and the New Jersey shore.
@@ -291,13 +295,13 @@ func (e evidence) holds(a, b string) bool {
 
 // playsItself reports whether one of the film's own settings explains a shoot
 // at shot: the shooting place is a setting, sits inside one, holds one, or lies
-// within sameCityKM of one.
+// within playedItselfKM of one.
 func (e evidence) playsItself(film, shot, shotCoord string) bool {
 	for _, st := range e.settings[film] {
 		if st.id == shot || e.admin[shot][st.id] || e.admin[st.id][shot] {
 			return true
 		}
-		if km := haversine(shotCoord, st.coord); km > 0 && km < sameCityKM {
+		if km := haversine(shotCoord, st.coord); km > 0 && km < playedItselfKM {
 			return true
 		}
 	}

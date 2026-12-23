@@ -57,6 +57,9 @@ type Movie struct {
 	PosterURL string `json:"posterUrl,omitempty"`
 	// BackdropURL is the wide backdrop image, empty when none exists.
 	BackdropURL string `json:"backdropUrl,omitempty"`
+	// WikidataURL links the filming places of the title's Wikidata entry, where
+	// anyone can add one. It is empty when the entry is unknown.
+	WikidataURL string `json:"wikidataUrl,omitempty"`
 	// Animated reports that the title is drawn rather than shot, so it has no
 	// filming places beyond the ones its own article names.
 	Animated bool `json:"animated,omitempty"`

@@ -54,6 +54,14 @@ func TestAround(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
+	for id, want := range map[string]int{"tt1": 2, "tt3": 1, "tt4": 0, "tt9": 0} {
+		if n, known := a.PrecisePlaces(id); n != want || !known {
+			t.Errorf("PrecisePlaces(%s) = %d, %v, want %d", id, n, known, want)
+		}
+	}
+	if _, known := NewAtlas(New()).PrecisePlaces("tt1"); known {
+		t.Error("precise places are known before a copy loads")
+	}
 	if got := a.Around(-60, 10, 250); got != nil {
 		t.Errorf("an empty sea has %v", got)
 	}

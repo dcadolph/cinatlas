@@ -104,6 +104,9 @@ type Server struct {
 	// countries maps places to countries for the person prompt check, nil
 	// until UseCountries sets it.
 	countries CountryFinder
+	// placeCounter counts a title's precise places for the more-like-this row,
+	// nil to keep the order TMDB gives.
+	placeCounter PlaceCounter
 	// drops names the filming places the atlas left out of a title, nil to
 	// leave every title's places as its sources give them.
 	drops DropFinder
@@ -163,6 +166,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"km":        model.FormatKM,
 		"count":     model.FormatCount,
 		"services":  eachService,
+		"source":    sourceLabel,
 		"add":       func(a, b int) int { return a + b },
 		"sub":       func(a, b int) int { return a - b },
 	}).ParseFS(siteFS, "templates/*.html")
@@ -352,6 +356,8 @@ type pageData struct {
 	PlacePrev, PlaceNext string
 	// Doubles are the proven stand-ins for the doubles page.
 	Doubles []standins.Double
+	// Fakes are the stand-ins that open the doubles page.
+	Fakes []fake
 	// Stands are the pairings no article confirms, for the doubles page.
 	Stands []wikidata.Stand
 	// Reverse reports that the doubles page is answering the flipped
@@ -718,17 +724,18 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	}
 	flat := make(chan bool, 1)
 	go func() { flat <- s.nestPlaces(ctx, title) }()
+	unsorted := false
 	if recs, err := similar(ctx, title.TMDBID); err != nil {
 		s.log.Error("recommendations fetch failed", "media", media, "id", title.TMDBID, "err", err)
 	} else {
-		data.Similar = recs[:min(len(recs), maxSimilar)]
+		data.Similar, unsorted = s.mappedFirst(ctx, recs)
 	}
 	if regions, err := s.tmdb.WatchRegions(ctx); err != nil {
 		s.log.Error("watch regions fetch failed", "err", err)
 	} else {
 		data.Regions = regions
 	}
-	partial = <-flat || partial
+	partial = <-flat || partial || unsorted
 	// A page missing streaming facts or places a failed source left out is
 	// never stored, so the next visit can fill them in.
 	if title.WatchUnknown || partial {
@@ -765,6 +772,9 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 		return true
 	}
 	movie.SetIn = located.SetIn
+	if located.Item != "" {
+		movie.WikidataURL = "https://www.wikidata.org/wiki/" + located.Item + "#P915"
+	}
 	movie.Animated = animated(movie.Genres, located)
 	movie.Locations = located.Filming
 	if len(located.Unconfirmed) > 0 {
@@ -1292,6 +1302,10 @@ type pinsResponse struct {
 	Truncated bool `json:"truncated"`
 	// Thin reports that every title was looked up and too few have a place.
 	Thin bool `json:"thin"`
+	// Unplaced lists the titles with no pin on a thin globe.
+	Unplaced []unplacedTitle `json:"unplaced,omitempty"`
+	// MostlyTV reports that more than half the titles of a thin globe are series.
+	MostlyTV bool `json:"mostlyTv,omitempty"`
 	// Pending counts the titles still being looked up when the answer went out.
 	Pending int `json:"pending"`
 }
@@ -1472,14 +1486,19 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	// globe can be traced from the browser without server access.
 	w.Header().Set("Server-Timing", fmt.Sprintf("person;dur=%d, pins;dur=%d",
 		fetched.Sub(start).Milliseconds(), time.Since(fetched).Milliseconds()))
-	s.writeJSON(w, pinsResponse{
+	thin := tally.Pending+tally.Partial == 0 && personThin(tally.Resolved, len(credits))
+	answer := pinsResponse{
 		Pins:      tally.Pins,
 		Titles:    len(credits),
 		Resolved:  tally.Resolved,
 		Truncated: truncated,
-		Thin:      tally.Pending+tally.Partial == 0 && personThin(tally.Resolved, len(credits)),
+		Thin:      thin,
 		Pending:   tally.Pending,
-	})
+	}
+	if thin {
+		answer.Unplaced, answer.MostlyTV = unplacedTitles(tally.Unplaced), mostlyTV(credits)
+	}
+	s.writeJSON(w, answer)
 }
 
 // personGlobeCredits keeps a person's film and series credits, most famous
@@ -1522,6 +1541,8 @@ type pinTally struct {
 	Pending int
 	// Partial counts the finished titles a failed source may have left short.
 	Partial int
+	// Unplaced lists the finished titles that produced no pin.
+	Unplaced []model.Credit
 }
 
 // resolveCreditPins looks up filming locations for each credit concurrently
@@ -1587,6 +1608,8 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 		if len(r) > 0 {
 			tally.Resolved++
 			tally.Pins = append(tally.Pins, r...)
+		} else {
+			tally.Unplaced = append(tally.Unplaced, credits[i])
 		}
 	}
 	return tally

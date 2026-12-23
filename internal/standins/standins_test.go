@@ -131,10 +131,17 @@ func TestEncode(t *testing.T) {
 	}
 }
 
-// TestDefault checks that the embedded data parses.
+// TestDefault checks that the embedded data parses, and that no place in it
+// plays a place it holds, sits in, or lies within 50 km of.
 func TestDefault(t *testing.T) {
 	t.Parallel()
-	if _, err := Parse(embedded); err != nil {
+	set, err := Parse(embedded)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, p := range set.All() {
+		if p.KM < 50 || p.ShotPlace.in([]string{p.Story}) || p.StoryPlace.in([]string{p.Shot}) {
+			t.Errorf("%s: %s and %s are one place, %.0f km apart", p.Title, p.ShotPlace.Name, p.StoryPlace.Name, p.KM)
+		}
 	}
 }
