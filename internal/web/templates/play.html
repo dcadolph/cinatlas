@@ -43,13 +43,13 @@
         <p class="play-ask" id="play-prompt"></p>
         <button type="button" class="btn-ghost play-list-btn" id="play-list-btn">Choose from six places instead</button>
         <div class="play-places" id="play-places" role="group" aria-label="Six places to choose from" hidden></div>
-        <button type="button" class="btn-primary play-go" id="play-go" disabled>That's my guess</button>
+        <div class="play-bar"><button type="button" class="btn-primary play-go" id="play-go" disabled>That's my guess</button></div>
       </div>
       <div id="play-answer" hidden>
         <p class="play-real" id="play-real" tabindex="-1"></p>
         <p class="play-score"><strong id="play-points"></strong><span id="play-far"></span></p>
         <p class="play-text"><span id="play-text"></span> <a id="play-source" target="_blank" rel="noopener">Source</a></p>
-        <button type="button" class="btn-primary play-go" id="play-next">Next film</button>
+        <div class="play-bar"><button type="button" class="btn-primary play-go" id="play-next">Next film</button></div>
       </div>
     </div>
 

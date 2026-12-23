@@ -49,6 +49,17 @@
 .play-story { margin: 0; font-size: 16px; }
 .play-ask { margin: 10px 0 0; color: var(--dim); }
 .play-go { width: 100%; margin-top: 14px; }
+/* The round's button stays at the foot of the card while the rest scrolls under
+   it. */
+.play-bar {
+  position: sticky;
+  bottom: -20px;
+  z-index: 2;
+  margin: 0 -20px -20px;
+  padding: 14px 20px 20px;
+  background: var(--card);
+}
+.play-bar .play-go { margin-top: 0; }
 a.play-go { justify-content: center; text-align: center; }
 .play-go:disabled { filter: grayscale(0.7); opacity: 0.55; cursor: default; box-shadow: none; transform: none; }
 
@@ -185,11 +196,10 @@ a.play-go { justify-content: center; text-align: center; }
   .play-places { margin: 0; }
   .play-go { margin: 0; }
   #play-share { margin: 14px 0 0; }
-  .play-globe { order: 2; height: max(260px, 100dvh - 430px); flex: none; }
-  #play-go, #play-next { order: 3; position: sticky; bottom: 10px; z-index: 5; }
+  .play-globe { order: 2; height: max(230px, 100dvh - 470px); flex: none; }
+  .play-bar { order: 3; bottom: 0; z-index: 5; margin: 0 -10px; padding: 6px 10px 10px; background: var(--bg); }
   .play-past { order: 4; }
   .play-ended .play-globe { order: 3; }
-  #play-go:disabled { position: static; }
   .play-flat .play-globe { height: 220px; }
   .play-flat:not(.play-answered):not(.play-ended) .play-globe { display: none; }
 }
