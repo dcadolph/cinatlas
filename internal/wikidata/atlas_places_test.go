@@ -15,7 +15,7 @@ import (
 // newPlaceWorld returns an atlas over fake endpoints where Lagos names a
 // city in Nigeria, one in Portugal, and a film, Paris names a city in France
 // and one in the United States, and Solo names one filmed place and one
-// unfilmed one. It counts the fact lookups made.
+// unfilmed one. Crowded finds only places with no films. It counts the fact lookups made.
 func newPlaceWorld(t *testing.T, opts ...AtlasOption) (*Atlas, *atlasData, *atomic.Int32) {
 	t.Helper()
 	names := map[string]string{
@@ -23,6 +23,7 @@ func newPlaceWorld(t *testing.T, opts ...AtlasOption) (*Atlas, *atlasData, *atom
 			`{"id":"Q555","match":{"text":"Lagos"}}]`,
 		"Lagos, Portugal": `[{"id":"Q4","match":{"text":"Lagos Portugal Tours"}}]`,
 		"Paris":           `[{"id":"Q90","match":{"text":"Paris"}},{"id":"Q830149","match":{"text":"Paris"}}]`,
+		"Crowded":         `[{"id":"Q70","match":{"text":"Crowded"}},{"id":"Q71","match":{"text":"Crowded"}}]`,
 		"Solo":            `[{"id":"Q7","match":{"text":"Solo"}},{"id":"Q8","match":{"text":"Solo"}}]`,
 	}
 	entity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

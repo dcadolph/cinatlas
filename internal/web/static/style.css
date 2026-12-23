@@ -789,7 +789,10 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
   --fg: #f0efec;
   --dim: #cfd0d6;
   --faint: #a3a4ab;
+  --card: #14161d;
+  --line-hi: rgba(255, 255, 255, 0.16);
   --gold: #e8b13c;
+  --gold-hi: #f3c95c;
   --gold-line: rgba(232, 177, 60, 0.55);
   color: var(--fg);
 }

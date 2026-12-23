@@ -270,7 +270,8 @@ func TestPlaceQuerySelectsScale(t *testing.T) {
 
 // TestSearchEntities checks that a candidate found only through a longer
 // name is left out, that exact labels and aliases stay, that candidates with
-// no match text stay, and that a search with no exact match keeps its first.
+// no match text stay, that a plain name matches its spelling with an okina or
+// an accent, and that a search with no exact match keeps its first.
 func TestSearchEntities(t *testing.T) {
 	t.Parallel()
 	answers := map[string]string{
@@ -279,7 +280,11 @@ func TestSearchEntities(t *testing.T) {
 			`{"id":"Q328109","match":{"type":"label","text":"Tunis Governorate"}}]`,
 		"rome": `[{"id":"Q220","match":{"type":"label","text":"Rome"}},` +
 			`{"id":"Q17167","match":{"type":"alias","text":"Rome"}}]`,
-		"Plain":     `[{"id":"Q1"},{"id":"Q2"}]`,
+		"Plain": `[{"id":"Q1"},{"id":"Q2"}]`,
+		"Kauai": `[{"id":"Q201026","match":{"type":"label","text":"Kauaʻi"}},` +
+			`{"id":"Q111517","match":{"type":"label","text":"Kauai County"}},` +
+			`{"id":"Q136893681","match":{"type":"label","text":"Kauai"}}]`,
+		"Malaga":    `[{"id":"Q8851","match":{"type":"label","text":"Málaga"}}]`,
 		"Mispelled": `[{"id":"Q5","match":{"type":"label","text":"Misspelled"}},{"id":"Q6","match":{"type":"label","text":"Other"}}]`,
 	}
 	entity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +299,8 @@ func TestSearchEntities(t *testing.T) {
 		{Name: "Tunis", WantIDs: []string{"Q3572"}},
 		{Name: "rome", WantIDs: []string{"Q220", "Q17167"}},
 		{Name: "Plain", WantIDs: []string{"Q1", "Q2"}},
+		{Name: "Kauai", WantIDs: []string{"Q201026", "Q136893681"}},
+		{Name: "Malaga", WantIDs: []string{"Q8851"}},
 		{Name: "Mispelled", WantIDs: []string{"Q5"}},
 	}
 	for _, test := range tests {

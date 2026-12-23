@@ -143,11 +143,18 @@ func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([
 	if itemIDPattern.MatchString(place) {
 		return []string{place}, nil, nil
 	}
+	head, qualifier, qualified := cutQualifier(place)
+	if qualified {
+		// The site's own name for a place, such as "Austin, Texas", needs no search.
+		if at, ok := data.addresses.bySlug[fold.Slug(place)]; ok {
+			return []string{data.addresses.all[at].Item}, nil, nil
+		}
+	}
 	ids, exact, err := a.client.searchPlace(ctx, place)
 	if err != nil {
 		return nil, nil, err
 	}
-	if head, qualifier, ok := cutQualifier(place); !exact && ok {
+	if !exact && qualified {
 		picked, err := a.qualifiedPlace(ctx, head, qualifier)
 		if err != nil {
 			return nil, nil, err
@@ -156,9 +163,12 @@ func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([
 			return []string{picked}, nil, nil
 		}
 	}
+	// The search stops at a few candidates, so a common name can leave out the
+	// place that has the films. The atlas adds its own places of the name.
+	candidates := append(slices.Clone(ids), data.addresses.named(place, maxPlaceCandidates)...)
 	var filmed []string
-	for _, id := range ids {
-		if len(data.places[id]) > 0 {
+	for _, id := range candidates {
+		if len(data.places[id]) > 0 && !slices.Contains(filmed, id) {
 			filmed = append(filmed, id)
 		}
 	}

@@ -147,6 +147,17 @@ func (b addressBook) alsoNamed(item, label string) []Address {
 	return out
 }
 
+// named returns the item ids of the places with a name, most filmed first and
+// at most limit.
+func (b addressBook) named(name string, limit int) []string {
+	at := b.byLabel[fold.Name(name)]
+	items := make([]string, 0, min(len(at), limit))
+	for _, i := range at[:min(len(at), limit)] {
+		items = append(items, b.all[i].Item)
+	}
+	return items
+}
+
 // bestKnown reports whether item is the most filmed place of its label.
 func (b addressBook) bestKnown(item, label string) bool {
 	at := b.byLabel[fold.Name(label)]

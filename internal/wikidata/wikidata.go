@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/fold"
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -283,7 +284,7 @@ func (c *HTTPClient) searchPlace(ctx context.Context, name string) ([]string, bo
 	}
 	ids := make([]string, 0, len(out.Search))
 	for _, s := range out.Search {
-		if s.Match.Text != "" && !strings.EqualFold(strings.TrimSpace(s.Match.Text), strings.TrimSpace(name)) {
+		if s.Match.Text != "" && !sameName(s.Match.Text, name) {
 			continue
 		}
 		ids = append(ids, s.ID)
@@ -292,6 +293,13 @@ func (c *HTTPClient) searchPlace(ctx context.Context, name string) ([]string, bo
 		return []string{out.Search[0].ID}, false, nil
 	}
 	return ids, len(ids) > 0, nil
+}
+
+// sameName reports whether two names differ only in case, accents,
+// punctuation, or an okina, as "Kauai" and "Kauaʻi" do.
+func sameName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b)) ||
+		fold.Name(a) != "" && fold.Name(a) == fold.Name(b)
 }
 
 // filmsAtQuery builds the SPARQL text finding films shot at any candidate

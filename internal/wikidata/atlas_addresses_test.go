@@ -123,8 +123,9 @@ func TestAddressFor(t *testing.T) {
 	a, data, _ := newPlaceWorld(t, WithIncludes(map[string][]string{"Lagos": {"Q1"}}))
 	data.Spots = []atlasSpot{
 		{Label: "Lagos", Within: []string{"Q8673", "Q1033"}}, {Label: "Lagos", Within: []string{"Q193008", "Q45"}},
+		{Label: "Crowded", Within: []string{"Q9000001", "Q45"}},
 	}
-	data.Films = []atlasFilm{{Title: "A", IMDBID: "tt1", Spots: []int32{0, 1}}, {Title: "B", IMDBID: "tt2", Spots: []int32{0}}}
+	data.Films = []atlasFilm{{Title: "A", IMDBID: "tt1", Spots: []int32{0, 1}}, {Title: "B", IMDBID: "tt2", Spots: []int32{0, 2}}}
 	data.index()
 	a.swap(data)
 	tests := []struct {
@@ -136,6 +137,8 @@ func TestAddressFor(t *testing.T) {
 		{Name: "Q193008", WantSlug: "lagos-portugal"},         // Test 2: By item.
 		{Name: "Nowhere"}, // Test 3: Nothing.
 		{Name: " "},       // Test 4: Blank.
+		{Name: "Crowded", WantSlug: "crowded-portugal"},           // Test 5: The search's few candidates leave out the filmed one.
+		{Name: "Crowded, Portugal", WantSlug: "crowded-portugal"}, // Test 6: The site's own name for it.
 	}
 	for testNum, test := range tests {
 		got, ok, err := a.AddressFor(t.Context(), test.Name)

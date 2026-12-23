@@ -217,7 +217,7 @@ includes = [
   { place = "Almería", items = ["Q1444062", "Q81802"], reason = "Lawrence of Arabia and The Good, the Bad and the Ugly are filed under Almería Province, which holds the Tabernas desert." },
   { place = "Tunis", items = ["Q179570", "Q504661"], reason = "Raiders of the Lost Ark is filed under Kairouan and Tozeur." },
   { place = "Matamata", items = ["Q18924400"], reason = "The Shire was shot at the Hobbiton Movie Set outside the town." },
-  { place = "Kauai", items = ["Q201026", "Q111517"], reason = "The island's own name carries an okina, so a search for Kauai misses it." },
+  { place = "Kauai", items = ["Q111517"], reason = "Films filed under Kauai County were shot on the island." },
 ]
 
 # Stand-ins, each read by hand in its title's article. The site shows these and no
