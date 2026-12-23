@@ -527,9 +527,10 @@ type atlasHit struct {
 	spot int32
 }
 
-// index builds the place index and the per-spot title counts from the films
-// and spots.
+// index leaves out the adult titles, then builds the place index and the
+// per-spot title counts from the films and spots.
 func (d *atlasData) index() {
+	d.dropAdult()
 	d.places = map[string][]atlasHit{}
 	d.spotFilms = make([]int, len(d.Spots))
 	for fi, film := range d.Films {
@@ -668,7 +669,8 @@ func (a *Atlas) FilmsAt(ctx context.Context, place string) ([]Film, error) {
 	data := a.data
 	a.mu.RUnlock()
 	if data == nil {
-		return a.live.FilmsAt(ctx, place)
+		films, err := a.live.FilmsAt(ctx, place)
+		return slices.DeleteFunc(films, func(f Film) bool { return adultTitles()[f.IMDBID] }), err
 	}
 	if strings.TrimSpace(place) == "" {
 		return nil, nil
