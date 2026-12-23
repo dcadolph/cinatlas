@@ -56,6 +56,24 @@ func (e promptEntry) query() string {
 	return e.Name
 }
 
+// barredSubjects are subjects no home prompt may ask about, in lower case:
+// Russian cities, and a title whose stand-in is one.
+var barredSubjects = []string{
+	"moscow", "saint petersburg", "st. petersburg", "st petersburg", "leningrad", "volgograd", "stalingrad",
+	"kaliningrad", "kazan", "novosibirsk", "yekaterinburg", "nizhny novgorod", "sochi", "vladivostok",
+	"murmansk", "samara", "omsk", "rostov-on-don", "irkutsk", "yakutsk", "jack ryan: shadow recruit",
+}
+
+// barredSubject reports whether a prompt may not ask about e, by the name it
+// shows or the page it opens. Words after a comma, such as a country, do not
+// hide a city.
+func barredSubject(e promptEntry) bool {
+	return slices.ContainsFunc([]string{e.Name, e.Query}, func(subject string) bool {
+		city, _, _ := strings.Cut(subject, ",")
+		return slices.Contains(barredSubjects, strings.ToLower(strings.TrimSpace(city)))
+	})
+}
+
 // promptPools holds the subjects each home prompt slot draws from, in the
 // shape of prompts.toml.
 type promptPools struct {
@@ -232,8 +250,8 @@ func (p promptPools) bySlot() [promptSlots][]promptEntry {
 	return [promptSlots][]promptEntry{p.Place, p.StoodIn, p.PlayedBy, p.Person, p.Title}
 }
 
-// parsePromptPools reads prompts.toml, refusing unknown keys and nameless
-// entries so a hand edit with a typo fails the build instead of a slot.
+// parsePromptPools reads prompts.toml, refusing unknown keys, nameless
+// entries, and barred subjects, so a hand edit with a typo fails the build instead of a slot.
 func parsePromptPools(raw []byte) (promptPools, error) {
 	var pools promptPools
 	meta, err := toml.Decode(string(raw), &pools)
@@ -248,6 +266,10 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 			if e.Name == "" {
 				return promptPools{}, fmt.Errorf("prompt pools: slot %s has an entry with no name",
 					homePromptSlots[slot].Key)
+			}
+			if barredSubject(e) {
+				return promptPools{}, fmt.Errorf("prompt pools: slot %s may not ask about %q",
+					homePromptSlots[slot].Key, e.Name)
 			}
 		}
 	}

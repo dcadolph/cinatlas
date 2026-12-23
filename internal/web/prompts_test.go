@@ -116,6 +116,12 @@ proven_standins = [{ title = "tt0319343", place = "Q24639", story = "Q60", reaso
 		Raw: `explicit_exclude = [{ title = "Showgirls", reason = "Rated NC-17." }]`, WantErr: true,
 	}, { // Test 10: An explicit exclude with no reason is refused.
 		Raw: `explicit_exclude = [{ title = "tt0114436" }]`, WantErr: true,
+	}, { // Test 11: A Russian city is refused.
+		Raw: `played_by = [{ name = "Moscow" }]`, WantErr: true,
+	}, { // Test 12: A Russian city behind another name is refused.
+		Raw: `place = [{ name = "The north", q = "Saint Petersburg, Russia" }]`, WantErr: true,
+	}, { // Test 13: A title that stands in for a Russian city is refused.
+		Raw: `title = [{ name = "Jack Ryan: Shadow Recruit" }]`, WantErr: true,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

@@ -32,9 +32,6 @@ const (
 	buildPersonTries = 100
 )
 
-// buildSkipPlaces are home globe places left out of every prompt pool.
-var buildSkipPlaces = []string{"Moscow", "Saint Petersburg"}
-
 // buildNotCities are home globe places that are not cities, left out of the
 // stand-ins slots, whose wording says city.
 var buildNotCities = []string{
@@ -106,7 +103,7 @@ func (s *Server) buildCheck(ctx context.Context, slot int, e promptEntry, progre
 func (s *Server) buildPlaces(ctx context.Context, progress func(string)) ([]promptEntry, error) {
 	var kept []promptEntry
 	for _, spot := range homePool() {
-		if slices.Contains(buildSkipPlaces, spot.Name) {
+		if barredSubject(promptEntry{Name: spot.Name}) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -131,7 +128,7 @@ func (s *Server) buildDoubles(ctx context.Context, slot int, progress func(strin
 	}
 	var passed []scored
 	for _, spot := range homePool() {
-		if slices.Contains(buildSkipPlaces, spot.Name) || slices.Contains(buildNotCities, spot.Name) {
+		if barredSubject(promptEntry{Name: spot.Name}) || slices.Contains(buildNotCities, spot.Name) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -230,6 +227,9 @@ func (s *Server) buildTitles(ctx context.Context, films []model.Movie, progress 
 			continue
 		}
 		seen[film.Title] = true
+		if barredSubject(promptEntry{Name: film.Title}) {
+			continue
+		}
 		results, err := s.tmdb.SearchMovie(ctx, film.Title)
 		if err != nil || len(results) == 0 || results[0].TMDBID != film.TMDBID {
 			progress(fmt.Sprintf("title %s: left out, search opens another film", film.Title))
