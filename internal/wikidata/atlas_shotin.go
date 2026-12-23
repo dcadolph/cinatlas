@@ -60,6 +60,11 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 			if _, ok := p.spotPoints[place.Item]; !ok {
 				p.spotPoints[place.Item] = atlasPoint{place.Lat, place.Lon}
 			}
+			if p.spotKinds[place.Item] == "" {
+				for _, kind := range place.Kinds {
+					p.spotKinds[place.Item] = betterKind(p.spotKinds[place.Item], kinds()[kind])
+				}
+			}
 		}
 		return nil
 	}, func(t shotin.Title) error {

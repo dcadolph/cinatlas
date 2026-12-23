@@ -1,10 +1,15 @@
 package wikidata
 
 import (
+	"cmp"
 	_ "embed"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
+
+	"github.com/dcadolph/cinatlas/internal/fold"
 )
 
 // kindsTSV names in one plain word each kind of place Wikidata records for a
@@ -18,8 +23,11 @@ var kindsTSV string
 // kindRank orders the words for places that hold other places, the most telling
 // first. Every other word is for a single thing, such as a ship.
 var kindRank = map[string]int{
-	"country": 1, "city": 2, "town": 3, "neighborhood": 4, "island": 5, "region": 6,
-	"mountains": 7, "desert": 8, "valley": 9, "forest": 10,
+	"country": 1, "city": 2, "town": 3, "neighborhood": 4, "island": 5,
+	"former municipality": 6, "municipality": 7, "borough": 8, "district": 9, "parish": 10,
+	"council area": 11, "county": 12, "department": 13, "prefecture": 14, "canton": 15,
+	"province": 16, "state": 17, "territory": 18, "historical region": 19, "region": 20,
+	"mountains": 21, "desert": 22, "valley": 23, "forest": 24,
 }
 
 // kinds returns the embedded table by item. It panics on a malformed line,
@@ -34,6 +42,18 @@ var kinds = sync.OnceValue(func() map[string]string {
 		out[fields[0]] = fields[1]
 	}
 	return out
+})
+
+// kindSlugs returns every word for a kind as an address spells it, the longest
+// first, so "historical-region" is tried before "region".
+var kindSlugs = sync.OnceValue(func() []string {
+	words := map[string]bool{}
+	for _, word := range kinds() {
+		words[fold.Slug(word)] = true
+	}
+	return slices.SortedFunc(maps.Keys(words), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
 })
 
 // oneThing reports whether a kind is a single thing, such as a ship or a

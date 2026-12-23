@@ -34,7 +34,8 @@ func TestBetterKind(t *testing.T) {
 // park as single things, though Wikidata files both under regions.
 func TestKinds(t *testing.T) {
 	t.Parallel()
-	for item, want := range map[string]string{"Q6256": "country", "Q515": "city", "Q23413": "castle", "Q46169": "park"} {
+	for item, want := range map[string]string{"Q6256": "country", "Q515": "city", "Q23413": "castle", "Q46169": "park",
+		"Q1002812": "borough", "Q162620": "province", "Q35657": "state", "Q21583365": "municipality"} {
 		if got := kinds()[item]; got != want {
 			t.Errorf("kinds()[%s] = %q, want %q", item, got, want)
 		}

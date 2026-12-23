@@ -200,7 +200,7 @@ const atlasCitedOriginsQuery = `SELECT DISTINCT ?film ?spot WHERE {
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 9
+const atlasRules = 10
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -424,6 +424,9 @@ type atlasData struct {
 	// Unconfirmed lists the filming places kept though a source leaves them in
 	// doubt, each with one of doubts as its reason.
 	Unconfirmed []atlasDrop `json:"unconfirmed,omitempty"`
+	// Owners maps each name that places share, as an address, to the item whose
+	// page the name leads to.
+	Owners map[string]string `json:"owners,omitempty"`
 
 	// places maps a Wikidata item id to the titles filmed within it, most
 	// famous first, each with the first of its spots inside.
@@ -577,6 +580,7 @@ func (d *atlasData) index() {
 		}
 	}
 	d.addresses = newAddressBook(d)
+	d.Owners = d.addresses.owners(true)
 }
 
 // filmsAt answers the titles filmed within any of the given places, most
@@ -838,6 +842,9 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	log.Info("atlas pairs decided", "unconfirmed", len(data.Unconfirmed),
 		"dropped_wrong", dropped[DropWrong],
 		"dropped_animated", dropped[DropAnimated])
+	if last := a.loaded(); last != nil {
+		data.Owners = last.addresses.owners(false)
+	}
 	data.index()
 	a.swap(data)
 	return a.save(data)

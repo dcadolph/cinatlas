@@ -15,11 +15,18 @@ import (
 type Address struct {
 	// Item is the place's Wikidata item id, which finds its films.
 	Item string
-	// Name is the place's name as people write it, with the state or country
-	// that places it, such as "Austin, Texas".
+	// Name is the place's name as its page is headed: its label, what it is when
+	// another place would be headed the same, and the state or country that
+	// places it, such as "Austin, Texas" or "Leeds (borough), England".
 	Name string
 	// Slug is the name as an address: "austin-texas".
 	Slug string
+	// Label is the place's own name, without the rest of Name.
+	Label string
+	// Kind is the plain word for what the place is, empty when unknown.
+	Kind string
+	// Region is the state or country in Name, empty when Name has none.
+	Region string
 	// Films counts the titles filmed within the place, without those whose
 	// articles name other places instead.
 	Films int
@@ -28,6 +35,26 @@ type Address struct {
 // Path returns the place's page on the site.
 func (a Address) Path() string {
 	return "/place/" + a.Slug
+}
+
+// AlsoName returns what the page of another place calls this one, which has
+// the same label: what it is when that alone tells the two apart, such as
+// "Leeds, the city", and else its name. A country is always called one.
+func (a Address) AlsoName(page Address) string {
+	twin := a.Label == page.Label && a.Region == page.Region && a.Kind != page.Kind
+	if a.Kind != "" && (twin || a.Kind == countryKind) {
+		return a.Label + ", the " + a.Kind
+	}
+	return a.Name
+}
+
+// sayKind puts what the place is into its name and its address.
+func (a *Address) sayKind() {
+	a.Name = a.Label + " (" + a.Kind + ")"
+	if a.Region != "" {
+		a.Name += ", " + a.Region
+	}
+	a.Slug = fold.Slug(a.Name)
 }
 
 // addressBook finds places by address and addresses by place.
@@ -47,10 +74,8 @@ type addressBook struct {
 // addressEntry is one place while the address book is being made.
 type addressEntry struct {
 	Address
-	// plain is the place's name as an address, without its region.
+	// plain is the place's label as an address, without its region.
 	plain string
-	// kind is the plain word for what the place is, empty when unknown.
-	kind string
 	// rank orders claims to one address, lowest first.
 	rank int
 	// spot is the place's position in atlasData.Spots.
@@ -61,53 +86,153 @@ type addressEntry struct {
 	owner bool
 }
 
+// inside reports whether the place lies in another.
+func (e addressEntry) inside(outer addressEntry) bool {
+	return slices.Contains(e.within, outer.Item)
+}
+
 const (
+	// countryKind is the word for a country.
+	countryKind = "country"
+	// cityKind is the word for a city.
+	cityKind = "city"
 	// countryMargin is how many times a country's titles another place needs
 	// to take the country's plain name.
 	countryMargin = 10
-	// cityShare is the part of the titles of a wider place, as one over it,
-	// that a city inside needs to take the name they share.
-	cityShare = 2
+	// ownerMargin is how many more titles than a name's owner another place
+	// needs to take the name, so names do not change hands from night to night.
+	ownerMargin = 5
+	// takeShare is the percentage of the titles of a wider place that a city
+	// inside needs to take the name they share.
+	takeShare = 50
+	// keepShare is the percentage the city needs to keep that name.
+	keepShare = 40
 )
 
+// firstOwners gives the owners of shared names that a copy saved without
+// owners starts from, where the most titles alone would pick another place by
+// less than ownerMargin.
+var firstOwners = map[string]string{
+	"brentwood": "Q909993", "cartagena": "Q657461", "charlestown": "Q1756813", "columbus": "Q16567",
+	"covington": "Q1193960", "glencoe": "Q1924173", "greenwich": "Q179385", "lancaster": "Q320514",
+	"lenno": "Q47633", "macon": "Q174247", "middletown": "Q1013038", "moosach": "Q525036",
+	"newport": "Q101254", "rye": "Q1379757", "saint-michel": "Q3463005", "silverton": "Q947353",
+	"st-charles": "Q773432", "trinity-church": "Q866896", "wembley-stadium": "Q128468", "woodstock": "Q991162",
+}
+
 // nameOwner returns the position in group of the place that owns its plain
-// name. The group holds every place of one name, in the order of
-// compareOwners, and its first owns the name with two exceptions. A country
-// gives way only to a place with countryMargin times its titles. A state or
-// borough gives way to the city inside it that has cityShare of its titles.
-func nameOwner(group []addressEntry) int {
-	first := group[0]
-	if at := slices.IndexFunc(group, func(e addressEntry) bool { return e.kind == "country" }); at >= 0 {
-		if first.Films < countryMargin*group[at].Films {
+// name. The group holds every place of one name in the order of compareOwners,
+// and was is the item that owned the name until now, if any. The rules apply
+// in this order:
+//
+// A single thing never beats a place that holds others. A country gives way
+// only to a place with countryMargin times its titles. Of the rest, the most
+// titles win, except that the owner until now gives way only to a place with
+// ownerMargin more. Places inside one another count as one there, and the
+// widest then gives way to the city inside it that has takeShare of its titles,
+// or keepShare when the city has the name already.
+func nameOwner(group []addressEntry, was string) int {
+	places := group
+	if n := slices.IndexFunc(group, func(e addressEntry) bool { return oneThing(e.Kind) }); n > 0 {
+		places = group[:n]
+	}
+	if at := slices.IndexFunc(places, func(e addressEntry) bool { return e.Kind == countryKind }); at >= 0 {
+		if places[0].Films < countryMargin*places[at].Films {
 			return at
 		}
 		return 0
 	}
-	if first.kind == "city" {
-		return 0
+	widest := func(at int) int {
+		if outer := slices.IndexFunc(places, places[at].inside); outer >= 0 {
+			return outer
+		}
+		return at
 	}
-	at := slices.IndexFunc(group, func(e addressEntry) bool {
-		return (e.kind == "city" || e.kind == "town") && slices.Contains(e.within, first.Item) &&
-			cityShare*e.Films >= first.Films
-	})
-	return max(at, 0)
+	head := widest(0)
+	if at := slices.IndexFunc(places, func(e addressEntry) bool { return e.Item == was }); at >= 0 {
+		if held := widest(at); places[head].Films < places[held].Films+ownerMargin {
+			head = held
+		}
+	}
+	if places[head].Kind == cityKind {
+		return head
+	}
+	for i, e := range places {
+		share := takeShare
+		if e.Item == was {
+			share = keepShare
+		}
+		if (e.Kind == cityKind || e.Kind == "town") && e.inside(places[head]) &&
+			100*e.Films >= share*places[head].Films {
+			return i
+		}
+	}
+	return head
 }
 
 // markOwners marks the owner of each name and puts it ahead of the places that
-// share the name. The entries come in the order of compareOwners.
-func markOwners(entries []addressEntry) {
+// share the name. The entries come in the order of compareOwners, and was maps
+// each plain name to the item that owned it until now.
+func markOwners(entries []addressEntry, was map[string]string) {
 	groups := map[string][]int{}
 	for i, e := range entries {
 		groups[e.plain] = append(groups[e.plain], i)
+	}
+	for plain, at := range groups {
+		group := make([]addressEntry, len(at))
+		for i, j := range at {
+			group[i] = entries[j]
+		}
+		entries[at[nameOwner(group, cmp.Or(was[plain], firstOwners[plain]))]].owner = true
+	}
+	slices.SortStableFunc(entries, func(a, b addressEntry) int { return compareBool(b.owner, a.owner) })
+}
+
+// plainHeading returns the position in group of the place that needs no word
+// for what it is. The group holds the places that would be headed the same, in
+// the order markOwners leaves. That is the country, else the city, town, or
+// municipality inside another of them that is no city itself, else the first.
+func plainHeading(group []addressEntry) int {
+	if at := slices.IndexFunc(group, func(e addressEntry) bool { return e.Kind == countryKind }); at >= 0 {
+		return at
+	}
+	return max(0, slices.IndexFunc(group, func(e addressEntry) bool {
+		return (e.Kind == cityKind || e.Kind == "town" || e.Kind == "municipality") &&
+			slices.ContainsFunc(group, func(outer addressEntry) bool { return outer.Kind != cityKind && e.inside(outer) })
+	}))
+}
+
+// tellApart gives every place its own heading and address where a word for
+// what it is can do that. The entries come in the order markOwners leaves.
+// A place that would live at a plain address another place owns says what it
+// is there.
+func tellApart(entries []addressEntry) {
+	groups := map[string][]int{}
+	for i, e := range entries {
+		groups[e.Slug] = append(groups[e.Slug], i)
 	}
 	for _, at := range groups {
 		group := make([]addressEntry, len(at))
 		for i, j := range at {
 			group[i] = entries[j]
 		}
-		entries[at[nameOwner(group)]].owner = true
+		plain := plainHeading(group)
+		said := map[string]bool{group[plain].Kind: true}
+		for i, j := range at {
+			e := &entries[j]
+			lost := e.Slug == e.plain && !e.owner
+			switch {
+			case i == plain && !lost:
+			case i == plain && e.Kind == countryKind:
+				e.Slug += "-" + e.Kind
+			case e.Kind != "" && (i == plain || !said[e.Kind]):
+				said[e.Kind] = true
+				e.sayKind()
+			case lost:
+				e.Slug += "-" + strings.ToLower(e.Item)
+			}
+		}
 	}
-	slices.SortStableFunc(entries, func(a, b addressEntry) int { return compareBool(b.owner, a.owner) })
 }
 
 // compareOwners orders the places of one name by their claim to its plain
@@ -115,7 +240,7 @@ func markOwners(entries []addressEntry) {
 // region, and country. After that the most titles win, then the lower item id,
 // which no refresh can change.
 func compareOwners(a, b addressEntry) int {
-	return cmp.Or(compareBool(oneThing(a.kind), oneThing(b.kind)),
+	return cmp.Or(compareBool(oneThing(a.Kind), oneThing(b.Kind)),
 		cmp.Compare(b.Films, a.Films), cmp.Compare(itemNumber(a.Item), itemNumber(b.Item)))
 }
 
@@ -131,62 +256,45 @@ func compareBool(a, b bool) int {
 }
 
 // newAddressBook gives an address to every spot with a name and films. The
-// plain address of a name leads to the place nameOwner picks. Another place whose address would be that plain name gets one that says what it is,
-// such as "berlin-ship". Two places that would still share an address are told
-// apart by item id.
+// plain address of a name leads to the place nameOwner picks. Two places that
+// would still share an address are told apart by item id, which the owner of
+// the name never needs.
 func newAddressBook(d *atlasData) addressBook {
 	var entries []addressEntry
 	for si, spot := range d.Spots {
 		if spot.Label == "" || len(spot.Within) == 0 {
 			continue
 		}
-		item := spot.Within[0]
-		name, rank := spotName(spot)
-		slug := fold.Slug(name)
-		films := len(d.places[item]) - d.uncounted[item]
-		if slug == "" || films == 0 {
+		addr := Address{Item: spot.Within[0], Kind: spot.Kind}
+		var rank int
+		addr.Label, addr.Region, rank = spotName(spot)
+		addr.Name = addr.Label
+		if addr.Region != "" {
+			addr.Name += ", " + addr.Region
+		}
+		addr.Slug = fold.Slug(addr.Name)
+		addr.Films = len(d.places[addr.Item]) - d.uncounted[addr.Item]
+		if addr.Slug == "" || addr.Films == 0 {
 			continue
 		}
 		entries = append(entries, addressEntry{
-			Address: Address{Item: item, Name: name, Slug: slug, Films: films},
-			plain:   fold.Slug(spot.Label), kind: spot.Kind, rank: rank, spot: int32(si), within: spot.Within[1:],
+			Address: addr, plain: fold.Slug(spot.Label), rank: rank, spot: int32(si), within: spot.Within[1:],
 		})
 	}
 	slices.SortFunc(entries, compareOwners)
-	markOwners(entries)
-	owned := make(map[string]bool, len(entries))
-	for i := range entries {
-		e := &entries[i]
-		switch {
-		case !owned[e.plain] || e.Slug != e.plain:
-		case e.kind == "":
-			e.Slug += "-" + strings.ToLower(e.Item)
-		default:
-			e.Slug += "-" + e.kind
-			// A country's name needs no more said, and its page is known by it.
-			if e.kind != "country" {
-				e.Name += " (" + e.kind + ")"
-			}
-		}
-		owned[e.plain] = true
-	}
+	markOwners(entries, d.Owners)
+	tellApart(entries)
 	claims := make([]int, len(entries))
 	for i := range claims {
 		claims[i] = i
 	}
 	slices.SortStableFunc(claims, func(i, j int) int {
 		a, b := entries[i], entries[j]
-		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(itemNumber(a.Item), itemNumber(b.Item)))
+		return cmp.Or(compareBool(b.owner && b.Slug == b.plain, a.owner && a.Slug == a.plain),
+			compareBool(b.owner, a.owner), cmp.Compare(a.rank, b.rank),
+			cmp.Compare(itemNumber(a.Item), itemNumber(b.Item)))
 	})
 	taken := make(map[string]bool, len(entries))
-	first := map[string]bool{}
-	for i, e := range entries {
-		if !first[e.plain] && e.Slug == e.plain {
-			taken[e.Slug] = true
-			claims = slices.DeleteFunc(claims, func(at int) bool { return at == i })
-		}
-		first[e.plain] = true
-	}
 	for _, i := range claims {
 		e := &entries[i]
 		if taken[e.Slug] {
@@ -222,27 +330,27 @@ func newAddressBook(d *atlasData) addressBook {
 	return book
 }
 
-// spotName returns a spot's name with the state or country that places it,
-// and its rank in a claim to an address: a country, then a state, then the
-// rest. A name that already says the country, such as Mexico City, stands
-// alone, and a state named like a country, Georgia, says whose it is.
-func spotName(spot atlasSpot) (string, int) {
+// spotName returns a spot's name, the state or country that places it, and
+// its rank in a claim to an address: a country, then a state, then the rest. A
+// name that already says the country, such as Mexico City, has no region, and
+// a state named like a country, Georgia, says whose it is.
+func spotName(spot atlasSpot) (string, string, int) {
 	if d, ok := divisions()[spot.Within[0]]; ok {
 		if d.country == "" {
-			return d.name, 0
+			return d.name, "", 0
 		}
 		if isCountry(d.name) {
-			return d.name + ", " + divisions()[d.country].name, 1
+			return d.name, divisions()[d.country].name, 1
 		}
-		return d.name, 1
+		return d.name, "", 1
 	}
 	region := regionOf(spot.Within[1:])
 	label, folded := fold.Name(spot.Label), fold.Name(region)
 	if region == "" || label == folded || strings.HasSuffix(label, " "+folded) ||
 		strings.HasPrefix(label, folded+" ") && isCountry(region) {
-		return spot.Label, 2
+		return spot.Label, "", 2
 	}
-	return spot.Label + ", " + region, 2
+	return spot.Label, region, 2
 }
 
 // isCountry reports whether name is a country's in the divisions table.
@@ -269,6 +377,18 @@ func (b addressBook) alsoNamed(item, label string) []Address {
 	for _, at := range b.byLabel[fold.Slug(label)] {
 		if b.all[at].Item != item {
 			out = append(out, b.all[at])
+		}
+	}
+	return out
+}
+
+// owners maps the plain name of every place, or only of those that share one,
+// to the item that owns it.
+func (b addressBook) owners(shared bool) map[string]string {
+	out := make(map[string]string)
+	for plain, at := range b.byLabel {
+		if !shared || len(at) > 1 {
+			out[plain] = b.all[at[0]].Item
 		}
 	}
 	return out
@@ -305,13 +425,20 @@ func (b addressBook) bestKnown(item, label string) bool {
 var itemSuffix = regexp.MustCompile(`-(q[0-9]+)$`)
 
 // at returns the place an address leads to. An address told apart by item id
-// still leads to its place after the place gets a better one.
+// still leads to its place after the place gets a better one, and one that says
+// what the place is still leads to the name once the word for it changes.
 func (b addressBook) at(slug string) (Address, bool) {
 	if at, ok := b.bySlug[slug]; ok {
 		return b.all[at], true
 	}
 	m := itemSuffix.FindStringSubmatch(slug)
 	if m == nil {
+		for _, word := range kindSlugs() {
+			name, region, ok := strings.Cut(slug, "-"+word)
+			if at, found := b.bySlug[name+region]; ok && found && (region == "" || region[0] == '-') {
+				return b.all[at], true
+			}
+		}
 		return Address{}, false
 	}
 	at, ok := b.byItem[strings.ToUpper(m[1])]

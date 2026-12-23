@@ -146,7 +146,7 @@ func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([
 		return []string{place}, nil, nil
 	}
 	head, qualifier, qualified := cutQualifier(place)
-	if qualified {
+	if qualified || strings.HasSuffix(place, ")") {
 		// The site's own name for a place, such as "Austin, Texas", needs no search.
 		if at, ok := data.addresses.bySlug[fold.Slug(place)]; ok {
 			return []string{data.addresses.all[at].Item}, nil, nil

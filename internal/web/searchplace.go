@@ -81,8 +81,7 @@ func (s *Server) searchPlace(ctx context.Context, query string) (*placeHit, []mo
 // for when the lookup that knows every other name for it did not answer.
 func (s *Server) ownPlace(name string) (wikidata.Address, bool) {
 	for _, addr := range s.similarPlaces(name, 1) {
-		label, _, _ := strings.Cut(addr.Name, ",")
-		if typed := fold.Name(name); typed == fold.Name(label) || typed == fold.Name(addr.Name) {
+		if typed := fold.Name(name); typed == fold.Name(addr.Label) || typed == fold.Name(addr.Name) {
 			return addr, true
 		}
 	}

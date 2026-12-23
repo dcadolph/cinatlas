@@ -25,9 +25,9 @@ type testAddresses struct {
 
 // austins are the two places testAddresses knows.
 var austins = []wikidata.Address{
-	{Item: "Q16559", Name: "Austin, Texas", Slug: "austin-texas", Films: 30},
-	{Item: "Q3", Name: "Austin, Texas", Slug: "austin-texas-q3", Films: 2},
-	{Item: "Q2166303", Name: "Austin, Minnesota", Slug: "austin-minnesota", Films: 1},
+	{Item: "Q16559", Name: "Austin, Texas", Label: "Austin", Slug: "austin-texas", Films: 30},
+	{Item: "Q3", Name: "Austin, Texas", Label: "Austin", Slug: "austin-texas-q3", Films: 2},
+	{Item: "Q2166303", Name: "Austin, Minnesota", Label: "Austin", Slug: "austin-minnesota", Films: 1},
 }
 
 // AddressBySlug finds one of the Austins.

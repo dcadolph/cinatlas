@@ -27,6 +27,17 @@ Q18751767	beach	sand beach
 Q28060923	beach	white sand beach
 Q28060956	beach	golden sand beach
 Q38051384	beach	California state beach
+Q211690	borough	London borough
+Q253270	borough	borough of Munich
+Q408804	borough	borough of New York City
+Q578521	borough	borough of Montreal
+Q777120	borough	borough of Pennsylvania
+Q1002812	borough	metropolitan borough
+Q1006876	borough	borough in the United Kingdom
+Q1187580	borough	non-metropolitan district
+Q2911266	borough	borough of New Jersey
+Q19905455	borough	borough
+Q21503295	borough	district with city status
 Q12280	bridge	bridge
 Q12570	bridge	suspension bridge
 Q158218	bridge	truss bridge
@@ -90,7 +101,6 @@ Q41176	building	building
 Q42948	building	wall
 Q44494	building	mill
 Q44539	building	temple
-Q44613	building	monastery
 Q46124	building	sanatorium
 Q46622	building	controlled-access highway
 Q52815	building	adult movie theater
@@ -113,7 +123,6 @@ Q148319	building	planetarium
 Q156362	building	winery
 Q157570	building	crematorium
 Q159719	building	power station
-Q160742	building	abbey
 Q162875	building	mausoleum
 Q165044	building	greenhouse
 Q173387	building	grave
@@ -227,7 +236,6 @@ Q1169870	building	educational trail
 Q1195942	building	fire station
 Q1202618	building	sports field
 Q1220959	building	building of public administration
-Q1243067	building	double monastery
 Q1244442	building	school building
 Q1244922	building	embankment dam
 Q1249556	building	ropewalk
@@ -363,7 +371,6 @@ Q7540126	building	headquarters
 Q7800783	building	tidal barrage
 Q7845721	building	trophy property
 Q7897785	building	unused highway
-Q9134984	building	secularized monastery
 Q9311671	building	children's home
 Q10404157	building	Swedish urgent care hospital
 Q10411887	building	approach lighthouse
@@ -434,7 +441,6 @@ Q47012103	building	mixed-use building
 Q52177058	building	civic building
 Q53536964	building	royal palace
 Q53541099	building	royal villa
-Q54074585	building	Tibetan Buddhist monastery
 Q55177716	building	public garden
 Q56056305	building	vacant building
 Q56257551	building	sea terminal
@@ -448,7 +454,6 @@ Q63099748	building	hotel building
 Q64037785	building	county courthouse
 Q64578911	building	former hospital
 Q64627814	building	estate
-Q74539696	building	defunct sports venue
 Q82664802	building	dopravna D3
 Q83400038	building	palace of the Popes
 Q85661503	building	recreation structure
@@ -456,7 +461,6 @@ Q87578260	building	archbishop's palace
 Q93429857	building	ancient Roman cistern
 Q95652272	building	veterans home
 Q96086399	building	former school building
-Q96371565	building	former monastery
 Q96376777	building	desecrated synagogue
 Q98116669	building	religious complex
 Q98280550	building	station located in a cut
@@ -474,13 +478,13 @@ Q131986827	building	Residence of the British Royal Family
 Q133444874	building	roman ruins
 Q133842279	building	disentailed property (Spain)
 Q136310637	building	former aerodrome
-Q138313683	building	Royal abbey
 Q139591396	building	Moonport
 Q328468	camp	Nazi concentration camp
 Q1264690	camp	transit camp
 Q2403977	camp	prison labour camp
 Q5996900	camp	internment camp
 Q83859074	camp	women's camp
+Q23058	canton	canton of Switzerland
 Q23413	castle	castle
 Q91312	castle	tower house
 Q91717	castle	alcazaba
@@ -570,6 +574,7 @@ Q925381	city	city with powiat rights in Poland
 Q1025961	city	capital of Japan
 Q1066538	city	national central city
 Q1066984	city	financial center
+Q1070990	city	county-level city of China
 Q1094397	city	autonomous city
 Q1175522	city	County city (council system)
 Q1180262	city	residenz
@@ -578,7 +583,6 @@ Q1208802	city	direct-administered municipality
 Q1266818	city	independent city in the United States
 Q1375749	city	European City
 Q1381899	city	city in Vietnam
-Q1392581	city	cycling city
 Q1422929	city	primate city
 Q1547289	city	Lutherstadt
 Q1548518	city	large district town
@@ -592,7 +596,6 @@ Q2327515	city	City district in Baden-Württemberg
 Q2616791	city	urban municipality of Poland
 Q2716259	city	metropolitan municipality in Turkey
 Q3199141	city	city of Indonesia
-Q3559093	city	sanctuary city
 Q3678424	city	city with special status
 Q4115680	city	Italian city-state
 Q4249901	city	special-status city
@@ -684,11 +687,20 @@ Q129319205	city	de facto national capital
 Q129676344	city	large city
 Q130626256	city	city in Canada
 Q130627673	city	city in Saskatchewan
-Q131338872	city	LGBT sanctuary city
+Q130628050	city	city in New Brunswick
 Q134445478	city	cultural capital
 Q137640468	city	provincial capital
 Q141162078	city	independent city in Virginia
 Q141223668	city	self-governing city of Georgia
+Q141763519	city	city of the United Kingdom
+Q769603	council area	non-metropolitan county
+Q1136601	council area	unitary authority area
+Q2138167	council area	Scottish region
+Q2560047	council area	administrative county
+Q15060255	council area	council area
+Q15979307	council area	principal area
+Q21272231	council area	county council area
+Q55558027	council area	local government area of South Australia
 Q6256	country	country
 Q112099	country	island country
 Q123480	country	landlocked country
@@ -711,8 +723,84 @@ Q63791824	country	country bordering the Baltic Sea
 Q66724388	country	autonomous country within the Kingdom of Denmark
 Q136361597	country	doubly landlocked country
 Q140892892	country	country sometimes considered transcontinental
+Q137535	county	county of Iran
+Q179872	county	county of Ireland
+Q180673	county	ceremonial county of England
+Q189672	county	county
+Q192299	county	county of Norway
+Q200547	county	county of Sweden
+Q630638	county	preserved county of Wales
+Q706447	county	county of Taiwan
+Q769628	county	metropolitan county
+Q1138494	county	historic county of England
+Q1289426	county	county of China
+Q1317848	county	county of Northern Ireland
+Q1776764	county	county of Romania
+Q11774097	county	county of Texas
+Q12178928	county	county of Wisconsin
+Q13212489	county	county of California
+Q13217186	county	county of Arizona
+Q13410403	county	county of Colorado
+Q13410422	county	county of Florida
+Q13410428	county	county of Georgia
+Q13410485	county	county of Massachusetts
+Q13410496	county	county of Michigan
+Q13410508	county	county of Mississippi
+Q13414754	county	county of New Jersey
+Q13414755	county	county of New Mexico
+Q13414757	county	county of New York
+Q13414759	county	county of Ohio
+Q13414763	county	county of Pennsylvania
+Q13414765	county	county of South Carolina
+Q13415365	county	county of Utah
+Q13415368	county	county of Virginia
+Q13415369	county	county of Washington
+Q17143371	county	county of South Korea
+Q20105287	county	counties of the Balearic Islands
+Q28739697	county	former county of China
+Q67376938	county	historic county of the United Kingdom
+Q83640434	county	former county of Norway
+Q85637361	county	local government county in Ireland
+Q131427665	county	charter county of California
+Q6465	department	department of France
+Q215655	department	department of Colombia
+Q250050	department	department of Bolivia
+Q751030	department	department of Senegal
+Q861184	department	department of Peru
 Q8514	desert	desert
 Q5477455	desert	desert pavement
+Q149621	district	district
+Q152732	district	district of Bangladesh
+Q395994	district	capital district or territory
+Q464235	district	regional district in Bavaria
+Q475050	district	federal district
+Q548611	district	district of the Czech Republic
+Q871419	district	district of Austria
+Q1045593	district	county-controlled district
+Q1065118	district	Municipal district
+Q1147395	district	district of Turkey
+Q1149621	district	district of Seychelles
+Q1149652	district	district of India
+Q1230132	district	district of The Bahamas
+Q1518096	district	district of Mongolia
+Q2043199	district	district of Belarus
+Q2179958	district	district of Peru
+Q2198484	district	municipal district
+Q2537537	district	district of Nepal
+Q2597772	district	district of Antwerp
+Q3032103	district	district of Colombia
+Q3032141	district	district of Portugal
+Q12806962	district	district of Ljubljana
+Q13417250	district	district of Azerbaijan
+Q15634846	district	district of Seoul
+Q15642599	district	urban district
+Q18333556	district	registration district in Sweden
+Q27495502	district	federal district of Brazil
+Q28916128	district	local government district
+Q63134896	district	Helsinki district
+Q85332736	district	district of Lower Saxony
+Q85796467	district	regional district in British Columbia
+Q127499753	district	district of El Salvador
 Q4421	forest	forest
 Q199403	forest	tropical forest
 Q208478	forest	old-growth forest
@@ -721,8 +809,28 @@ Q1975546	forest	royal forest
 Q3048983	forest	restinga
 Q3079027	forest	national forest
 Q141112511	forest	proclaimed forest
+Q685309	former municipality	former municipality of Switzerland
+Q3685476	former municipality	abolished municipality in Italy
+Q17468533	former municipality	former municipality of Finland
+Q18663566	former municipality	dissolved municipality of Japan
+Q18663579	former municipality	former municipality of Norway
+Q19730508	former municipality	former municipality
+Q21869758	former municipality	delegated commune
+Q26742250	former municipality	former municipality of Estonia
+Q55863584	former municipality	former municipality of Spain
+Q74539696	former stadium	defunct sports venue
+Q12797	fort	star fort
 Q57821	fort	fortification
+Q57831	fort	fortress
+Q1785071	fort	fort
 Q20097897	fort	sea fort
+Q39535649	fort	artillery fort
+Q209495	historical region	historical province of France
+Q368716	historical region	Ukrainian historical regions
+Q1620908	historical region	historical region
+Q3024240	historical region	historical country
+Q3179682	historical region	Basque historical territory
+Q99541706	historical region	historical unrecognized state
 Q16917	hospital	hospital
 Q180370	hospital	hospital
 Q27686	hotel	hotel
@@ -775,6 +883,25 @@ Q11253318	lake	natural lake
 Q11349558	lake	soda lake
 Q11726979	lake	hypertrophic lake
 Q66716634	lake	volcanogenic lake
+Q44613	monastery	monastery
+Q160742	monastery	abbey
+Q817056	monastery	benedictine abbey
+Q1128397	monastery	convent
+Q1243067	monastery	double monastery
+Q1701174	monastery	monastery ruins
+Q2750108	monastery	priory
+Q9134984	monastery	secularized monastery
+Q11464930	monastery	Buddhist nunnery
+Q11784935	monastery	eastern orthodox monastery
+Q15823129	monastery	Carthusian monastery
+Q54074585	monastery	Tibetan Buddhist monastery
+Q76529788	monastery	Franciscan friary
+Q91315817	monastery	Cistercian monastery
+Q91325574	monastery	Trappist monastery
+Q96371565	monastery	former monastery
+Q98489726	monastery	Trappist nunnery
+Q116214645	monastery	Benedictine monastery
+Q138313683	monastery	Royal abbey
 Q8072	mountain	volcano
 Q8502	mountain	mountain
 Q169358	mountain	stratovolcano
@@ -790,6 +917,92 @@ Q878223	mountains	highland
 Q3775635	mountains	alpine major sector
 Q3777462	mountains	alpine group
 Q3965305	mountains	alpine subsection
+Q15284	municipality	municipality
+Q57058	municipality	municipality of Croatia
+Q70208	municipality	municipality of Switzerland
+Q127448	municipality	municipality of Sweden
+Q263639	municipality	municipality of Puerto Rico
+Q328584	municipality	municipality of Slovenia
+Q484170	municipality	commune of France
+Q493522	municipality	municipality of Belgium
+Q640364	municipality	municipality of Romania
+Q659103	municipality	commune of Romania
+Q666943	municipality	associated commune
+Q667509	municipality	municipality of Austria
+Q737681	municipality	municipalities with language facilities
+Q747074	municipality	comune of Italy
+Q755707	municipality	municipality of Norway
+Q856076	municipality	municipality of Finland
+Q917092	municipality	municipality of Paraguay
+Q1307779	municipality	integrated municipality
+Q1349648	municipality	municipality of Greece
+Q1388464	municipality	regional municipality in Canada
+Q1650922	municipality	rural municipality
+Q1780389	municipality	special municipality association of Germany
+Q1802801	municipality	rural municipality of Austria
+Q1815926	municipality	effective rural municipality
+Q1840161	municipality	commune of Chile
+Q1872284	municipality	municipality of Guatemala
+Q1952852	municipality	municipality of Mexico
+Q2039348	municipality	municipality of the Netherlands
+Q2074737	municipality	municipality of Spain
+Q2177636	municipality	municipality of Denmark
+Q2225003	municipality	special municipality
+Q2276925	municipality	municipality of Galicia
+Q2460358	municipality	municipality of Turkey
+Q2555896	municipality	municipality of Colombia
+Q2919801	municipality	municipality of Luxembourg
+Q2989398	municipality	commune of Algeria
+Q2989400	municipality	commune of Morocco
+Q2989470	municipality	commune of Mauritania
+Q2989649	municipality	commune of Senegal
+Q3184121	municipality	municipality of Brazil
+Q3243765	municipality	municipality of Argentina
+Q3327862	municipality	urban commune of Morocco
+Q3327874	municipality	rural municipality of Canada
+Q3492039	municipality	municipality of Nepal
+Q3504085	municipality	rural municipality of Poland
+Q5153359	municipality	municipality of the Czech Republic
+Q5888666	municipality	home rule municipality of Pennsylvania
+Q6005581	municipality	municipality of the Dominican Republic
+Q6593035	municipality	separated municipality in Ontario
+Q6784672	municipality	municipality of Slovakia
+Q6960199	municipality	city municipality of Slovenia
+Q7841907	municipality	municipality with authorized municipal office
+Q13217644	municipality	municipality of Portugal
+Q14762300	municipality	single-tier municipality
+Q14762890	municipality	regional municipality of Ontario
+Q14811181	municipality	area not part of a municipality of Switzerland
+Q14846916	municipality	provincial municipality of Cambodia
+Q15129871	municipality	municipality of Azerbaijan
+Q15210668	municipality	lower-tier municipality of Ontario
+Q15974307	municipality	Unitary municipality in Germany
+Q16295254	municipality	upper-tier municipality
+Q16739079	municipality	municipalities of Cyprus Republic
+Q18918041	municipality	municipality of West Bengal
+Q21583365	municipality	city
+Q22927616	municipality	commune of France with specific status
+Q27587207	municipality	city municipality
+Q27676524	municipality	parish municipality
+Q28122896	municipality	rural municipality
+Q28544871	municipality	sub-metropolitan municipality of Nepal
+Q28822032	municipality	cadastral municipality of Serbia
+Q33146843	municipality	municipality of Catalonia
+Q41067667	municipality	municipality of Tunisia
+Q55774719	municipality	township municipality in Ontario
+Q56036687	municipality	municipality of Mozambique
+Q61763947	municipality	municipality of Aragon
+Q76007695	municipality	administrative district of Czech municipality with expanded powers
+Q76009696	municipality	administrative district of Czech municipality with authorized municipal office
+Q76514543	municipality	municipality of Georgia
+Q106517174	municipality	Option municipality
+Q110266204	municipality	optional charter municipality of Pennsylvania
+Q115740682	municipality	municipio
+Q116457956	municipality	municipality without town privileges in Germany
+Q123095923	municipality	municipality of Cantabria
+Q123754112	municipality	municipality of the Valencian Community
+Q140044899	municipality	municipality of Colorado
+Q142213183	municipality	district municipality of British Columbia
 Q33506	museum	museum
 Q207694	museum	art museum
 Q420962	museum	heritage railway
@@ -848,7 +1061,62 @@ Q121076356	museum	Istituto museale ad autonomia speciale
 Q124830213	museum	museum of a public entity
 Q124830411	museum	Museum of the Italian Ministry of Culture
 Q125822641	museum	Sami museum
+Q123705	neighborhood	neighborhood
+Q188509	neighborhood	suburb
+Q202509	neighborhood	Chinatown
+Q252916	neighborhood	administrative quarter of Paris
+Q253019	neighborhood	Ortsteil
+Q738570	neighborhood	central business district
+Q851517	neighborhood	neighborhood of Buenos Aires
+Q860582	neighborhood	community area in Chicago
+Q1050303	neighborhood	downtown
+Q1074955	neighborhood	quartiere of Rome
+Q1229454	neighborhood	rione of Rome
+Q1468524	neighborhood	city center
+Q1739536	neighborhood	inner city
+Q1969642	neighborhood	neighborhood in San Francisco
+Q2194387	neighborhood	neighbourhood of Brussels
+Q2740635	neighborhood	Stadtbezirk
+Q2755753	neighborhood	area of London
+Q2983893	neighborhood	quarter
+Q3413329	neighborhood	neighborhood in Boston
+Q5556082	neighborhood	neighborhood of Tehran
+Q6035676	neighborhood	inner suburb
+Q12063697	neighborhood	neighborhood of Washington, D.C.
+Q15243209	neighborhood	historic district
+Q15715406	neighborhood	neighbourhood of Helsinki
+Q15830667	neighborhood	quarter of Hamburg
+Q19593666	neighborhood	quartier of Nantes
+Q19658107	neighborhood	neighborhood of Brazil
+Q20683285	neighborhood	neighbourhood in Rio de Janeiro
+Q22575704	neighborhood	administrative quarter
+Q27095194	neighborhood	bookshop neighbourhood
+Q34982659	neighborhood	quarter of Bucharest
+Q42723927	neighborhood	city district
+Q52154375	neighborhood	district or neighborhood of Los Angeles
+Q61297932	neighborhood	neighborhood of Manhattan
+Q61298024	neighborhood	neighborhood in Queens
+Q61298104	neighborhood	neighborhood in The Bronx
+Q61298320	neighborhood	neighborhood in Brooklyn
+Q61729985	neighborhood	Little Italy
+Q65948724	neighborhood	neighborhood in Japan
+Q66458650	neighborhood	sociological neighborhood
+Q75135432	neighborhood	administrative quarter in Barcelona
+Q79696253	neighborhood	subdivision of a neighborhood of Helsinki
+Q87410915	neighborhood	administrative quarter of Marseille
+Q108871638	neighborhood	Hispanic American neighborhood
+Q109392731	neighborhood	city quarter of Copenhagen
 Q16560	palace	palace
+Q814648	parish	parish of Denmark
+Q1115575	parish	civil parish
+Q1131296	parish	freguesia of Portugal
+Q7632657	parish	successor parish
+Q12397176	parish	civil parish of Galicia
+Q13410524	parish	parish of Louisiana
+Q17143723	parish	Catholic parish
+Q27104997	parish	civil parish with city status
+Q55102916	parish	parish of Asturias
+Q56046844	parish	former freguesia of Portugal
 Q22652	park	urban green space
 Q22698	park	park
 Q22746	park	urban park
@@ -878,6 +1146,7 @@ Q2416723	park	theme park
 Q3363974	park	animal theme park
 Q3364923	park	national park of Quebec
 Q6063204	park	regional park
+Q8545897	park	national nature reserve
 Q15060435	park	marine mammal park
 Q15982170	park	leisure park
 Q18618819	park	national park of Australia
@@ -898,6 +1167,8 @@ Q79979740	park	regional park
 Q95977092	park	Tokyo metropolitan park
 Q107691783	park	Regional Park
 Q141862970	park	airport park
+Q50337	prefecture	prefecture of Japan
+Q202595	prefecture	prefecture of Greece
 Q40357	prison	prison
 Q683992	prison	military prison
 Q1006048	prison	federal prison
@@ -912,271 +1183,157 @@ Q61016951	prison	United States federal prison
 Q113150763	prison	defunct prison
 Q115300823	prison	state prison
 Q133247574	prison	California state prison
-Q5098	region	province of Indonesia
-Q6465	region	department of France
+Q5098	province	province of Indonesia
+Q15089	province	province of Italy
+Q24746	province	province of the Philippines
+Q44753	province	province of Argentina
+Q48336	province	province of Turkey
+Q50198	province	province of Thailand
+Q83116	province	province of Belgium
+Q134390	province	province of the Netherlands
+Q162620	province	province of Spain
+Q191093	province	province of South Africa
+Q193556	province	provinces of Sweden
+Q240601	province	province of Algeria
+Q509686	province	province of Peru
+Q653596	province	province of Gabon
+Q913337	province	province of the Dominican Republic
+Q1344695	province	province of Iran
+Q1382893	province	province of Panama
+Q1615742	province	province of China
+Q4925355	province	province of South Korea
+Q9319988	province	province of Taiwan
+Q11279677	province	special self-governing province and state of South Korea
+Q11828004	province	province of Canada
+Q15058985	province	province of Pakistan
+Q25579722	province	Daerah Istimewa
 Q7275	region	state
 Q10742	region	autonomous community of Spain
-Q12797	region	star fort
-Q15089	region	province of Italy
-Q15284	region	municipality
 Q16110	region	region of Italy
 Q22721	region	Regierungsbezirk
-Q23058	region	canton of Switzerland
 Q24698	region	region of the Philippines
-Q24746	region	province of the Philippines
 Q33837	region	archipelago
 Q34763	region	peninsula
-Q35657	region	U.S. state
 Q36784	region	region of France
 Q38911	region	region of the Czech Republic
 Q41162	region	republic of Russia
 Q43263	region	federal subject of Russia
 Q43702	region	federation
-Q44753	region	province of Argentina
 Q46395	region	British Overseas Territories
 Q48091	region	region of England
-Q48336	region	province of Turkey
-Q50198	region	province of Thailand
-Q50337	region	prefecture of Japan
 Q56061	region	administrative territorial entity
-Q57058	region	municipality of Croatia
 Q57362	region	autonomous region of China
-Q57831	region	fortress
 Q60297	region	Regions of Western Australia
-Q70208	region	municipality of Switzerland
 Q81851	region	bastion
 Q82117	region	city gate
 Q82794	region	region
 Q83057	region	region
-Q83116	region	province of Belgium
 Q86622	region	governorate
 Q91122	region	bunker
 Q91165	region	keep
-Q107390	region	federated state
-Q127448	region	municipality of Sweden
 Q131263	region	barracks
-Q134390	region	province of the Netherlands
-Q134626	region	district capital
-Q137535	region	county of Iran
 Q146924	region	Roman limes
-Q149621	region	district
 Q150093	region	voivodeship of Poland
-Q152732	region	district of Bangladesh
 Q161243	region	dependent territory
-Q162620	region	province of Spain
 Q163359	region	local administrative unit in the NUTS system
 Q165116	region	grand duchy
 Q171751	region	banana republic
 Q179164	region	unitary state
-Q179872	region	county of Ireland
-Q180673	region	ceremonial county of England
-Q183366	region	territory
 Q185086	region	Crown Dependencies
-Q189672	region	county
-Q191093	region	province of South Africa
 Q192287	region	administrative divisions of Russia
-Q192299	region	county of Norway
 Q192611	region	electoral unit
 Q193512	region	region of Finland
-Q193556	region	provinces of Sweden
-Q200547	region	county of Sweden
 Q202216	region	overseas department and region of France
 Q202435	region	lieutenancy area of Scotland
-Q202595	region	prefecture of Greece
 Q203323	region	administrative territorial entity of Ukraine
 Q207299	region	administrative region of Greece
 Q208164	region	puppet state
 Q208500	region	principality
 Q209325	region	region of Belarus
-Q209495	region	historical province of France
-Q211690	region	London borough
-Q215655	region	department of Colombia
-Q240601	region	province of Algeria
-Q250050	region	department of Bolivia
-Q261543	region	federal state of Austria
-Q263639	region	municipality of Puerto Rico
 Q312461	region	terra nullius
-Q328584	region	municipality of Slovenia
-Q368716	region	Ukrainian historical regions
-Q395994	region	capital district or territory
 Q417175	region	kingdom
 Q462778	region	insular area of the United States
-Q464235	region	regional district in Bavaria
-Q465842	region	state of Nigeria
-Q475050	region	federal district
-Q484170	region	commune of France
-Q485258	region	federative unit of Brazil
-Q493522	region	municipality of Belgium
 Q494978	region	special economic zone
 Q496341	region	free economic zone
-Q501094	region	state of Venezuela
-Q509686	region	province of Peru
 Q512187	region	federal republic
 Q515483	region	baladiyya
-Q548611	region	district of the Czech Republic
 Q572995	region	natural region of France
-Q578521	region	borough of Montreal
 Q609591	region	commonwealth
 Q619610	region	social state
-Q630638	region	preserved county of Wales
-Q640364	region	municipality of Romania
-Q653596	region	province of Gabon
-Q659103	region	commune of Romania
-Q666943	region	associated commune
-Q667509	region	municipality of Austria
 Q672729	region	Islamic Republic
 Q685204	region	gate tower
-Q685309	region	former municipality of Switzerland
 Q695850	region	airbase
-Q706447	region	county of Taiwan
 Q719487	region	overseas collectivity of France
 Q719592	region	local council of Malta
 Q734818	region	condominium
-Q737681	region	municipalities with language facilities
-Q747074	region	comune of Italy
-Q751030	region	department of Senegal
-Q755707	region	municipality of Norway
 Q757549	region	atoll of the Maldives
 Q759421	region	Naturschutzgebiet
 Q766277	region	comarque of the Valencian Community
-Q769603	region	non-metropolitan county
-Q769628	region	metropolitan county
-Q777120	region	borough of Pennsylvania
 Q779415	region	special administrative region of China
 Q782614	region	autonomous region
 Q783733	region	unincorporated territory of the United States
 Q788176	region	autonomous administrative territorial entity
-Q814648	region	parish of Denmark
 Q815448	region	belfry
 Q831740	region	krai of Russia
 Q835714	region	oblast of Russia
 Q842100	region	region of Iceland
 Q842112	region	socialist state
 Q849866	region	communist state
-Q851517	region	neighborhood of Buenos Aires
-Q856076	region	municipality of Finland
 Q859563	region	secular state
-Q861184	region	department of Peru
-Q871419	region	district of Austria
+Q878040	region	division of Bangladesh
 Q900119	region	United Nations list of non-self-governing territories
-Q913337	region	province of the Dominican Republic
-Q917092	region	municipality of Paraguay
 Q937876	region	comarca of Catalonia
 Q986065	region	subdistrict in China
-Q1006876	region	borough in the United Kingdom
 Q1008803	region	federal territory of Malaysia
-Q1045593	region	county-controlled district
+Q1048163	region	traditional geographic divisions of Greece
 Q1048835	region	political territorial entity
-Q1065118	region	Municipal district
-Q1070990	region	county-level city of China
 Q1073535	region	China National Economic and Technological Development Zone
 Q1077097	region	tambon
 Q1088391	region	rump state
-Q1115575	region	civil parish
-Q1131296	region	freguesia of Portugal
-Q1136601	region	unitary authority area
-Q1138494	region	historic county of England
-Q1147395	region	district of Turkey
-Q1149621	region	district of Seychelles
-Q1149652	region	district of India
-Q1175512	region	county town
-Q1187580	region	non-metropolitan district
 Q1210300	region	Mkhare
 Q1215981	region	comarca of Biscay
-Q1221156	region	federated state of Germany
-Q1230132	region	district of The Bahamas
 Q1234255	region	regional unit of Greece
 Q1238883	region	Valley community
 Q1250464	region	realm
-Q1289426	region	county of China
-Q1307779	region	integrated municipality
-Q1317848	region	county of Northern Ireland
-Q1344695	region	province of Iran
-Q1349648	region	municipality of Greece
 Q1351282	region	crown colony
 Q1352230	region	territory of the United States
-Q1382893	region	province of Panama
-Q1388464	region	regional municipality in Canada
 Q1401585	region	medium regional center
 Q1402592	region	island group
 Q1408475	region	fortified house
 Q1418640	region	local government in Germany
 Q1440300	region	observation tower
 Q1502702	region	Genoese colonies
-Q1518096	region	district of Mongolia
 Q1523821	region	socken
-Q1615742	region	province of China
-Q1620908	region	historical region
 Q1625987	region	bantustan of South West Africa
 Q1639634	region	local government area of Nigeria
-Q1650922	region	rural municipality
 Q1710033	region	autonomous region with special statute
-Q1776764	region	county of Romania
 Q1778846	region	military training area
-Q1780389	region	special municipality association of Germany
 Q1784293	region	cordon
-Q1785071	region	fort
-Q1802801	region	rural municipality of Austria
-Q1815926	region	effective rural municipality
-Q1840161	region	commune of Chile
-Q1872284	region	municipality of Guatemala
-Q1952852	region	municipality of Mexico
 Q1967269	region	National Guard Armory
 Q1970725	region	natural region
-Q2039348	region	municipality of the Netherlands
-Q2043199	region	district of Belarus
-Q2074737	region	municipality of Spain
 Q2151232	region	townland
-Q2177636	region	municipality of Denmark
-Q2179958	region	district of Peru
-Q2198484	region	municipal district
-Q2225003	region	special municipality
 Q2267870	region	independent community
-Q2276925	region	municipality of Galicia
 Q2387974	region	military hospital
-Q2460358	region	municipality of Turkey
-Q2537537	region	district of Nepal
-Q2555896	region	municipality of Colombia
-Q2560047	region	administrative county
 Q2577883	region	occupied territory
-Q2597772	region	district of Antwerp
 Q2630741	region	community
 Q2736168	region	historical nationality
-Q2750108	region	priory
 Q2886620	region	Canadian Forces base
-Q2911266	region	borough of New Jersey
 Q2914565	region	autonomous region of Portugal
-Q2919801	region	municipality of Luxembourg
 Q2973941	region	French legislative constituency
-Q2989398	region	commune of Algeria
-Q2989400	region	commune of Morocco
 Q2989421	region	council of Navarre
-Q2989470	region	commune of Mauritania
-Q2989649	region	commune of Senegal
-Q3024240	region	historical country
-Q3032103	region	district of Colombia
-Q3032141	region	district of Portugal
 Q3085683	region	planning region of Latvia
 Q3148864	region	imada
 Q3154693	region	city council
-Q3179682	region	Basque historical territory
-Q3184121	region	municipality of Brazil
 Q3191695	region	regency of Indonesia
-Q3243765	region	municipality of Argentina
 Q3268571	region	administrative territorial entity of a single country
 Q3297051	region	chartered community
 Q3303230	region	pariah state
 Q3320166	region	Outermost region
-Q3327862	region	urban commune of Morocco
-Q3327874	region	rural municipality of Canada
 Q3337001	region	nationality for sports
 Q3348196	region	oblast of Ukraine
-Q3492039	region	municipality of Nepal
 Q3502482	region	cultural region
-Q3504085	region	rural municipality of Poland
 Q3518817	region	equivalent territory
 Q3573632	region	historic comarca of North Catalonia
-Q3685476	region	abolished municipality in Italy
 Q3700011	region	kecamatan
 Q3757179	region	parçan of Occitania
 Q3775649	region	subregion of Portugal
@@ -1189,27 +1346,18 @@ Q4209223	region	Rechtsstaat
 Q4224624	region	kmetstvo of Bulgaria
 Q4683538	region	administrative territorial entity of Niger
 Q4826865	region	autonomous territorial unit
-Q4835091	region	territory
-Q4925355	region	province of South Korea
 Q4996207	region	bailiwick
 Q5055981	region	council of Asturies
 Q5150553	region	comarca of the Basque Country
-Q5153359	region	municipality of the Czech Republic
 Q5307555	region	drill hall
 Q5327704	region	special ward of Japan
 Q5371007	region	Shanghai concession
 Q5398059	region	Indian reservation of the United States
-Q5852411	region	state of Australia
-Q5888666	region	home rule municipality of Pennsylvania
-Q6005581	region	municipality of the Dominican Republic
 Q6083725	region	Scottish islands area
 Q6489113	region	large burgh
 Q6554043	region	decentralized municipal entity
-Q6593035	region	separated municipality in Ontario
-Q6784672	region	municipality of Slovakia
 Q6936225	region	Municipal Corporation (India)
 Q6955655	region	ITL 1 statistical regions of England
-Q6960199	region	city municipality of Slovenia
 Q7252696	region	Provincial deputation in Spanish America
 Q7309312	region	region of the San Diego metropolitan area
 Q7396640	region	sacerdotal state
@@ -1217,178 +1365,71 @@ Q7543008	region	small burgh
 Q7604410	region	statistical region of Latvia
 Q7631083	region	administrative territorial entity of Uzbekistan
 Q7631958	region	subregion
-Q7841907	region	municipality with authorized municipal office
-Q8545897	region	national nature reserve
 Q8776398	region	collective population entity of Spain
-Q9319988	region	province of Taiwan
 Q9357527	region	territory of Canada
 Q10545864	region	kism
 Q10551526	region	confessional state
 Q10711424	region	state with limited recognition
 Q10864048	region	first-level administrative division
-Q11279677	region	special self-governing province and state of South Korea
 Q11422368	region	city for international conferences and tourism
-Q11774097	region	county of Texas
 Q11789735	region	national natural monument
-Q11828004	region	province of Canada
 Q11863091	region	Czech artillery fort
-Q12178928	region	county of Wisconsin
 Q12357832	region	second-level administrative division
 Q12357920	region	third-level administrative division
-Q12397176	region	civil parish of Galicia
-Q12443800	region	state of India
 Q12759805	region	sultanate
-Q12806962	region	district of Ljubljana
-Q13212489	region	county of California
-Q13217186	region	county of Arizona
-Q13217644	region	municipality of Portugal
-Q13410403	region	county of Colorado
-Q13410422	region	county of Florida
-Q13410428	region	county of Georgia
-Q13410485	region	county of Massachusetts
-Q13410496	region	county of Michigan
-Q13410508	region	county of Mississippi
-Q13410524	region	parish of Louisiana
-Q13414754	region	county of New Jersey
-Q13414755	region	county of New Mexico
-Q13414757	region	county of New York
-Q13414759	region	county of Ohio
-Q13414763	region	county of Pennsylvania
-Q13414765	region	county of South Carolina
-Q13415365	region	county of Utah
-Q13415369	region	county of Washington
-Q13417250	region	district of Azerbaijan
+Q12949943	region	regions of Occitania
 Q13626398	region	urban okrug in Russia
-Q14192234	region	mainland territory of Australia
-Q14762300	region	single-tier municipality
-Q14762890	region	regional municipality of Ontario
-Q14811181	region	area not part of a municipality of Switzerland
-Q14846916	region	provincial municipality of Cambodia
 Q14921981	region	administrative territorial entity of Belarus
-Q15058985	region	province of Pakistan
-Q15060255	region	council area
-Q15063586	region	state of Malaysia
-Q15129871	region	municipality of Azerbaijan
-Q15149663	region	state of Mexico
-Q15210668	region	lower-tier municipality of Ontario
 Q15239622	region	disputed territory
-Q15243209	region	historic district
 Q15379753	region	British Dependent Territory
 Q15634695	region	special administrative area of Thailand
-Q15634846	region	district of Seoul
-Q15642599	region	urban district
 Q15733039	region	governorate of the Russian Soviet Federative Socialist Republic
-Q15974307	region	Unitary municipality in Germany
-Q15979307	region	principal area
 Q16085106	region	local administrative entity
 Q16211218	region	Native settlement
-Q16295254	region	upper-tier municipality
 Q16543169	region	concejo of Álava
 Q16557344	region	diseminado
-Q16739079	region	municipalities of Cyprus Republic
-Q17143371	region	county of South Korea
-Q17143723	region	Catholic parish
 Q17276485	region	subdistrict of the canton of Graubünden
 Q17320423	region	Daerah Khusus
 Q17457753	region	census subdivision in Canada
-Q17468533	region	former municipality of Finland
-Q18333556	region	registration district in Sweden
-Q18663566	region	dissolved municipality of Japan
-Q18663579	region	former municipality of Norway
 Q18691599	region	military installation
 Q18706073	region	public institution of intermunicipal cooperation with own taxation
 Q18810091	region	census division of Canada
-Q18918041	region	municipality of West Bengal
-Q19593666	region	quartier of Nantes
-Q19730508	region	former municipality
 Q19833031	region	emirate of the United Arab Emirates
-Q19905455	region	borough
 Q19953632	region	former administrative territorial entity
-Q20105287	region	counties of the Balearic Islands
 Q20203616	region	Indian reservation
 Q20522070	region	Local community (Slovenia)
-Q20528428	region	federative entity of Mexico
-Q20617590	region	state of Brazil
 Q20626607	region	protected area of Kenya
 Q20871353	region	cadastral area in the Czech Republic
 Q21100463	region	natural monument in the Czech Republic
-Q21272231	region	county council area
-Q21503295	region	district with city status
-Q21583365	region	city
-Q21869758	region	delegated commune
 Q22909549	region	unitary parliamentary republic
 Q22923920	region	territorial collectivity of France with special status
-Q22927616	region	commune of France with specific status
 Q23019040	region	geographic township of Quebec
 Q23925382	region	arrondissement of Morocco
-Q25579722	region	Daerah Istimewa
-Q26742250	region	former municipality of Estonia
 Q26934845	region	integral overseas territory
-Q27104997	region	civil parish with city status
-Q27495502	region	federal district of Brazil
-Q27587207	region	city municipality
-Q27676524	region	parish municipality
 Q28035482	region	administrative territorial entity of the Republic of Crimea
-Q28122896	region	rural municipality
-Q28544871	region	sub-metropolitan municipality of Nepal
 Q28716292	region	former region of Morocco
-Q28739697	region	former county of China
-Q28822032	region	cadastral municipality of Serbia
-Q28916128	region	local government district
-Q33146843	region	municipality of Catalonia
-Q39535649	region	artillery fort
-Q41067667	region	municipality of Tunisia
-Q42723927	region	city district
 Q45220060	region	Region of Palestine
 Q45242174	region	gazetted locality of Victoria
-Q55102916	region	parish of Asturias
-Q55558027	region	local government area of South Australia
-Q55774719	region	township municipality in Ontario
-Q55863584	region	former municipality of Spain
 Q55998242	region	administrative region of Quebec
-Q56036687	region	municipality of Mozambique
-Q56046844	region	former freguesia of Portugal
 Q57766005	region	United States census region
 Q58683981	region	señorío
 Q60983064	region	military depot
-Q61763947	region	municipality of Aragon
 Q61977851	region	artillery range
-Q63134896	region	Helsinki district
-Q65948724	region	neighborhood in Japan
-Q67376938	region	historic county of the United Kingdom
 Q68982447	region	sector of Girona
-Q75135432	region	administrative quarter in Barcelona
-Q76007695	region	administrative district of Czech municipality with expanded powers
-Q76009696	region	administrative district of Czech municipality with authorized municipal office
-Q76514543	region	municipality of Georgia
-Q83640434	region	former county of Norway
-Q85332736	region	district of Lower Saxony
-Q85796467	region	regional district in British Columbia
 Q98433835	region	suburb/locality of Tasmania
-Q99541706	region	historical unrecognized state
 Q102104752	region	city of Bosnia and Herzegovina
 Q104117291	region	region of Spain
 Q104782082	region	territory outside RCM in Quebec
 Q105074756	region	municipal corporation of West Bengal
-Q106517174	region	Option municipality
 Q110071230	region	incorporated town of Illinois
-Q110266204	region	optional charter municipality of Pennsylvania
-Q115740682	region	municipio
 Q116257904	region	former barracks
-Q116457956	region	municipality without town privileges in Germany
-Q123095923	region	municipality of Cantabria
-Q123754112	region	municipality of the Valencian Community
 Q124035054	region	gros ouvrage
 Q125470455	region	customs territory of China
-Q127499753	region	district of El Salvador
 Q127693126	region	successor state
 Q130008763	region	Royal Air Force aerodrome
 Q131336218	region	fu
-Q131427665	region	charter county of California
 Q133997300	region	Einheitsgemeinde of Lower Saxony
 Q136721998	region	Municipality of Palestine type A
-Q140044899	region	municipality of Colorado
-Q142213183	region	district municipality of British Columbia
 Q4022	river	river
 Q187971	river	wadi
 Q573344	river	main stem
@@ -1492,6 +1533,19 @@ Q15303456	stadium	rugby union venue
 Q37985280	stadium	American football venue
 Q45290083	stadium	rugby league venue
 Q81670826	stadium	basketball venue
+Q35657	state	U.S. state
+Q107390	state	federated state
+Q261543	state	federal state of Austria
+Q465842	state	state of Nigeria
+Q485258	state	federative unit of Brazil
+Q501094	state	state of Venezuela
+Q1221156	state	federated state of Germany
+Q5852411	state	state of Australia
+Q12443800	state	state of India
+Q15063586	state	state of Malaysia
+Q15149663	state	state of Mexico
+Q20528428	state	federative entity of Mexico
+Q20617590	state	state of Brazil
 Q55484	station	multi-level interchange railway station
 Q55485	station	dead-end railway station
 Q55488	station	railway station
@@ -1538,7 +1592,13 @@ Q93338609	street	boardwalk
 Q134530854	street	north-south avenue in Manhattan
 Q375336	studio	film studio
 Q1107679	studio	animation studio
+Q1415274	studio	film set
+Q1762059	studio	film production company
 Q2537117	studio	major film studios
+Q183366	territory	territory
+Q467745	territory	union territory of India
+Q4835091	territory	territory
+Q14192234	territory	mainland territory of Australia
 Q24354	theater	theatre building
 Q41253	theater	movie theater
 Q54831	theater	amphitheatre
@@ -1558,8 +1618,8 @@ Q24764	town	municipality of the Philippines
 Q62049	town	county seat
 Q74047	town	ghost town
 Q75848	town	gated community
-Q123705	town	neighborhood
 Q130003	town	ski resort
+Q134626	town	district capital
 Q137773	town	ward of Japan
 Q155239	town	Indian reservation of Canada
 Q158490	town	Gaeltacht
@@ -1568,13 +1628,8 @@ Q161387	town	kibbutz
 Q175185	town	rural area
 Q181307	town	lieu-dit
 Q183342	town	federal city of Russia
-Q188509	town	suburb
 Q201759	town	slum
-Q202509	town	Chinatown
-Q252916	town	administrative quarter of Paris
-Q253019	town	Ortsteil
 Q253030	town	major regional center
-Q253270	town	borough of Munich
 Q263274	town	kremlin
 Q269528	town	unincorporated area
 Q272888	town	red-light district
@@ -1582,7 +1637,6 @@ Q317548	town	resort town
 Q329245	town	basic unit of settlement in the Czech Republic
 Q350895	town	abandoned village
 Q378636	town	village with a church
-Q408804	town	borough of New York City
 Q486972	town	human settlement
 Q494721	town	city of Japan
 Q498162	town	census-designated place in the United States
@@ -1605,7 +1659,6 @@ Q702492	town	urban area
 Q702842	town	municipal arrondissement of France
 Q705296	town	district of Taiwan
 Q735428	town	town of China
-Q738570	town	central business district
 Q744099	town	hillfort
 Q748198	town	gay village
 Q748331	town	stanitsa
@@ -1613,44 +1666,36 @@ Q751708	town	village in the United States
 Q790344	town	district of Barcelona
 Q810227	town	base camp
 Q815324	town	town municipality of Turkey
-Q817056	town	benedictine abbey
 Q820254	town	mining community
 Q828359	town	commuter town
 Q851110	town	district of Budapest
-Q860582	town	community area in Chicago
 Q866196	town	episcopal see
 Q909458	town	jōkamachi
 Q917146	town	moshav
 Q985488	town	Residential community (China)
 Q990488	town	Luftkurort
 Q1021711	town	seaside resort
-Q1050303	town	downtown
 Q1059478	town	town of Japan
 Q1074523	town	planned community
-Q1074955	town	quartiere of Rome
 Q1093829	town	city in the United States
-Q1128397	town	convent
 Q1133961	town	commercial district
 Q1134686	town	frazione
 Q1137833	town	core city of Japan
 Q1145012	town	special city of Japan
+Q1175512	town	county town
 Q1198413	town	military camp
-Q1229454	town	rione of Rome
 Q1288520	town	local council in Israel
 Q1294703	town	shanty town
 Q1348006	town	city block
 Q1357964	town	county town
 Q1406318	town	holiday village
 Q1406988	town	grand ensemble
-Q1468524	town	city center
 Q1484611	town	buurtschap
 Q1493533	town	parish village
 Q1499928	town	Gemarkung
 Q1526889	town	location with peat baths
 Q1529096	town	village of Turkey
 Q1595408	town	climatic health resort
-Q1701174	town	monastery ruins
-Q1739536	town	inner city
 Q1743100	town	church town of Sweden
 Q1748732	town	movie ranch
 Q1749269	town	city designated by government ordinance
@@ -1661,11 +1706,9 @@ Q1808877	town	deelgemeente
 Q1852859	town	cadastral populated place in the Netherlands
 Q1867820	town	city status in the United Kingdom
 Q1907114	town	metropolitan area
-Q1969642	town	neighborhood in San Francisco
 Q1989945	town	agrotown
 Q2112349	town	district-level town of Vietnam
 Q2154459	town	New England town
-Q2194387	town	neighbourhood of Brussels
 Q2264955	town	coastal spa
 Q2373919	town	intentional community
 Q2393184	town	hill station
@@ -1674,13 +1717,10 @@ Q2583015	town	ghetto in Nazi-occupied Europe
 Q2590631	town	municipality of Hungary
 Q2679045	town	rancho of California
 Q2679157	town	commune of Ivory Coast
-Q2740635	town	Stadtbezirk
-Q2755753	town	area of London
 Q2779745	town	urban district of the Netherlands
 Q2785216	town	municipality section
 Q2974552	town	city in New Jersey
 Q2974842	town	lost city
-Q2983893	town	quarter
 Q2989457	town	urban-type settlement
 Q3032114	town	district of Madrid
 Q3055075	town	entertainment district
@@ -1692,7 +1732,6 @@ Q3317612	town	Historic Ensemble
 Q3321844	town	ensanche
 Q3374262	town	miasteczko
 Q3390714	town	stronghold
-Q3413329	town	neighborhood in Boston
 Q3505887	town	city council
 Q3558970	town	village of Poland
 Q3565075	town	raion of city in Ukraine
@@ -1713,9 +1752,7 @@ Q5283513	town	district of Espoo
 Q5283515	town	district of Jyväskylä
 Q5327369	town	chōchō
 Q5532181	town	General Service Area
-Q5556082	town	neighborhood of Tehran
 Q5615133	town	dude ranch
-Q6035676	town	inner suburb
 Q6644696	town	village in Alberta
 Q6882870	town	designated spa town
 Q6888356	town	model village
@@ -1729,11 +1766,8 @@ Q9391358	town	city with public health center
 Q10270157	town	new town (UK)
 Q11183787	town	Ortschaft
 Q11394721	town	inland city
-Q11464930	town	Buddhist nunnery
 Q11679959	town	arrabal
-Q11784935	town	eastern orthodox monastery
 Q11939023	town	populated place nucleus
-Q12063697	town	neighborhood of Washington, D.C.
 Q12104567	town	housing estate
 Q12134916	town	centre of oblast
 Q12232785	town	depopulated Palestinian village
@@ -1760,9 +1794,6 @@ Q15253706	town	city
 Q15303838	town	municipality seat
 Q15630849	town	village of Bulgaria
 Q15634883	town	district of Manila
-Q15715406	town	neighbourhood of Helsinki
-Q15823129	town	Carthusian monastery
-Q15830667	town	quarter of Hamburg
 Q15978299	town	municipality with town privileges in the Czech Republic
 Q16127605	town	populated place in Syria
 Q16155707	town	městys
@@ -1778,23 +1809,19 @@ Q18114025	town	místní část
 Q18511725	town	market town
 Q18691318	town	land register village
 Q18696097	town	Textile Company Town in Catalonia
-Q19658107	town	neighborhood of Brazil
 Q20019082	town	work settlement of Russia
 Q20202352	town	locality of Mexico
 Q20251207	town	district of Kouvola
-Q20683285	town	neighbourhood in Rio de Janeiro
 Q20724701	town	city or town in Armenia
 Q21010817	town	city of Pennsylvania
 Q21011129	town	urban zone of Rome
 Q21130185	town	existing village of a former municipality in Finland
 Q21672098	town	village of Ukraine
 Q21682724	town	municipal district of Finland
-Q22575704	town	administrative quarter
 Q22580836	town	village in Latvia
 Q22674925	town	former settlement
 Q23925390	town	centre
 Q26211545	town	desa
-Q27095194	town	bookshop neighbourhood
 Q27095213	town	shopping district
 Q27554593	town	dzielnica of Lublin
 Q27554677	town	former capital
@@ -1808,14 +1835,12 @@ Q30020391	town	district of Joensuu
 Q30493986	town	villa area
 Q30892871	town	inhabited area
 Q34841063	town	seat of the local council
-Q34982659	town	quarter of Bucharest
 Q35034452	town	locality of Berlin
 Q40131033	town	member city of Eurotowns
 Q44529188	town	town of Newfoundland and Labrador
 Q47254761	town	village in Finland
 Q50809253	town	alev
 Q51049922	town	village
-Q52154375	town	district or neighborhood of Los Angeles
 Q55237813	town	village of New York
 Q55430416	town	town in Alberta
 Q56436498	town	village in India
@@ -1828,31 +1853,19 @@ Q56885635	town	dispersed rural community
 Q57178953	town	cantonment town
 Q58339518	town	town in India
 Q61089180	town	municipal part of the Czech Republic
-Q61297932	town	neighborhood of Manhattan
-Q61298024	town	neighborhood in Queens
-Q61298104	town	neighborhood in The Bronx
-Q61298320	town	neighborhood in Brooklyn
 Q61492541	town	urban area in Finland
-Q61729985	town	Little Italy
 Q62129985	town	city
 Q63440326	town	city of Oregon
 Q65661087	town	village in Belarus
-Q66458650	town	sociological neighborhood
 Q75338598	town	municipal part of Prague
-Q76529788	town	Franciscan friary
 Q79323854	town	city of oblast subordinance
 Q79324274	town	city of raion subordinance
-Q79696253	town	subdivision of a neighborhood of Helsinki
 Q81064299	town	indian reserve in Quebec
-Q87410915	town	administrative quarter of Marseille
 Q87518090	town	municipal sector
 Q88397339	town	railway point in Canada
 Q89487741	town	city in Bulgaria
-Q91315817	town	Cistercian monastery
-Q91325574	town	Trappist monastery
 Q91733160	town	urban settlement in Belarus
 Q97660032	town	City of oblast significance
-Q98489726	town	Trappist nunnery
 Q100341898	town	market municipality of Germany
 Q100503226	town	town of the United Kingdom
 Q106071004	town	town of New York
@@ -1861,15 +1874,12 @@ Q106626840	town	historical settlement
 Q106935957	town	City Information System zone in Warsaw
 Q108569710	town	city of Ohio
 Q108569739	town	village of Ohio
-Q108871638	town	Hispanic American neighborhood
-Q109392731	town	city quarter of Copenhagen
 Q110071194	town	city of Illinois
 Q110071217	town	village of Illinois
 Q111051152	town	submerged place
 Q112684326	town	municipality of India
 Q115140070	town	suburban community in the United States
 Q116175792	town	territorial hamlet of Canada
-Q116214645	town	Benedictine monastery
 Q116291701	town	holy city of Islam
 Q121289819	town	municipality capital
 Q124571059	town	Palestinian refugee camp

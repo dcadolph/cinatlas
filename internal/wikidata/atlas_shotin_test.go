@@ -22,7 +22,7 @@ func TestAddShotIn(t *testing.T) {
 		Places: []shotin.Place{
 			{Item: "Q34", Name: "Albuquerque", Within: []string{"Q1558", "Q30"}},
 			{Item: "Q220", Name: "Rome"}, {Item: "Q51", Name: "Antarctica"},
-			{Item: "Q16559", Name: "Austin", Within: []string{"Q1439", "Q30"}},
+			{Item: "Q16559", Name: "Austin", Within: []string{"Q1439", "Q30"}, Kinds: []string{"Q486972", "Q515"}},
 			{Item: "Q30", Name: "United States"},
 		},
 		Sources: []shotin.Source{{Place: 0, Category: "a"}, {Place: 1, Category: "b"}, {Place: 2, Category: "c"},
@@ -48,6 +48,9 @@ func TestAddShotIn(t *testing.T) {
 	tally, err := a.addShotIn(p, drops)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := p.spotKinds["Q16559"]; got != "city" {
+		t.Errorf("Austin is a %q, want city", got)
 	}
 	want := shotInTally{pairs: 2, known: 3, confirmed: 3, animated: 1}
 	if diff := cmp.Diff(want, tally, cmp.AllowUnexported(shotInTally{})); diff != "" {

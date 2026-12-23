@@ -150,10 +150,11 @@ func (s *Server) handlePlaceAddress(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		// A link that reads like the page it is on tells the visitor nothing.
-		if other.Name == addr.Name {
+		name := other.AlsoName(addr)
+		if name == addr.Name {
 			continue
 		}
-		view.Also = append(view.Also, placeLink{Name: other.Name, URL: other.Path()})
+		view.Also = append(view.Also, placeLink{Name: name, URL: other.Path()})
 	}
 	s.renderPlace(w, r, view)
 }
