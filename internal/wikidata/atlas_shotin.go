@@ -54,6 +54,9 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 			if len(p.ancestry[place.Item]) == 0 {
 				p.ancestry[place.Item] = place.Within
 			}
+			if _, ok := p.spotPoints[place.Item]; !ok {
+				p.spotPoints[place.Item] = atlasPoint{place.Lat, place.Lon}
+			}
 		}
 		return nil
 	}, func(t shotin.Title) error {

@@ -27,6 +27,9 @@ type PlaceAddresses interface {
 	// AlsoNamed returns the other places that share a place's name, most
 	// filmed first.
 	AlsoNamed(item string) []wikidata.Address
+	// Nearby returns up to n places within km of a place with at least
+	// atLeast titles, most filmed first.
+	Nearby(item string, atLeast int, km float64, n int) []wikidata.NearPlace
 }
 
 // UsePlaceAddresses sets where place addresses come from. Without them every
@@ -192,6 +195,10 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	data.PlacePicture = <-pictureCh
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
+	data.Coverage = placeCoverage(result.Total, decade)
+	if data.Coverage.Thin && s.addresses != nil {
+		data.Nearby = s.addresses.Nearby(view.Key, floorPlaceFilms, nearbyKM, nearbyPlaces)
+	}
 	data.Page = page
 	data.TotalPages = (result.Total + maxPlaceMovies - 1) / maxPlaceMovies
 	data.Sort = sortOrder

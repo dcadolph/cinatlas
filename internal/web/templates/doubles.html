@@ -76,7 +76,7 @@
       {{if .Reverse}}What has pretended to be {{.PlaceName}}{{else}}What {{.PlaceName}} has pretended to be{{end}}
     </h2>
     <p class="doubles-count">
-      {{if .Doubles}}{{.DoublesTotal}} confirmed {{if eq .DoublesTotal 1}}stand-in{{else}}stand-ins{{end}}{{else}}No confirmed stand-ins yet{{end}}
+      {{.Coverage.Line}}
     </p>
 
     {{range .Doubles}}

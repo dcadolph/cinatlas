@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"math"
 	"slices"
-	"strings"
 )
 
 const (
@@ -144,11 +143,10 @@ func (a *Atlas) Covers(n int) []PlaceCover {
 		within := data.spotOf(int32(i)).Within
 		country, continent := countryOf(within)
 		_, isDivision := divisions()[addr.Item]
-		name := strings.ToLower(addr.Name)
 		if isDivision || country == "" || left[continent] == 0 || perCountry[country] == coverCountry ||
 			hulls[int32(i)] || holding[addr.Item] || formerStates[addr.Item] ||
 			slices.ContainsFunc(within, func(item string) bool { return taken[item] }) ||
-			slices.ContainsFunc(studioWords, func(word string) bool { return strings.Contains(name, word) }) {
+			isStudio(addr.Name) {
 			continue
 		}
 		titles := data.coverFilms(addr.Item)

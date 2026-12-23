@@ -315,6 +315,7 @@
     <div class="result-body">
       <h2>On location</h2>
       {{if $.Places}}
+      {{with $.Coverage}}{{if .Line}}<p class="coverage">{{.Line}}{{if and .Thin $.Movie.IMDBLocationsURL}} <a href="{{$.Movie.IMDBLocationsURL}}">IMDB may list more ↗</a>{{end}}</p>{{end}}{{end}}
       {{if $.MapPins}}
       <div class="title-map" data-globe data-mode="title"><div id="map"></div></div>
       <script type="application/json" id="movie-pins">{{$.MapPins}}</script>
@@ -556,7 +557,7 @@
         <div class="hero-inner">
           <div class="hero-text">
             <h1><span class="eyebrow">Movies filmed in</span> {{.Place.Name}}</h1>
-            <p class="tagline-line">{{if eq .PlaceTotal 1}}1 film shot here.{{else}}{{count .PlaceTotal}} films shot here, best known first.{{end}}</p>
+            <p class="tagline-line">{{.Coverage.Line}}</p>
             {{with .Place.Also}}<p class="place-also">Also: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="{{$n.URL}}">{{$n.Name}}</a>{{end}}</p>{{end}}
             <button type="button" class="btn-ghost share-btn" data-share="{{.Canonical}}" data-title="{{.Title}}" hidden>Share</button>
           </div>
@@ -567,6 +568,13 @@
       </div>
     </div>
     <div class="result-body">
+      {{with .Nearby}}
+      <h2>Nearby places with more films</h2>
+      <div class="alternates">
+        {{range .}}<a class="alt-pill" href="{{.Path}}"><span>{{.Name}} <em>{{count .Films}} titles, {{km .KM}} away</em></span></a>
+        {{end}}
+      </div>
+      {{end}}
       <div class="place-stream" data-place-stream data-q="{{.Place.Key}}" data-sort="{{.Sort}}"
            data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}">
         <form class="place-filters" action="{{.Place.Path}}" method="get">

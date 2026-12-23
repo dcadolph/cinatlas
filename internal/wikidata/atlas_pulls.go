@@ -59,6 +59,8 @@ type atlasPulls struct {
 	filmLabels map[string]string
 	// spotLabels maps a spot item to its label.
 	spotLabels map[string]string
+	// spotPoints maps a spot item to where it is.
+	spotPoints map[string]atlasPoint
 	// released maps a title item to its earliest release year.
 	released map[string]int
 	// series maps an episode item to its series.
@@ -93,7 +95,8 @@ type atlasPulls struct {
 // newAtlasPulls returns empty pulls ready to fold rows into.
 func newAtlasPulls() *atlasPulls {
 	return &atlasPulls{
-		filmLabels: map[string]string{}, spotLabels: map[string]string{}, released: map[string]int{},
+		filmLabels: map[string]string{}, spotLabels: map[string]string{},
+		spotPoints: map[string]atlasPoint{}, released: map[string]int{},
 		series: map[string]pulledSeries{}, ancestry: map[string][]string{}, settings: map[string][]string{},
 		settingAncestry: map[string][]string{}, articles: map[string]string{}, spotArticles: map[string]string{},
 		animated: map[string]bool{}, mixed: map[string]bool{}, nonfiction: map[string]bool{}, ids: map[string]string{},
@@ -139,6 +142,15 @@ func atlasPullList() []atlasPull {
 		{name: "spot labels", query: atlasSpotLabelsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.spotLabels[p.item(row, "spot")] = row["spotLabel"].Value
 		}},
+		{name: "spot points", query: atlasSpotPointsQuery, add: func(p *atlasPulls, row sparqlRow) {
+			spot := p.item(row, "spot")
+			if _, ok := p.spotPoints[spot]; ok {
+				return
+			}
+			if lat, lon, ok := ParsePoint(row["coord"].Value); ok {
+				p.spotPoints[spot] = atlasPoint{lat, lon}
+			}
+		}, failed: func(p *atlasPulls) { p.spotPoints = map[string]atlasPoint{} }},
 		{name: "dates", query: atlasDatesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			if year := yearOf(row["date"].Value); year != 0 {
 				p.released[p.item(row, "film")] = year

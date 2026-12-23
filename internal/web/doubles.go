@@ -45,7 +45,7 @@ func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.PlaceName = query
-	data.DoublesTotal = s.stands.Count(query, reverse)
+	data.Coverage = standInCoverage(s.stands.Count(query, reverse))
 	data.Doubles = doubles[:min(len(doubles), maxDoublesPairs)]
 	data.Stands = stands[:min(len(stands), maxDoublesPairs)]
 	s.render(w, http.StatusOK, "doubles.html", data)

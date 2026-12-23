@@ -36,6 +36,12 @@ func placeMeetsFloor(films int) bool {
 	return films >= floorPlaceFilms
 }
 
+// personThin reports whether a person's globe shows too little to pass for
+// their whole atlas: under the floor, with titles still missing a place.
+func personThin(resolved, titles int) bool {
+	return resolved < floorPersonTitles && resolved < titles
+}
+
 // personMeetsFloor reports whether a person's globe with titles located
 // titles across countries countries meets its floor.
 func personMeetsFloor(titles, countries int) bool {

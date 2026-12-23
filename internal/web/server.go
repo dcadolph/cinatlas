@@ -309,6 +309,10 @@ type pageData struct {
 	Surprise []model.Movie
 	// Verdict answers where the title was filmed in one line.
 	Verdict verdict
+	// Coverage says how complete the page's answer is.
+	Coverage coverage
+	// Nearby links the richer places around a thin one.
+	Nearby []wikidata.NearPlace
 	// Places are the title's filming places, grouped by what holds them.
 	Places []*placeGroup
 	// WideOnly are the title's filming places when none is smaller than a
@@ -344,8 +348,6 @@ type pageData struct {
 	PlacePrev, PlaceNext string
 	// Doubles are the proven stand-ins for the doubles page.
 	Doubles []standins.Double
-	// DoublesTotal counts the proven title and place pairs behind Doubles.
-	DoublesTotal int
 	// Stands are the pairings no article confirms, for the doubles page.
 	Stands []wikidata.Stand
 	// Reverse reports that the doubles page is answering the flipped
@@ -710,6 +712,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	if data.WideOnly = wideOnly(title.Locations); len(data.WideOnly) == 0 && !onlyPaidFor(title.Locations) {
 		data.Places = groupPlaces(title.Locations)
 	}
+	data.Coverage = titleCoverage(title)
 	if pins := moviePins(title); len(pins) > 0 {
 		data.MapPins = s.pinsJS(pins)
 	}
@@ -1257,6 +1260,8 @@ type pinsResponse struct {
 	Resolved int `json:"resolved"`
 	// Truncated reports that the scope capped a longer filmography.
 	Truncated bool `json:"truncated"`
+	// Thin reports that every title was looked up and too few have a place.
+	Thin bool `json:"thin"`
 	// Pending counts the titles still being looked up when the answer went out.
 	Pending int `json:"pending"`
 }
@@ -1442,6 +1447,7 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 		Titles:    len(credits),
 		Resolved:  tally.Resolved,
 		Truncated: truncated,
+		Thin:      tally.Pending+tally.Partial == 0 && personThin(tally.Resolved, len(credits)),
 		Pending:   tally.Pending,
 	})
 }

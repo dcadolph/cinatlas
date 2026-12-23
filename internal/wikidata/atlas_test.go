@@ -41,6 +41,9 @@ func atlasRows(query string) string {
 			`{"spot":{"value":"` + entityPrefix + `Q1"},"anc":{"value":"` + entityPrefix + `Q90"}},` +
 			`{"spot":{"value":"` + entityPrefix + `Q1"},"anc":{"value":"` + entityPrefix + `Q142"}},` +
 			`{"spot":{"value":"` + entityPrefix + `Q2"},"anc":{"value":"` + entityPrefix + `Q142"}}]}}`
+	case strings.Contains(query, "?spot wdt:P625"):
+		return `{"results":{"bindings":[{"spot":{"value":"` + entityPrefix +
+			`Q1"},"coord":{"value":"Point(2.294 48.858)"}}]}}`
 	case strings.Contains(query, "?filmLabel"):
 		return labelRows("film", map[string]string{
 			"Q11": "Amélie", "Q10": "Inception", "Q20": "Pilot", "Q21": "Episode Two", "Q30": "Q30",

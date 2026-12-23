@@ -1693,7 +1693,8 @@
       return;
     }
     if (!data.pins || data.pins.length === 0) {
-      countEl.textContent = "No pinned filming locations found.";
+      countEl.textContent = data.pending ? "Looking up filming places…" :
+        "None of these titles has an exact filming place on record yet.";
       return;
     }
     var from = data.resolved === data.titles ? data.titles : data.resolved + " of " + data.titles;
@@ -1703,6 +1704,9 @@
     }
     if (data.pending) {
       msg += " · " + data.pending + " still loading";
+    }
+    if (data.thin) {
+      msg += ". Records come from Wikidata and Wikipedia and are thin for this person.";
     }
     countEl.textContent = msg;
   }

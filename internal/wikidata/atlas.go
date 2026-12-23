@@ -68,6 +68,11 @@ const atlasSpotLabelsQuery = `SELECT ?spot ?spotLabel WHERE {
   SERVICE wikibase:label { bd:serviceParam wikibase:language "` + labelLanguages + `" . }
 }`
 
+// atlasSpotPointsQuery pulls where each filming spot is.
+const atlasSpotPointsQuery = `SELECT DISTINCT ?spot ?coord WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb . ?spot wdt:P625 ?coord .
+}`
+
 // atlasDatesQuery pulls each such film's earliest release date.
 const atlasDatesQuery = `SELECT ?film (MIN(?released) AS ?date) WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P577 ?released .
@@ -427,7 +432,12 @@ type atlasSpot struct {
 	// Within lists the item ids of every place the spot lies within,
 	// itself included.
 	Within []string `json:"w"`
+	// At is the spot's latitude and longitude, nil when unknown.
+	At *atlasPoint `json:"p,omitempty"`
 }
+
+// atlasPoint is a latitude and a longitude in decimal degrees.
+type atlasPoint [2]float64
 
 // atlasHit is one title filmed within a place: the title and the first of
 // its spots inside that place, as indexes into atlasData.
@@ -662,13 +672,16 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		err := a.stream(ctx, pull.query, func(row sparqlRow) { pull.add(p, row) })
 		switch {
 		case err != nil && pull.failed != nil:
-			log.Warn("atlas optional pull failed: checking places by name only", "pull", pull.name, "err", err)
+			log.Warn("atlas optional pull failed: going on without it", "pull", pull.name, "err", err)
 			pull.failed(p)
 		case err != nil:
 			return fmt.Errorf("atlas %s pull: %w", pull.name, err)
 		}
 	}
 	p.ids = nil
+	if len(p.spotPoints) == 0 {
+		p.spotPoints = a.lastPoints()
+	}
 	drops := a.decideDrops(ctx, p)
 	shot, err := a.addShotIn(p, drops)
 	if err != nil {
@@ -877,9 +890,11 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 		if !ok {
 			si = int32(len(data.Spots))
 			spotAt[spot] = si
-			data.Spots = append(data.Spots, atlasSpot{
-				Label: readableLabel(p.spotLabels[spot]), Within: spotWithin(spot, p.ancestry[spot]),
-			})
+			kept := atlasSpot{Label: readableLabel(p.spotLabels[spot]), Within: spotWithin(spot, p.ancestry[spot])}
+			if at, ok := p.spotPoints[spot]; ok {
+				kept.At = &at
+			}
+			data.Spots = append(data.Spots, kept)
 		}
 		return si
 	}

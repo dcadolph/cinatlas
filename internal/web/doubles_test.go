@@ -25,7 +25,7 @@ func TestDoublesPage(t *testing.T) {
 		WantNone: []string{`class="doubles-head"`, `class="doubles-count"`},
 	}, { // Test 1: A proven pair leads and the rest are folded below it.
 		Name: "forward", Path: "/doubles?q=Toronto", WantStatus: http.StatusOK,
-		Want: []string{"What Toronto has pretended to be", "1 confirmed stand-in\n", "Toronto as Chicago", "Heat",
+		Want: []string{"What Toronto has pretended to be", "Only 1 confirmed stand-in so far.", "Toronto as Chicago", "Heat",
 			`<details class="unproven">`, "We haven't confirmed", "Set in New York City", "Titanic"},
 		WantNone: []string{"What has pretended to be Toronto"},
 	}, { // Test 2: The flipped question.
@@ -33,7 +33,7 @@ func TestDoublesPage(t *testing.T) {
 		Want: []string{"What has pretended to be Chicago", "Toronto as Chicago", "Filmed in New York City"},
 	}, { // Test 3: Nothing proven says so, and the claim words stay off the rest.
 		Name: "unproven only", Path: "/doubles?q=Vancouver", WantStatus: http.StatusOK,
-		Want:     []string{"No confirmed stand-ins yet", "Set in New York City", "Titanic", "3,904 km apart"},
+		Want:     []string{"No confirmed stand-ins yet.", "Set in New York City", "Titanic", "3,904 km apart"},
 		WantNone: []string{"Vancouver as "},
 	}, { // Test 4: A place with nothing recorded says so and why.
 		Name: "no stand-ins", Path: "/doubles?q=nowhere", WantStatus: http.StatusNotFound,

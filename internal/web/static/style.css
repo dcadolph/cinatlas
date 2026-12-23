@@ -983,6 +983,8 @@ h2::after {
   background: #070a14;
 }
 .title-map .flatmap { border-radius: inherit; }
+.coverage { margin: 0 0 14px; font-size: 15px; color: var(--dim); }
+
 .map-more { margin: 10px 0 14px; font-size: 14px; color: var(--dim); }
 
 .loc-name { font-weight: 600; }
@@ -2065,12 +2067,11 @@ a.btn-ghost.devil-btn { font-size: 15px; }
   font-size: clamp(24px, 4.5vw, 34px);
   letter-spacing: 0.5px;
   margin: 0 0 2px;
-  text-align: center;
+  text-wrap: balance;
 }
 .doubles-count {
   color: var(--dim);
   font-size: 14px;
-  text-align: center;
   margin: 0 0 22px;
 }
 .stand {
@@ -2106,7 +2107,7 @@ a.btn-ghost.devil-btn { font-size: 15px; }
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 4px 18px;
 }
 .stand-films li { font-size: 14px; }

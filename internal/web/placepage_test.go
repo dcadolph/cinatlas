@@ -59,6 +59,15 @@ func (a testAddresses) AlsoNamed(item string) []wikidata.Address {
 	return austins[:1]
 }
 
+// Nearby offers one richer place to the Austin in Minnesota.
+func (a testAddresses) Nearby(item string, _ int, _ float64, _ int) []wikidata.NearPlace {
+	if item != "Q2166303" {
+		return nil
+	}
+	return []wikidata.NearPlace{{KM: 145, Address: wikidata.Address{
+		Item: "Q36091", Name: "Minneapolis, Minnesota", Slug: "minneapolis-minnesota", Films: 41}}}
+}
+
 // TestPlaceAddressPages checks a place's own address, the redirect that leads
 // a searched name to it, and what an unknown or unready address answers.
 func TestPlaceAddressPages(t *testing.T) {
