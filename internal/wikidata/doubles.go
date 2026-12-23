@@ -182,7 +182,9 @@ const evidenceBatch = 150
 const sameCityKM = 30
 
 // playedItselfKM is how near a setting must be to the shooting place for the
-// shoot to count as that setting playing itself.
+// shoot to count as that setting playing itself. It is wider than the 30 km
+// asked of pairs read by hand, since nobody has yet ruled out two names for one
+// area.
 const playedItselfKM = 50
 
 // regionKM is how far apart a film's settings may lie and still count as one

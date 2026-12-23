@@ -23,7 +23,8 @@ const (
 	// placesBatch is how many places one query asks about.
 	placesBatch = 200
 	// sameCityKM is how near a setting may be to a filming place and still be
-	// that place playing itself.
+	// that place playing itself. It is wider than the 30 km asked of pairs read
+	// by hand, since nobody has yet ruled out two names for one area.
 	sameCityKM = 50
 )
 
