@@ -41,6 +41,22 @@ func TestAddStored(t *testing.T) {
 	}
 }
 
+// TestAddStoredThen checks an earlier name stands beside today's, also when the
+// article links the place by the earlier one.
+func TestAddStoredThen(t *testing.T) {
+	t.Parallel()
+	stored := model.ResolvedLocation("Disney Studios Australia", CategorySource, -33.9, 151.2)
+	stored.Item, stored.Then = "Q919514", "Fox Studios Australia"
+	mined := model.ResolvedLocation("Fox Studios Australia", "wikipedia", -33.9, 151.2)
+	mined.Item = "Q919514"
+	for testNum, known := range [][]model.Location{nil, {mined}} { // Test 0: New. Test 1: Already listed.
+		got := addStored(known, []model.Location{stored})
+		if len(got) != 1 || got[0].Name != "Disney Studios Australia" || got[0].Then != "Fox Studios Australia" {
+			t.Errorf("test %d: addStored = %+v, want one place with both names", testNum, got)
+		}
+	}
+}
+
 // TestAddStoredMarked checks a place only a category records joins with its
 // mark, loses it when another source names the place, and keeps out neither a
 // backed place near it nor a backed country.

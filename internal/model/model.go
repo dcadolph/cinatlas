@@ -277,6 +277,9 @@ func (c Credit) Path() string {
 type Location struct {
 	// Name is the human-readable place description.
 	Name string `json:"name"`
+	// Then is the earlier name the place had when the title was shot there,
+	// empty when the title's article uses today's.
+	Then string `json:"then,omitempty"`
 	// Source names where the fact came from: wikidata, wikipedia, wikipedia
 	// category, or country.
 	Source string `json:"source,omitempty"`

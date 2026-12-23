@@ -491,7 +491,11 @@ func addStored(known, stored []model.Location) []model.Location {
 		case at < 0:
 			fresh = append(fresh, loc)
 		case known[at].Resolved:
-			known[at].CategoryURL = loc.SourceURL
+			known[at].CategoryURL, known[at].Then = loc.SourceURL, loc.Then
+			if loc.Then != "" {
+				// The article may link the place by the earlier name.
+				known[at].Name = loc.Name
+			}
 		default:
 			known[at] = loc
 		}

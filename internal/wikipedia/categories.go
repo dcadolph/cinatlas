@@ -132,6 +132,12 @@ func CategoryBacked(text, category, label string) bool {
 	return filmedNamed(text, label)
 }
 
+// ShotAtName reports whether an article's ShootText names a place by name, as
+// written and as whole words, in a sentence that agrees a title was shot there.
+func ShotAtName(text, name string) bool {
+	return filmedNamedWhole(text, name)
+}
+
 // backingText returns the article as plain text, without its category tags
 // or the sections that retell the story.
 func backingText(wikitext string) string {

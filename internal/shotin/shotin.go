@@ -87,6 +87,9 @@ type Title struct {
 	// Backing says what the title's article makes of each of Sources, in their
 	// order. It is empty when the article backs them all.
 	Backing []Backing `json:"b,omitempty"`
+	// Then holds, by position in Sources, the earlier name the title's article
+	// gives a place that has since been renamed.
+	Then map[int]string `json:"n,omitempty"`
 }
 
 // BackingOf returns what the article makes of the title's source at position
@@ -147,6 +150,11 @@ func Read(r io.Reader, head func(Header) error, title func(Title) error) error {
 		for _, b := range t.Backing {
 			if b < Backed || b > Elsewhere {
 				return fmt.Errorf("%w: title %s has backing %d", ErrParse, t.IMDBID, b)
+			}
+		}
+		for i, then := range t.Then {
+			if i < 0 || i >= len(t.Sources) || then == "" {
+				return fmt.Errorf("%w: title %s has an earlier name for source %d of %d", ErrParse, t.IMDBID, i, len(t.Sources))
 			}
 		}
 		for _, s := range t.Sources {

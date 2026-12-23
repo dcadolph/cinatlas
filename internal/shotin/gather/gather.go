@@ -132,7 +132,15 @@ func (g *gatherer) run(ctx context.Context) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	said, err := weigh(usable, categories, places, members, articles)
+	var spots []string
+	for _, name := range usable {
+		spots = append(spots, categories[name].Place)
+	}
+	studios, err := g.loadStudioNames(ctx, spots, places)
+	if err != nil {
+		return nil, err
+	}
+	said, err := weigh(usable, categories, places, members, articles, studios)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +167,10 @@ type entry struct {
 	categories []string
 	// backed marks the categories an article of the title backs.
 	backed map[string]bool
+	// renamed marks those of backed an article has only by another name.
+	renamed map[string]bool
+	// then holds the earlier names of the categories' places.
+	then map[string]string
 }
 
 // assemble joins the stages into the data. Two articles with one IMDB id are
@@ -185,7 +197,8 @@ func assemble(names []string, categories map[string]category, places map[string]
 			t := titles[m.Item]
 			e := entries[t.IMDBID]
 			if e == nil {
-				e = &entry{title: shotin.Title{IMDBID: t.IMDBID}, backed: map[string]bool{}}
+				e = &entry{title: shotin.Title{IMDBID: t.IMDBID}, backed: map[string]bool{},
+					renamed: map[string]bool{}, then: map[string]string{}}
 				entries[t.IMDBID] = e
 			}
 			if e.title.Name == "" || t.Links > e.title.Links {
@@ -196,6 +209,12 @@ func assemble(names []string, categories map[string]category, places map[string]
 			}
 			if said.backed[[2]string{m.Page, name}] {
 				e.backed[name] = true
+			}
+			if said.renamed[[2]string{m.Page, name}] {
+				e.renamed[name] = true
+			}
+			if then := said.then[[2]string{m.Page, name}]; then != "" {
+				e.then[name] = then
 			}
 		}
 	}
@@ -217,8 +236,14 @@ func assemble(names []string, categories map[string]category, places map[string]
 		e := entries[id]
 		// Sources are numbered in order of name, so this order is theirs too.
 		slices.Sort(e.categories)
-		backings := backingsOf(e.categories, e.backed, categories, places)
+		backings := backingsOf(e.categories, e.backed, e.renamed, categories, places)
 		for _, name := range e.categories {
+			if then := e.then[name]; then != "" {
+				if e.title.Then == nil {
+					e.title.Then = map[int]string{}
+				}
+				e.title.Then[len(e.title.Sources)] = then
+			}
 			e.title.Sources = append(e.title.Sources, at[name])
 		}
 		if slices.ContainsFunc(backings, func(b shotin.Backing) bool { return b != shotin.Backed }) {
@@ -257,8 +282,9 @@ func holds(outer, inner string, places map[string]place) bool {
 
 // backingsOf returns what a title's articles make of each of its categories.
 // One they do not back is elsewhere when they back another place that neither
-// holds it nor lies inside it.
-func backingsOf(names []string, backed map[string]bool, categories map[string]category,
+// holds it nor lies inside it. One of renamed settles only its own place, since
+// a studio says nothing against the places a title was shot at on location.
+func backingsOf(names []string, backed, renamed map[string]bool, categories map[string]category,
 	places map[string]place) []shotin.Backing {
 	out := make([]shotin.Backing, len(names))
 	for i, name := range names {
@@ -269,7 +295,7 @@ func backingsOf(names []string, backed map[string]bool, categories map[string]ca
 		here := categories[name].Place
 		if slices.ContainsFunc(names, func(other string) bool {
 			there := categories[other].Place
-			return backed[other] && there != here && !holds(there, here, places) && !holds(here, there, places)
+			return backed[other] && !renamed[other] && there != here && !holds(there, here, places) && !holds(here, there, places)
 		}) {
 			out[i] = shotin.Elsewhere
 		}

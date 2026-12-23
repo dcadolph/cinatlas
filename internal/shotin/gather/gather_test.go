@@ -190,6 +190,7 @@ var answers = []struct{ part, text string }{
 		{"category":"Films shot in Texas","pages":2},{"category":"Films shot in Technicolor","pages":1},
 		{"category":"Films shot in Nowhere","pages":0}]}}`},
 	{"acprefix=", `{"query":{"allcategories":[]}}`},
+	{"wdt:P1448 ?n", ""},
 	{"?x wdt:P31 ?kind", "x=Q16559 kind=Q515\nx=Q16559 kind=Q21518270"},
 	{"titles=Office Space|Paris, Texas (film)", `{"query":{"pages":[
 		{"title":"Office Space","revisions":[{"slots":{"main":{"content":"Filming took place in Austin, Texas."}}}]},

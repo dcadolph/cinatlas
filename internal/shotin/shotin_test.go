@@ -73,6 +73,32 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+// TestIndexThen checks an earlier name stays with the one title and place it was
+// written for.
+func TestIndexThen(t *testing.T) {
+	t.Parallel()
+	x, err := NewIndex(write(t, testHeader(),
+		Title{IMDBID: "tt0000001", Name: "Renamed", Sources: []int32{0, 1}, Then: map[int]string{1: "Iver Stages"}},
+		Title{IMDBID: "tt0000002", Name: "Not", Sources: []int32{1}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, id := range []string{"tt0000001", "tt0000002"} {
+		for _, hit := range x.For(id) {
+			got = append(got, hit.Then)
+		}
+	}
+	if diff := cmp.Diff([]string{"", "Iver Stages", ""}, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+	_, err = NewIndex(write(t, testHeader(),
+		Title{IMDBID: "tt0000001", Name: "Loose", Sources: []int32{0}, Then: map[int]string{1: "Iver Stages"}}))
+	if !errors.Is(err, ErrParse) {
+		t.Errorf("err = %v, want ErrParse for a name with no source", err)
+	}
+}
+
 // TestIndexRefuses checks a file that does not hold together is refused.
 func TestIndexRefuses(t *testing.T) {
 	t.Parallel()

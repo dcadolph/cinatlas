@@ -57,6 +57,7 @@ func TestBackings(t *testing.T) {
 		"Marseille": {Place: "Q23482"}, "Bangladesh": {Place: "Q902"}}
 	tests := []struct {
 		In, Backed  []string
+		Renamed     string
 		WantResult  []string
 		WantBacking []shotin.Backing
 	}{{ // Test 0: The smaller place wins when both are backed.
@@ -73,6 +74,9 @@ func TestBackings(t *testing.T) {
 	}, { // Test 4: Two cities of one country, one backed.
 		In: []string{"Marseille", "Paris"}, Backed: []string{"Marseille"},
 		WantResult: []string{"Marseille", "Paris"}, WantBacking: []shotin.Backing{shotin.Backed, shotin.Elsewhere},
+	}, { // Test 5: A place backed only by another name says nothing against the rest.
+		In: []string{"Bangladesh", "Paris"}, Backed: []string{"Paris"}, Renamed: "Paris",
+		WantResult: []string{"Bangladesh", "Paris"}, WantBacking: []shotin.Backing{shotin.Silent, shotin.Backed},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -85,7 +89,7 @@ func TestBackings(t *testing.T) {
 			if diff := cmp.Diff(test.WantResult, got); diff != "" {
 				t.Errorf("categories mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(test.WantBacking, backingsOf(got, backed, categories, places)); diff != "" {
+			if diff := cmp.Diff(test.WantBacking, backingsOf(got, backed, map[string]bool{test.Renamed: true}, categories, places)); diff != "" {
 				t.Errorf("backings mismatch (-want +got):\n%s", diff)
 			}
 		})
