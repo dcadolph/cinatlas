@@ -19,14 +19,14 @@ const addressRetry = "60"
 
 // PlaceAddresses finds places by address and addresses by place.
 type PlaceAddresses interface {
-	// AddressBySlug returns the place at an address. Ready is false while no
-	// address can be known yet.
+	// AddressBySlug returns the place an address leads to, whose own address
+	// may be another. Ready is false while no address can be known yet.
 	AddressBySlug(slug string) (addr wikidata.Address, found, ready bool)
 	// AddressFor returns the address of the one place a name means, false
 	// when it means none or several.
 	AddressFor(ctx context.Context, name string) (wikidata.Address, bool, error)
-	// AlsoNamed returns the other places that share a place's name, most
-	// filmed first.
+	// AlsoNamed returns the other places that share a place's name, the one
+	// its plain address leads to first.
 	AlsoNamed(item string) []wikidata.Address
 	// Nearby returns up to n places within km of a place with at least
 	// atLeast titles, most filmed first.
@@ -137,6 +137,11 @@ func (s *Server) handlePlaceAddress(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusNotFound, "index.html", pageData{
 			Error: "No place lives at that address. Try a search instead.",
 		})
+		return
+	}
+	if addr.Slug != r.PathValue("place") {
+		w.Header().Set("Cache-Control", staticMaxAge)
+		http.Redirect(w, r, placeView{Path: addr.Path()}.url(placeParams(r)), http.StatusMovedPermanently)
 		return
 	}
 	view := placeView{Key: addr.Item, Name: addr.Name, Path: addr.Path()}

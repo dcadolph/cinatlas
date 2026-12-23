@@ -35,6 +35,9 @@ func (a testAddresses) AddressBySlug(slug string) (wikidata.Address, bool, bool)
 	if a.loading {
 		return wikidata.Address{}, false, false
 	}
+	if slug == "austin" {
+		return austins[0], true, true
+	}
 	for _, addr := range austins {
 		if addr.Slug == slug {
 			return addr, true, true
@@ -120,6 +123,9 @@ func TestPlaceAddressPages(t *testing.T) {
 		WantContains: []string{"There is no page 9 for Austin, Texas."},
 	}, { // Test 9: The films answer keeps its own route.
 		Path: "/place/films?q=Q16559", WantStatus: http.StatusOK, WantContains: []string{`"total":30`},
+	}, { // Test 10: A plain name leads to the place that owns it, with its parameters.
+		Path: "/place/austin?sort=az", WantStatus: http.StatusMovedPermanently,
+		WantLocation: "/place/austin-texas?sort=az",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

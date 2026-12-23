@@ -23,6 +23,9 @@ func atlasRows(query string) string {
 	case strings.Contains(query, "wdt:P840"), strings.Contains(query, "schema:about"),
 		strings.Contains(query, "wd:Q202866"), strings.Contains(query, "wdt:P495"):
 		return `{"results":{"bindings":[]}}`
+	case strings.Contains(query, "?spot wdt:P31 ?kind"):
+		return `{"results":{"bindings":[{"spot":{"value":"` + entityPrefix + `Q2"},"kind":{"value":"` +
+			entityPrefix + `Q515"}}]}}`
 	case strings.Contains(query, "MIN(?released)"):
 		return `{"results":{"bindings":[` +
 			`{"film":{"value":"` + entityPrefix + `Q10"},"date":{"value":"2010-07-08T00:00:00Z"}},` +

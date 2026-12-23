@@ -107,7 +107,7 @@ func TestAtlasOptionalPullFails(t *testing.T) {
 			t.Fatalf("%s: cut-off answer read without error", pull.name)
 		}
 		pull.failed(p)
-		if len(p.spotArticles) != 0 || len(p.ownArticles) != 0 {
+		if len(p.spotKinds) != 0 || len(p.spotArticles) != 0 || len(p.ownArticles) != 0 {
 			t.Errorf("%s: rows left after failure: %v %v", pull.name, p.spotArticles, p.ownArticles)
 		}
 		if want := pull.name == "own articles"; p.ownArticlesFailed != want {

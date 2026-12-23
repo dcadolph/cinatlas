@@ -56,7 +56,7 @@ func TestAddresses(t *testing.T) {
 		{Slug: "paris-france", WantItem: "Q90", WantName: "Paris, France", WantFilms: 2},                           // Test 7: A city by its country.
 		{Slug: "colorado-river", WantItem: "Q1265", WantName: "Colorado River", WantFilms: 1},                      // Test 8: Two states name neither.
 		{Slug: "new-york-city-new-york", WantItem: "Q60", WantName: "New York City, New York", WantFilms: 1},       // Test 9: A state still places a city.
-		{Slug: "austin"}, // Test 10: No such address.
+		{Slug: "dallas"}, // Test 10: No such address.
 	}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -195,5 +195,65 @@ func TestFamousTitles(t *testing.T) {
 		if diff := cmp.Diff(want, a.FamousTitles(n)); diff != "" {
 			t.Errorf("FamousTitles(%d) mismatch (-want +got):\n%s", n, diff)
 		}
+	}
+}
+
+// TestPlainAddresses checks who owns the plain address of a shared name: the
+// place with the most titles, but never a single thing ahead of a city.
+func TestPlainAddresses(t *testing.T) {
+	t.Parallel()
+	d := &atlasData{Spots: []atlasSpot{
+		{Label: "Berlin", Within: []string{"Q821224"}, Kind: "ship"},
+		{Label: "Berlin", Within: []string{"Q64", "Q183"}, Kind: "city"},
+		{Label: "Georgia", Within: []string{"Q230"}, Kind: "country"},
+		{Label: "Georgia", Within: []string{"Q1428", "Q30"}, Kind: "region"},
+		{Label: "Ireland", Within: []string{"Q27"}, Kind: "country"},
+		{Label: "Ireland", Within: []string{"Q22890"}, Kind: "island"},
+		{Label: "Berlin Tegel Airport", Within: []string{"Q1097", "Q183"}, Kind: "airport"},
+		{Label: "Rhodes", Within: []string{"Q9000001"}},
+		{Label: "Rhodes", Within: []string{"Q43048", "Q41"}, Kind: "city"},
+	}}
+	// The ship has more titles than the city, and the state more than the country.
+	for i, spots := range [][]int32{{0, 2, 4, 7, 8}, {0, 3, 4, 8}, {1, 3, 5}, {6}} {
+		d.Films = append(d.Films, atlasFilm{Title: fmt.Sprint(i), IMDBID: fmt.Sprintf("tt%d", i), Spots: spots})
+	}
+	d.index()
+	a := NewAtlas(New())
+	a.swap(d)
+	tests := []struct {
+		Slug     string
+		WantSlug string
+		WantName string
+	}{
+		{Slug: "berlin", WantSlug: "berlin-germany", WantName: "Berlin, Germany"},                                           // Test 0: The city, with fewer titles.
+		{Slug: "berlin-ship", WantSlug: "berlin-ship", WantName: "Berlin (ship)"},                                           // Test 1: The ship says what it is.
+		{Slug: "georgia", WantSlug: "georgia-united-states", WantName: "Georgia, United States"},                            // Test 2: The most titles.
+		{Slug: "georgia-country", WantSlug: "georgia-country", WantName: "Georgia"},                                         // Test 3: The country gives way.
+		{Slug: "ireland", WantSlug: "ireland", WantName: "Ireland"},                                                         // Test 4: The owner's own address.
+		{Slug: "ireland-island", WantSlug: "ireland-island", WantName: "Ireland (island)"},                                  // Test 5: The other.
+		{Slug: "ireland-q22890", WantSlug: "ireland-island", WantName: "Ireland (island)"},                                  // Test 6: Its old address.
+		{Slug: "rhodes", WantSlug: "rhodes-greece", WantName: "Rhodes, Greece"},                                             // Test 7: The most titles.
+		{Slug: "rhodes-q9000001", WantSlug: "rhodes-q9000001", WantName: "Rhodes"},                                          // Test 8: Nothing says what it is.
+		{Slug: "berlin-tegel-airport", WantSlug: "berlin-tegel-airport-germany", WantName: "Berlin Tegel Airport, Germany"}, // Test 9: A name of one place.
+		{Slug: "berlin-q999"}, // Test 10: No such item.
+	}
+	for testNum, test := range tests {
+		got, found, _ := a.AddressBySlug(test.Slug)
+		if found != (test.WantSlug != "") || got.Slug != test.WantSlug || got.Name != test.WantName {
+			t.Errorf("test %d: %s leads to %q, %q, want %q, %q", testNum, test.Slug, got.Slug, got.Name, test.WantSlug, test.WantName)
+		}
+	}
+	var also []string
+	for _, addr := range a.AlsoNamed("Q64") {
+		also = append(also, addr.Slug)
+	}
+	if diff := cmp.Diff([]string{"berlin-ship"}, also); diff != "" {
+		t.Errorf("also named mismatch (-want +got):\n%s", diff)
+	}
+	if got := d.hubsFor("Q821224"); len(got) != 0 {
+		t.Errorf("the ship takes in %v, want none of the city's airports", got)
+	}
+	if got := d.hubsFor("Q64"); len(got) != 1 {
+		t.Errorf("the city takes in %v, want its airport", got)
 	}
 }

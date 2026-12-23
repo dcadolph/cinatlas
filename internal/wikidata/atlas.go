@@ -74,6 +74,11 @@ const atlasSpotPointsQuery = `SELECT DISTINCT ?spot ?coord WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb . ?spot wdt:P625 ?coord .
 }`
 
+// atlasSpotKindsQuery pulls what kind of place each filming spot is.
+const atlasSpotKindsQuery = `SELECT DISTINCT ?spot ?kind WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb . ?spot wdt:P31 ?kind .
+}`
+
 // atlasDatesQuery pulls each such film's earliest release date.
 const atlasDatesQuery = `SELECT ?film (MIN(?released) AS ?date) WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P577 ?released .
@@ -195,7 +200,7 @@ const atlasCitedOriginsQuery = `SELECT DISTINCT ?film ?spot WHERE {
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 8
+const atlasRules = 9
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -490,6 +495,9 @@ type atlasSpot struct {
 	Within []string `json:"w"`
 	// At is the spot's latitude and longitude, nil when unknown.
 	At *atlasPoint `json:"p,omitempty"`
+	// Kind is the plain word for what the spot is, such as "city" or "ship",
+	// empty when unknown.
+	Kind string `json:"k,omitempty"`
 }
 
 // atlasPoint is a latitude and a longitude in decimal degrees.
@@ -809,6 +817,9 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	if len(p.spotPoints) == 0 {
 		p.spotPoints = a.lastPoints()
 	}
+	if len(p.spotKinds) == 0 {
+		p.spotKinds = a.lastKinds()
+	}
 	drops := a.decideDrops(ctx, p)
 	shot, err := a.addShotIn(p, drops)
 	if err != nil {
@@ -1020,7 +1031,8 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 		if !ok {
 			si = int32(len(data.Spots))
 			spotAt[spot] = si
-			kept := atlasSpot{Label: readableLabel(p.spotLabels[spot]), Within: spotWithin(spot, p.ancestry[spot])}
+			kept := atlasSpot{Label: readableLabel(p.spotLabels[spot]), Within: spotWithin(spot, p.ancestry[spot]),
+				Kind: p.spotKinds[spot]}
 			if at, ok := p.spotPoints[spot]; ok {
 				kept.At = &at
 			}

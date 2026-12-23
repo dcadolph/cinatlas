@@ -62,8 +62,9 @@ func WithIncludes(includes map[string][]string) AtlasOption {
 }
 
 // choosePlace resolves a place name against data to the one place its page
-// lists. An item id names itself. Among places that share the name, the one
-// with the most sitelinks wins and the rest become namesakes. A name with a
+// lists. An item id names itself. Among places that share the name, the one its
+// plain address leads to wins, or the one with the most sitelinks when the name
+// is not the atlas's own for any two, and the rest become namesakes. A name with a
 // qualifier after its last comma, such as "Lagos, Portugal", picks the
 // same-name place whose country or parent carries that name. Choices are
 // remembered for the copy they were made against.
@@ -113,7 +114,8 @@ func (a *Atlas) choosePlace(ctx context.Context, data *atlasData, place string) 
 // stand outside it, such as Marseille Provence Airport in Marignane for
 // Marseille, so their films show on its page. A hub counts only when it lies
 // within every place the named one does, which keeps a namesake city's
-// airport off the page.
+// airport off the page. A place that lies within no other, such as a ship,
+// has none, since nothing would tell its namesakes' hubs from its own.
 func (d *atlasData) hubsFor(item string) []string {
 	var label string
 	var around []string
@@ -123,7 +125,7 @@ func (d *atlasData) hubsFor(item string) []string {
 			break
 		}
 	}
-	if label == "" {
+	if label == "" || len(around) == 0 {
 		return nil
 	}
 	var hubs []string
@@ -183,9 +185,13 @@ func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([
 		return nil, nil, err
 	}
 	main := filmed[0]
-	for _, id := range filmed[1:] {
-		if facts[id].links > facts[main].links {
-			main = id
+	if owner := data.addresses.owner(place); slices.Contains(filmed, owner) {
+		main = owner
+	} else {
+		for _, id := range filmed[1:] {
+			if facts[id].links > facts[main].links {
+				main = id
+			}
 		}
 	}
 	var namesakes []Namesake

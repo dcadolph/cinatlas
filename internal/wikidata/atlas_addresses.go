@@ -3,6 +3,7 @@ package wikidata
 import (
 	"cmp"
 	"context"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,27 +36,54 @@ type addressBook struct {
 	all []Address
 	// spots gives the position in atlasData.Spots of each address's place.
 	spots []int32
-	// bySlug and byItem index all.
+	// bySlug and byItem index all. A plain name in bySlug leads to the place
+	// that owns it, whatever that place's own address is.
 	bySlug, byItem map[string]int32
-	// byLabel indexes the places of one folded name, most filmed first.
+	// byLabel indexes the places of one name, as its plain address, the owner
+	// of that address first.
 	byLabel map[string][]int32
 }
 
-// newAddressBook gives an address to every spot with a name and films. Two
-// places that would share one are told apart by item id: a country or state
-// keeps the plain address ahead of a town, and after that the lower item id
-// does, which no refresh can change.
-func newAddressBook(d *atlasData) addressBook {
-	type entry struct {
-		Address
-		// label is the folded name without its region.
-		label string
-		// rank orders claims to one address, lowest first.
-		rank int
-		// spot is the place's position in atlasData.Spots.
-		spot int32
+// addressEntry is one place while the address book is being made.
+type addressEntry struct {
+	Address
+	// plain is the place's name as an address, without its region.
+	plain string
+	// kind is the plain word for what the place is, empty when unknown.
+	kind string
+	// rank orders claims to one address, lowest first.
+	rank int
+	// spot is the place's position in atlasData.Spots.
+	spot int32
+}
+
+// compareOwners orders the places of one name by their claim to its plain
+// address. A ship, a studio, or another single thing comes after every city,
+// region, and country. After that the most titles win, then the lower item id,
+// which no refresh can change.
+func compareOwners(a, b addressEntry) int {
+	return cmp.Or(compareBool(oneThing(a.kind), oneThing(b.kind)),
+		cmp.Compare(b.Films, a.Films), cmp.Compare(itemNumber(a.Item), itemNumber(b.Item)))
+}
+
+// compareBool orders false before true.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
 	}
-	var entries []entry
+	return 1
+}
+
+// newAddressBook gives an address to every spot with a name and films. The
+// plain address of a name leads to the place compareOwners puts first. Another
+// place whose address would be that plain name gets one that says what it is,
+// such as "berlin-ship". Two places that would still share an address are told
+// apart by item id.
+func newAddressBook(d *atlasData) addressBook {
+	var entries []addressEntry
 	for si, spot := range d.Spots {
 		if spot.Label == "" || len(spot.Within) == 0 {
 			continue
@@ -67,36 +95,76 @@ func newAddressBook(d *atlasData) addressBook {
 		if slug == "" || films == 0 {
 			continue
 		}
-		entries = append(entries, entry{
+		entries = append(entries, addressEntry{
 			Address: Address{Item: item, Name: name, Slug: slug, Films: films},
-			label:   fold.Name(spot.Label), rank: rank, spot: int32(si),
+			plain:   fold.Slug(spot.Label), kind: spot.Kind, rank: rank, spot: int32(si),
 		})
 	}
-	slices.SortFunc(entries, func(a, b entry) int {
+	slices.SortFunc(entries, compareOwners)
+	owned := make(map[string]bool, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		switch {
+		case !owned[e.plain] || e.Slug != e.plain:
+		case e.kind == "":
+			e.Slug += "-" + strings.ToLower(e.Item)
+		default:
+			e.Slug += "-" + e.kind
+			// A country's name needs no more said, and its page is known by it.
+			if e.kind != "country" {
+				e.Name += " (" + e.kind + ")"
+			}
+		}
+		owned[e.plain] = true
+	}
+	claims := make([]int, len(entries))
+	for i := range claims {
+		claims[i] = i
+	}
+	slices.SortStableFunc(claims, func(i, j int) int {
+		a, b := entries[i], entries[j]
 		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(itemNumber(a.Item), itemNumber(b.Item)))
 	})
 	taken := make(map[string]bool, len(entries))
-	for i := range entries {
+	first := map[string]bool{}
+	for i, e := range entries {
+		if !first[e.plain] && e.Slug == e.plain {
+			taken[e.Slug] = true
+			claims = slices.DeleteFunc(claims, func(at int) bool { return at == i })
+		}
+		first[e.plain] = true
+	}
+	for _, i := range claims {
 		e := &entries[i]
 		if taken[e.Slug] {
 			e.Slug += "-" + strings.ToLower(e.Item)
 		}
 		taken[e.Slug] = true
 	}
-	slices.SortStableFunc(entries, func(a, b entry) int { return cmp.Compare(b.Films, a.Films) })
 
+	order := slices.Clone(entries)
+	slices.SortStableFunc(order, func(a, b addressEntry) int {
+		return cmp.Or(cmp.Compare(b.Films, a.Films), cmp.Compare(a.rank, b.rank),
+			cmp.Compare(itemNumber(a.Item), itemNumber(b.Item)))
+	})
 	book := addressBook{
-		all: make([]Address, len(entries)), spots: make([]int32, len(entries)),
-		bySlug: make(map[string]int32, len(entries)), byItem: make(map[string]int32, len(entries)),
-		byLabel: map[string][]int32{},
+		all: make([]Address, len(order)), spots: make([]int32, len(order)),
+		bySlug: make(map[string]int32, 2*len(order)), byItem: make(map[string]int32, len(order)),
+		byLabel: make(map[string][]int32, len(order)),
 	}
-	for i, e := range entries {
+	for i, e := range order {
 		at := int32(i)
 		book.all[i] = e.Address
 		book.spots[i] = e.spot
 		book.bySlug[e.Slug] = at
 		book.byItem[e.Item] = at
-		book.byLabel[e.label] = append(book.byLabel[e.label], at)
+	}
+	for _, e := range entries {
+		at := book.byItem[e.Item]
+		book.byLabel[e.plain] = append(book.byLabel[e.plain], at)
+		if _, ok := book.bySlug[e.plain]; !ok {
+			book.bySlug[e.plain] = at
+		}
 	}
 	return book
 }
@@ -142,10 +210,10 @@ func itemNumber(item string) int {
 }
 
 // alsoNamed returns the addresses of the other places that share the name
-// of the place at an address, most filmed first.
+// of the place at an address, the name's owner first.
 func (b addressBook) alsoNamed(item, label string) []Address {
 	var out []Address
-	for _, at := range b.byLabel[fold.Name(label)] {
+	for _, at := range b.byLabel[fold.Slug(label)] {
 		if b.all[at].Item != item {
 			out = append(out, b.all[at])
 		}
@@ -153,10 +221,10 @@ func (b addressBook) alsoNamed(item, label string) []Address {
 	return out
 }
 
-// named returns the item ids of the places with a name, most filmed first and
+// named returns the item ids of the places with a name, its owner first and
 // at most limit.
 func (b addressBook) named(name string, limit int) []string {
-	at := b.byLabel[fold.Name(name)]
+	at := b.byLabel[fold.Slug(name)]
 	items := make([]string, 0, min(len(at), limit))
 	for _, i := range at[:min(len(at), limit)] {
 		items = append(items, b.all[i].Item)
@@ -164,10 +232,40 @@ func (b addressBook) named(name string, limit int) []string {
 	return items
 }
 
-// bestKnown reports whether item is the most filmed place of its label.
+// owner returns the item id of the place a name's plain address leads to when
+// several share the name, and "" otherwise.
+func (b addressBook) owner(name string) string {
+	at := b.byLabel[fold.Slug(name)]
+	if len(at) < 2 {
+		return ""
+	}
+	return b.all[at[0]].Item
+}
+
+// bestKnown reports whether item owns the plain address of its label.
 func (b addressBook) bestKnown(item, label string) bool {
-	at := b.byLabel[fold.Name(label)]
+	at := b.byLabel[fold.Slug(label)]
 	return len(at) > 0 && b.all[at[0]].Item == item
+}
+
+// itemSuffix matches the item id at the end of an address.
+var itemSuffix = regexp.MustCompile(`-(q[0-9]+)$`)
+
+// at returns the place an address leads to. An address told apart by item id
+// still leads to its place after the place gets a better one.
+func (b addressBook) at(slug string) (Address, bool) {
+	if at, ok := b.bySlug[slug]; ok {
+		return b.all[at], true
+	}
+	m := itemSuffix.FindStringSubmatch(slug)
+	if m == nil {
+		return Address{}, false
+	}
+	at, ok := b.byItem[strings.ToUpper(m[1])]
+	if !ok {
+		return Address{}, false
+	}
+	return b.all[at], true
 }
 
 // spotLabel returns the label of the spot that is item, or "".
@@ -187,18 +285,16 @@ func (a *Atlas) loaded() *atlasData {
 	return a.data
 }
 
-// AddressBySlug returns the place at an address. Ready is false until a copy
-// is loaded, when no address can be known.
+// AddressBySlug returns the place an address leads to, whose own address may
+// be another: a plain name leads to the place that owns it. Ready is false
+// until a copy is loaded, when no address can be known.
 func (a *Atlas) AddressBySlug(slug string) (addr Address, found, ready bool) {
 	data := a.loaded()
 	if data == nil {
 		return Address{}, false, false
 	}
-	at, ok := data.addresses.bySlug[slug]
-	if !ok {
-		return Address{}, false, true
-	}
-	return data.addresses.all[at], true, true
+	addr, found = data.addresses.at(slug)
+	return addr, found, true
 }
 
 // AddressFor returns the address of the one place a name means. It reports
@@ -220,7 +316,7 @@ func (a *Atlas) AddressFor(ctx context.Context, name string) (Address, bool, err
 }
 
 // AlsoNamed returns the other places that share the name of the place with
-// the given item id, most filmed first.
+// the given item id, the name's owner first.
 func (a *Atlas) AlsoNamed(item string) []Address {
 	data := a.loaded()
 	if data == nil {
