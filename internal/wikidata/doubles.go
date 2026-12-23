@@ -488,7 +488,8 @@ func (r sparqlResponse) stands(anchor string, reverse bool, drop map[string]bool
 	for _, row := range r.Results.Bindings {
 		shot, played := row["shotLabel"].Value, row["setLabel"].Value
 		imdbID, title := row["imdb"].Value, row["filmLabel"].Value
-		if imdbID == "" || shot == played || noName(shot) || noName(played) || noName(title) {
+		if imdbID == "" || shot == played || noName(shot) || noName(played) || noName(title) ||
+			adultTitles()[imdbID] {
 			continue
 		}
 		far, near, farKey := played, shot, "set"
