@@ -27,6 +27,8 @@ type playData struct {
 	Launch string
 	// Canonical is the page's full address.
 	Canonical string
+	// Card is the full address of the picture a shared link shows.
+	Card string
 }
 
 // playRound is one round as a player sees it before guessing. Nothing in it
@@ -81,7 +83,8 @@ type playAnswer struct {
 // player gets hangs on the date where they are.
 func (s *Server) handlePlay(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, http.StatusOK, "play.html", playData{
-		Launch: game.Launch().Format(time.DateOnly), Canonical: siteURL + "/play"})
+		Launch: game.Launch().Format(time.DateOnly), Canonical: siteURL + "/play",
+		Card: cardURL("/play/" + strconv.Itoa(s.cardDay()))})
 }
 
 // openDay returns the films of a day's game, and false when there is no such

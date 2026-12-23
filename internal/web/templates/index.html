@@ -11,9 +11,9 @@
 {{end -}}
 {{if .Movie}}
 <meta property="og:type" content="video.movie">
-<meta property="og:title" content="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}} · cinatlas">
-<meta property="og:description" content="{{if .Movie.Overview}}{{.Movie.Overview}}{{else}}Where it was filmed, who is in it, and more.{{end}}">
-{{if .Movie.BackdropURL}}<meta property="og:image" content="{{.Movie.BackdropURL}}">{{else if .Movie.PosterURL}}<meta property="og:image" content="{{.Movie.PosterURL}}">{{end}}
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+{{with .Card}}{{template "cardmeta" .}}{{end}}
 {{else if .Person}}
 <meta property="og:type" content="profile">
 <meta property="og:title" content="{{.Person.Name}} · cinatlas">
@@ -21,9 +21,9 @@
 {{if .Person.PhotoURL}}<meta property="og:image" content="{{.Person.PhotoURL}}">{{end}}
 {{else if .Place}}
 <meta property="og:type" content="website">
-<meta property="og:title" content="{{.Title}} · cinatlas">
+<meta property="og:title" content="{{.Title}}">
 <meta property="og:description" content="{{.Description}}">
-{{with .PlacePicture}}<meta property="og:image" content="{{.URL}}">{{end}}
+{{if .Card}}{{template "cardmeta" .Card}}{{else}}{{with .PlacePicture}}<meta property="og:image" content="{{.URL}}">{{end}}{{end}}
 {{else}}
 <meta property="og:type" content="website">
 <meta property="og:title" content="cinatlas · every frame has a place">
@@ -293,6 +293,7 @@
                  target="_blank" rel="noopener">Find the trailer on YouTube ↗</a>
               {{end}}
               {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
+              <button type="button" class="btn-ghost share-btn" data-share="{{$.Canonical}}" data-title="{{$.Title}}" hidden>Share</button>
             </div>
           </div>
         </div>
@@ -549,6 +550,7 @@
             <h1><span class="eyebrow">Movies filmed in</span> {{.Place.Name}}</h1>
             <p class="tagline-line">{{if eq .PlaceTotal 1}}1 film shot here.{{else}}{{count .PlaceTotal}} films shot here, best known first.{{end}}</p>
             {{with .Place.Also}}<p class="place-also">Also: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="{{$n.URL}}">{{$n.Name}}</a>{{end}}</p>{{end}}
+            <button type="button" class="btn-ghost share-btn" data-share="{{.Canonical}}" data-title="{{.Title}}" hidden>Share</button>
           </div>
         </div>
         {{with .PlacePicture}}
@@ -765,6 +767,7 @@
 <script src="{{asset "watch.js"}}"></script>
 <script src="{{asset "badges.js"}}"></script>
 {{if .Place}}<script src="{{asset "placewatch.js"}}"></script>{{end}}
+{{if or .Movie .Place}}<script src="{{asset "share.js"}}"></script>{{end}}
 <script src="{{asset "services.js"}}"></script>
 <script src="{{asset "people.js"}}"></script>
 <script src="{{asset "search.js"}}"></script>
@@ -797,3 +800,7 @@
     </div>
   </section>
 {{end}}
+{{define "cardmeta"}}<meta property="og:image" content="{{.}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">{{end}}

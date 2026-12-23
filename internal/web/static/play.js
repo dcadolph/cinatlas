@@ -483,28 +483,10 @@
       $("squares").textContent = body.text.split("\n")[1];
       button.hidden = false;
       button.textContent = "Share";
-      button.onclick = function () { share(button, body.text); };
+      button.onclick = function () { window.cinatlasShare(button, { text: body.text }, body.text); };
     }).catch(function () {
       // The score still shows. Only the button to share it is missing.
     });
-  }
-
-  // share opens the phone's share sheet, or copies the text elsewhere.
-  function share(button, text) {
-    var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    if (touch && navigator.share) {
-      navigator.share({ text: text }).catch(function () {});
-      return;
-    }
-    var said = function (line) {
-      button.textContent = line;
-      setTimeout(function () { button.textContent = "Share"; }, 2000);
-    };
-    if (!navigator.clipboard) {
-      said("Copying is off here");
-      return;
-    }
-    navigator.clipboard.writeText(text).then(function () { said("Copied"); }, function () { said("Copying is off here"); });
   }
 
   // pastDays lists the games before today, newest first, with their scores.

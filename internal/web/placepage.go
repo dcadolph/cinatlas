@@ -208,6 +208,7 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	data.Title = "Movies filmed in " + withThe(view.Name)
 	if view.Query == "" {
 		data.Canonical = siteURL + view.Path
+		data.Card = cardURL(view.Path)
 	}
 	var famous []model.Movie
 	if page == 1 && sortOrder == "" && decade == 0 {

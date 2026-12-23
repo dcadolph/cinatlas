@@ -61,9 +61,10 @@ func (w *gzipWriter) Write(b []byte) (int, error) {
 // serves itself is text, since posters and backdrops ride TMDB's CDN, so the
 // whole surface compresses well. Range requests are flattened to full
 // responses, which no text client cares about and keeps the encoding simple.
+// Link pictures pass through, since a PNG is compressed already.
 func compress(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if strings.HasPrefix(r.URL.Path, cardFolder) || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			next.ServeHTTP(w, r)
 			return
 		}

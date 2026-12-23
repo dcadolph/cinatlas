@@ -116,7 +116,13 @@ func Launch() time.Time {
 // Newest returns the number of the newest game anyone may play at now: the
 // day in the time zone where days start first. It is below 1 before launch.
 func Newest(now time.Time) int {
-	y, m, d := now.UTC().Add(firstZone).Date()
+	return DayAt(now.UTC().Add(firstZone))
+}
+
+// DayAt returns the number of the game played on the date local shows. It is
+// below 1 before launch.
+func DayAt(local time.Time) int {
+	y, m, d := local.Date()
 	return int(time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Sub(launch)/(24*time.Hour)) + 1
 }
 

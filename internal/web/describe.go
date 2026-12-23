@@ -67,18 +67,15 @@ func placeDescription(place string, total int, famous []model.Movie) string {
 	return line + "."
 }
 
-// titleDescription is the one line that describes a title page: where it was
-// filmed, exact places ahead of states and countries.
-func titleDescription(m *model.Movie) string {
-	name := m.Title
-	if m.Year > 0 {
-		name = fmt.Sprintf("%s (%d)", name, m.Year)
-	}
+// filmedNames names each place a title was filmed once, exact places ahead of
+// states and countries. A country that only paid for the title is left out.
+func filmedNames(m *model.Movie) []string {
 	var exact, wide []string
 	seen := map[string]bool{}
 	for _, l := range m.Locations {
 		switch {
-		case seen[l.Name]:
+		case seen[l.Name], l.Source == "country":
+			continue
 		case l.Wide:
 			wide = append(wide, l.Name)
 		default:
@@ -86,14 +83,30 @@ func titleDescription(m *model.Movie) string {
 		}
 		seen[l.Name] = true
 	}
-	places := append(exact, wide...)
+	return append(exact, wide...)
+}
+
+// titleDescription is the one line that describes a title page: where it was
+// filmed, exact places ahead of states and countries.
+func titleDescription(m *model.Movie) string {
+	name := m.Title
+	if m.Year > 0 {
+		name = fmt.Sprintf("%s (%d)", name, m.Year)
+	}
+	places := filmedNames(m)
 	if len(places) == 0 {
 		return "No filming place is on record yet for " + name + "."
 	}
+	return "Where " + name + " was filmed: " + listNames(firstNames(places)) + ". With a source for each place."
+}
+
+// firstNames returns the first describeNames of places, and how many more
+// there are when there are more.
+func firstNames(places []string) []string {
 	if more := len(places) - describeNames; more == 1 {
 		places = append(places[:describeNames:describeNames], "1 more place")
 	} else if more > 1 {
 		places = append(places[:describeNames:describeNames], fmt.Sprintf("%d more places", more))
 	}
-	return "Where " + name + " was filmed: " + listNames(places) + ". With a source for each place."
+	return places
 }

@@ -24,6 +24,9 @@ const promptHistoryFile = "prompts.history"
 // directory. The response cache's sweep reads only the files beside it.
 const pagesFolder = "pages"
 
+// cardsFolder names the folder of link pictures in the cache directory.
+const cardsFolder = "cards"
+
 // runServe starts the cinatlas website and opens it in the browser when
 // running locally. A PORT environment variable, the convention on hosting
 // platforms, switches the default to all interfaces and skips the browser.
@@ -73,7 +76,9 @@ func runServe(ctx context.Context, args []string) int {
 	if hosted && secret == "" {
 		log.Warn("origin secret not set: the host answers direct requests")
 	}
-	server.UseCountries(wikidata.New(wikidata.WithHTTPClient(httpClient)))
+	places := wikidata.New(wikidata.WithHTTPClient(httpClient))
+	server.UseCountries(places)
+	server.UsePlacePoints(places)
 	server.UseDrops(atlas)
 	server.UsePlaceAudit(atlas)
 	server.UseNamesakes(atlas)
@@ -84,6 +89,9 @@ func runServe(ctx context.Context, args []string) int {
 		}
 		if err := server.UsePageStore(filepath.Join(dir, pagesFolder)); err != nil {
 			log.Warn("saved pages load failed", "err", err)
+		}
+		if err := server.UseCardStore(filepath.Join(dir, cardsFolder)); err != nil {
+			log.Warn("link pictures load failed", "err", err)
 		}
 	}
 	go server.RunShelves(ctx)

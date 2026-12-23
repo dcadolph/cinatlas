@@ -165,6 +165,10 @@ coordinates. Wikipedia supplies street-level filming places. IMDB is a link
 target only. NASA's Black Marble supplies the night Earth, and OpenFreeMap serves
 OpenStreetMap streets, both with no key.
 
+Link pictures draw on Natural Earth land outlines, which are public domain, and are set in
+Bebas Neue and Space Grotesk, both under the SIL Open Font License kept beside them in
+`internal/card/fonts`.
+
 ## Status
 
 Live at cinatlas.com. The command line and the website share one data path, and every page is

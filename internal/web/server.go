@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/card"
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/fitfind"
 	"github.com/dcadolph/cinatlas/internal/game"
@@ -117,6 +118,10 @@ type Server struct {
 	pinGaps *pinGaps
 	// pages keeps whole pages for crawlers and the sitemap, nil to keep none.
 	pages *pageStore
+	// cards draws the pictures shared links show.
+	cards *cardMaker
+	// points finds where a place is, nil to draw places with no pin.
+	points PlacePoints
 	// game is the daily game.
 	game *game.Game
 	// now returns the current time and is replaced in tests.
@@ -159,6 +164,14 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 	if err != nil {
 		return nil, fmt.Errorf("web: %w", err)
 	}
+	land, err := siteFS.ReadFile("static/land.svg")
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
+	painter, err := card.New(land)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
 	stands := standins.Default()
 	slots, subjects := provenSlots(pools.bySlot(), stands)
 	prompts, err := newPromptBoard(slots, subjects, log)
@@ -184,6 +197,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		stands:       stands,
 		pinGaps:      &pinGaps{},
 		shelves:      newHomeShelves(),
+		cards:        newCardMaker(painter),
 		game:         game.Default(),
 		now:          time.Now,
 	}, nil
@@ -229,6 +243,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /play/day/{day}", s.handlePlayDay)
 	mux.HandleFunc("GET /play/share/{day}", s.handlePlayShare)
 	mux.HandleFunc("POST /play/guess", s.handlePlayGuess)
+	mux.HandleFunc("GET /card/movie/{file}", s.handleTitleCard(s.tmdb.Movie))
+	mux.HandleFunc("GET /card/tv/{file}", s.handleTitleCard(s.tmdb.Show))
+	mux.HandleFunc("GET /card/place/{file}", s.handlePlaceCard)
+	mux.HandleFunc("GET /card/play/{file}", s.handlePlayCard)
 	mux.HandleFunc("GET /find", s.handleFind)
 	mux.HandleFunc("GET /sin", s.handleSin)
 	mux.HandleFunc("GET /sin/shelf", s.handleSinShelf)
@@ -295,6 +313,9 @@ type pageData struct {
 	Description string
 	// Canonical is the page's one full address, empty when it has none.
 	Canonical string
+	// Card is the full address of the picture a shared link shows, empty for
+	// a page with none of its own.
+	Card string
 	// Facts states what the page is about in the schema.org words search
 	// engines read, empty when it states nothing.
 	Facts template.JS
@@ -667,6 +688,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	data.Title = "Where was " + title.Title + " filmed?"
 	data.Description = titleDescription(title)
 	data.Canonical = siteURL + title.Path()
+	data.Card = cardURL(title.Path())
 	data.Facts = s.factsJS(titleFacts(title))
 	s.render(w, http.StatusOK, "index.html", data)
 }
