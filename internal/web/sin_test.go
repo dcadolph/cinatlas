@@ -129,6 +129,27 @@ func TestSinLeaveClears(t *testing.T) {
 	}
 }
 
+// TestSinBrand checks the site's name turns to sin after dark and stays as it
+// is on every other page.
+func TestSinBrand(t *testing.T) {
+	t.Parallel()
+	site, sinSite := newSite(t), newSinSite(t)
+	for i, test := range []struct {
+		Site    *httptest.Server
+		Path    string
+		WantSin bool
+	}{{ // Test 0: The back room.
+		Site: sinSite, Path: "/sin", WantSin: true,
+	}, { // Test 1: The home page.
+		Site: site, Path: "/", WantSin: false,
+	}} {
+		_, body := fetch(t, test.Site, test.Path)
+		if got := strings.Contains(body, `<span class="brand-sin">sin</span>`); got != test.WantSin {
+			t.Errorf("test %d: %s name sprayed = %t, want %t", i, test.Path, got, test.WantSin)
+		}
+	}
+}
+
 // TestSinShelf checks the shelf behind the gate: the landing and an empty
 // search open on the general shelf with the anchored film on it, a chip
 // keeps the film with its certification and link pack, a person's shelf

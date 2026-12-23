@@ -1,7 +1,7 @@
 {{define "topbar"}}
 {{template "backroom-leave"}}
 <header class="topbar">
-  <a class="brand" href="/"><img class="brand-mark" src="{{asset "logo.png"}}" alt=""><span>cin<span class="brand-dot">•</span>atlas</span></a>
+  <a class="brand" href="/"><img class="brand-mark" src="{{asset "logo.png"}}" alt=""><span>{{if eq . "after dark"}}<span class="brand-sin">sin</span>{{else}}cin{{end}}<span class="brand-dot">•</span>atlas</span></a>
   <span class="tagline">{{.}}</span>
   {{template "sitenav"}}
   <div class="top-actions">

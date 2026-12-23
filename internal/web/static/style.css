@@ -139,6 +139,33 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
 .brand:hover { text-decoration: none; }
 .brand-dot { color: var(--gold); }
 
+/* After dark, the first letters of the name are sprayed over in red. */
+.brand-sin {
+  display: inline-block;
+  font-family: "Rubik Spray Paint", "Bebas Neue", "Arial Narrow", sans-serif;
+  font-size: 1.28em;
+  line-height: 0.8;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  color: #ff1f2e;
+  text-shadow: 0 0 2px rgba(255, 31, 46, 0.4), 0 0 14px rgba(255, 31, 46, 0.25);
+  transform: rotate(-6deg) translateY(1px);
+  margin-right: 0.08em;
+  animation: brand-spray 0.7s ease-out backwards;
+}
+@keyframes brand-spray {
+  from { clip-path: inset(-20% 110% -20% -10%); filter: blur(3px); }
+  to { clip-path: inset(-20% -20% -20% -10%); filter: none; }
+}
+/* The can waits for the yes at the gate. */
+.sin-locked .brand-sin { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .brand-sin { animation: none; }
+}
+@media (prefers-color-scheme: light) {
+  .brand-sin { color: #d3121f; text-shadow: 0 0 3px rgba(211, 18, 31, 0.35); }
+}
+
 .brand-mark {
   height: 38px;
   width: auto;
