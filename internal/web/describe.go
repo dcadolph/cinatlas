@@ -67,27 +67,8 @@ func placeDescription(place string, total int, famous []model.Movie) string {
 	return line + "."
 }
 
-// filmedNames names each place a title was filmed once, exact places ahead of
-// states and countries. A country that only paid for the title is left out.
-func filmedNames(m *model.Movie) []string {
-	var exact, wide []string
-	seen := map[string]bool{}
-	for _, l := range m.Locations {
-		switch {
-		case seen[l.Name], l.Source == "country":
-			continue
-		case l.Wide:
-			wide = append(wide, l.Name)
-		default:
-			exact = append(exact, l.Name)
-		}
-		seen[l.Name] = true
-	}
-	return append(exact, wide...)
-}
-
 // titleDescription is the one line that describes a title page: where it was
-// filmed, exact places ahead of states and countries.
+// filmed, in filmedNames order.
 func titleDescription(m *model.Movie) string {
 	name := m.Title
 	if m.Year > 0 {

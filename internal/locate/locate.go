@@ -479,22 +479,32 @@ func hasSpot(locs []model.Location) bool {
 }
 
 // mergeLocations folds mined places into the base list. A mined place with
-// the same name upgrades an unresolved base entry with coordinates; new names
-// append after the base list.
+// the same name or Wikidata item upgrades an unresolved base entry with
+// coordinates; new places append after the base list.
 func mergeLocations(base, mined []model.Location) []model.Location {
 	index := make(map[string]int, len(base))
-	for i, loc := range base {
+	items := make(map[string]int, len(base))
+	note := func(i int, loc model.Location) {
 		index[locationKey(loc.Name)] = i
+		if loc.Item != "" {
+			items[loc.Item] = i
+		}
+	}
+	for i, loc := range base {
+		note(i, loc)
 	}
 	for _, loc := range mined {
-		key := locationKey(loc.Name)
-		if at, ok := index[key]; ok {
+		at, ok := index[locationKey(loc.Name)]
+		if !ok {
+			at, ok = items[loc.Item]
+		}
+		if ok {
 			if !base[at].Resolved && loc.Resolved {
 				base[at] = loc
 			}
 			continue
 		}
-		index[key] = len(base)
+		note(len(base), loc)
 		base = append(base, loc)
 	}
 	return base

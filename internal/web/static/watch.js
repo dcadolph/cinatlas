@@ -27,13 +27,30 @@
       .filter(function (s) { return s.length > 0; });
   }
 
-  // tag marks each provider owned when any named service matches it.
+  // maxShown is how many services the row shows. The server hides the rest.
+  var maxShown = 6;
+
+  // tag marks each provider owned when any named service matches it, and
+  // brings the owned ones to the front of the row.
   function tag() {
     var tokens = parse(input.value);
     panel.querySelectorAll(".provider").forEach(function (el) {
       var name = el.getAttribute("data-provider") || "";
       var owned = tokens.some(function (t) { return prefs.matches(name, t); });
       el.classList.toggle("owned", owned);
+    });
+    var items = Array.prototype.slice.call(panel.querySelectorAll(".providers > li"));
+    items.forEach(function (li, i) {
+      if (!li.hasAttribute("data-at")) {
+        li.setAttribute("data-at", i);
+      }
+    });
+    items.sort(function (a, b) {
+      var mine = !!b.querySelector(".owned") - !!a.querySelector(".owned");
+      return mine || a.getAttribute("data-at") - b.getAttribute("data-at");
+    }).forEach(function (li, i) {
+      li.hidden = i >= maxShown;
+      li.parentNode.appendChild(li);
     });
   }
 

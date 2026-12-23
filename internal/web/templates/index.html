@@ -33,10 +33,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@1,500;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{asset "style.css"}}">
-{{if .HomePins}}
-<link rel="stylesheet" href="{{asset "maplibre-gl-5.24.1.css"}}">
-<link rel="stylesheet" href="{{asset "globe.css"}}">
-{{end}}
+{{if .HomePins}}<link rel="stylesheet" href="{{asset "maplibre-gl-5.24.1.css"}}">{{end}}
+{{if or .HomePins .MapPins}}<link rel="stylesheet" href="{{asset "globe.css"}}">{{end}}
 <link rel="icon" type="image/png" href="{{asset "logo.png"}}">
 </head>
 <body>
@@ -88,35 +86,38 @@
   </section>
   {{end}}
 
+  {{define "placeGroup"}}
+          <li{{if .Inside}} class="loc-group"{{end}}>
+            <div class="loc-row">
+            <span class="loc-name">{{.Name}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from, on {{if eq .Source "wikidata" "country"}}Wikidata{{else}}Wikipedia{{end}}">{{.Source}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}</span>
+            <span class="loc-links">
+              {{if .MapsURL}}<a href="{{.MapsURL}}">Maps ↗</a>{{end}}
+              {{if .EarthURL}}<a href="{{.EarthURL}}">Earth ↗</a>{{end}}
+            </span>
+            </div>
+            {{with .Inside}}<ul class="locations">
+              {{range .}}{{template "placeGroup" .}}{{end}}
+            </ul>{{end}}
+          </li>
+  {{end}}
+
   {{define "provider"}}
-    <li><button type="button" class="provider{{if .Library}} provider-library{{end}}" data-provider="{{.Provider}}"
-        data-kind="{{.KindLabel}}"{{if .Included}} data-included{{end}} title="Find it on {{.Provider}}">
+    <button type="button" class="provider" data-provider="{{.Provider}}"
+        title="{{.Provider}}: {{.KindLabel}}" aria-label="Find it on {{.Provider}}: {{.KindLabel}}">
       {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" loading="lazy">{{else}}<span class="provider-logo">{{printf "%.1s" .Provider}}</span>{{end}}
-      <span class="provider-text">
-        <span class="provider-name">{{.Provider}}</span>
-        <span class="provider-kind">{{.KindLabel}}</span>
-      </span>
-      <span class="provider-owned" aria-label="You have this">✓</span>
-    </button></li>
+      <span class="provider-owned" role="img" aria-label="You have this">✓</span>
+    </button>
   {{end}}
 
   {{define "watchPanel"}}
   {{if .Availability}}
-  {{$included := false}}{{range .Availability}}{{if .Included}}{{$included = true}}{{end}}{{end}}
-  {{$paid := false}}{{range .Availability}}{{if not .Included}}{{$paid = true}}{{end}}{{end}}
-  {{if $included}}
-  <h3 class="watch-sub">Included in a subscription</h3>
-  <ul class="providers">
-    {{range .Availability}}{{if .Included}}{{template "provider" .}}{{end}}{{end}}
-  </ul>
-  {{end}}
-  {{if $paid}}
-  <h3 class="watch-sub">Rent or buy</h3>
-  <ul class="providers">
-    {{range .Availability}}{{if not .Included}}{{template "provider" .}}{{end}}{{end}}
-  </ul>
-  {{end}}
-  {{if .WatchURL}}<p class="watch-more"><a href="{{.WatchURL}}">All watch options ↗</a></p>{{end}}
+  <div class="watch-row">
+    <ul class="providers">
+      {{range $i, $way := services .Availability}}<li{{if ge $i 6}} hidden{{end}}>{{template "provider" $way}}</li>
+      {{end}}
+    </ul>
+    {{if .WatchURL}}<p class="watch-more"><a href="{{.WatchURL}}">All options ↗</a></p>{{end}}
+  </div>
   {{else if .WatchUnknown}}
   <p class="muted">Streaming info is unavailable right now. Try again in a minute.</p>
   {{else}}
@@ -270,6 +271,7 @@
           <div class="hero-text">
             <span class="eyebrow">{{if .IsTV}}{{if and .Series .Series.Ended}}The full run{{else}}On the air{{end}}{{else}}Now showing{{end}}</span>
             <h1>{{.Title}}{{with .YearSpan}} <span class="year">{{.}}</span>{{end}}</h1>
+            {{with $.Verdict}}{{if .Shot}}<p class="verdict">{{if .Story}}<span class="verdict-story">{{.Story}} on screen.</span> <span class="verdict-shot">{{.Shot}} in real life.</span>{{else}}Shot in <span class="verdict-shot">{{.Shot}}</span>.{{end}}</p>{{end}}{{end}}
             {{if .Tagline}}<p class="tagline-line">“{{.Tagline}}”</p>{{end}}
             <div class="chips">
               {{if .Rating}}<span class="chip chip-gold">★ {{rating .Rating}}</span>{{end}}
@@ -301,70 +303,20 @@
     </div>
 
     <div class="result-body">
-      {{if .Overview}}<p class="overview">{{.Overview}}</p>{{end}}
-
-      <section class="watch" data-watch data-movie="{{.TMDBID}}" data-media="{{.Media}}" data-region="{{.WatchRegion}}" data-title="{{.Title}}">
-        <h2 class="watch-head">Where to watch
-          {{if $.Regions}}
-          <label class="watch-region-pick">
-            <span class="sr-only">Country</span>
-            <select id="watch-region" class="watch-region">
-              {{$current := .WatchRegion}}
-              {{range $.Regions}}<option value="{{.Code}}"{{if eq .Code $current}} selected{{end}}>{{.Name}}</option>
-              {{end}}
-            </select>
-          </label>
-          {{else if .WatchRegion}}<span class="watch-region">{{.WatchRegion}}</span>{{end}}
-        </h2>
-        <div class="watch-mine">
-          <label for="my-services">Your services</label>
-          <input type="text" id="my-services" placeholder="Netflix, Hulu, Max, Prime…"
-                 autocomplete="off" spellcheck="false" data-service-picker>
-        </div>
-        <p class="watch-hint" id="my-services-hint">Pick the services you pay for, and the ones you have
-          light up green. Saved only in this browser.</p>
-        <p class="watch-status" role="status">That country could not be loaded. Try again.</p>
-        <div class="watch-panel" data-watch-panel aria-live="polite">
-          {{template "watchPanel" .}}
-        </div>
-      </section>
-
       <h2>On location</h2>
       {{if .Locations}}
-      <div class="where-grid">
-        <a class="globe-card" href="{{.GlobePath}}">
-          <span class="globe-orb" aria-hidden="true"></span>
-          <span class="globe-card-text">
-            <strong>Open the globe</strong>
-            <span>{{len .Locations}} place{{if ne (len .Locations) 1}}s{{end}}{{if .StandIns}}, with lines to where the story is set{{end}}</span>
-          </span>
-          <span class="globe-card-go" aria-hidden="true">→</span>
-        </a>
-        <ul class="locations">
-          {{range .Locations}}
-          <li>
-            <span class="loc-name">{{.Name}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from, on {{if eq .Source "wikidata" "country"}}Wikidata{{else}}Wikipedia{{end}}">{{.Source}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}</span>
-            <span class="loc-links">
-              {{if .MapsURL}}<a href="{{.MapsURL}}">Maps ↗</a>{{end}}
-              {{if .EarthURL}}<a href="{{.EarthURL}}">Earth ↗</a>{{end}}
-            </span>
-          </li>
-          {{end}}
-        </ul>
-      </div>
+      {{with $.MapPins}}
+      <div class="title-map" data-globe data-mode="title"><div id="map"></div></div>
+      <script type="application/json" id="movie-pins">{{.}}</script>
+      {{end}}
+      <p class="map-more"><a href="{{.GlobePath}}">Open the globe</a>{{if .StandIns}}, with lines to where the story is set{{end}}</p>
+      <ul class="locations">
+        {{range $.Places}}{{template "placeGroup" .}}{{end}}
+      </ul>
       {{else}}
       <p class="muted">No pins on the map for this one yet.
         {{if .IMDBLocationsURL}}<a href="{{.IMDBLocationsURL}}">Check IMDB filming locations ↗</a>{{end}}
       </p>
-      {{end}}
-
-      {{if .SetIn}}
-      <h2>Set in</h2>
-      <div class="alternates setin">
-        {{range .SetIn}}
-        <a class="alt-pill" href="{{.MapsURL}}"><span>{{.Name}}</span></a>
-        {{end}}
-      </div>
       {{end}}
 
       {{if .StandIns}}
@@ -378,6 +330,20 @@
       </div>
       {{end}}
       <p class="muted"><a href="{{(index .StandIns 0).Article}}" target="_blank" rel="noopener">How we know ↗</a></p>
+      {{end}}
+
+      {{if .SetIn}}
+      <h2>Set in</h2>
+      <div class="alternates setin">
+        {{range .SetIn}}
+        <a class="alt-pill" href="{{.MapsURL}}"><span>{{.Name}}</span></a>
+        {{end}}
+      </div>
+      {{end}}
+
+      {{if .Overview}}
+      <h2>The story</h2>
+      <p class="overview">{{.Overview}}</p>
       {{end}}
 
       {{if .Cast}}
@@ -399,6 +365,35 @@
       </div>
       {{if $.MoreCast}}<p class="muted">Top billing shown.{{if $.FullCreditsURL}} <a href="{{$.FullCreditsURL}}">Full cast and crew on IMDB ↗</a>{{end}}</p>{{end}}
       {{end}}
+
+      <section class="watch" data-watch data-movie="{{.TMDBID}}" data-media="{{.Media}}" data-region="{{.WatchRegion}}" data-title="{{.Title}}">
+        <h2 class="watch-head">Where to watch
+          {{if $.Regions}}
+          <label class="watch-region-pick">
+            <span class="sr-only">Country</span>
+            <select id="watch-region" class="watch-region">
+              {{$current := .WatchRegion}}
+              {{range $.Regions}}<option value="{{.Code}}"{{if eq .Code $current}} selected{{end}}>{{.Name}}</option>
+              {{end}}
+            </select>
+          </label>
+          {{else if .WatchRegion}}<span class="watch-region">{{.WatchRegion}}</span>{{end}}
+        </h2>
+        <p class="watch-status" role="status">That country could not be loaded. Try again.</p>
+        <div class="watch-panel" data-watch-panel aria-live="polite">
+          {{template "watchPanel" .}}
+        </div>
+        <details class="watch-services">
+          <summary>Mark the services you have</summary>
+          <div class="watch-mine">
+            <label for="my-services">Your services</label>
+            <input type="text" id="my-services" placeholder="Netflix, Hulu, Max, Prime…"
+                   autocomplete="off" spellcheck="false" data-service-picker>
+          </div>
+          <p class="watch-hint" id="my-services-hint">The ones you have move to the front and get a green check.
+            Saved only in this browser.</p>
+        </details>
+      </section>
 
       {{if $.Similar}}
       <h2>More like this</h2>
@@ -777,6 +772,8 @@
 <script src="{{asset "flatmap.js"}}" data-land="{{asset "land.svg"}}"></script>
 <script src="{{asset "maplibre-gl-5.24.1.js"}}"></script>
 <script src="{{asset "globe.js"}}"></script>
+{{else if .MapPins}}
+<script src="{{asset "flatmap.js"}}" data-land="{{asset "land.svg"}}"></script>
 {{end}}
 </body>
 </html>

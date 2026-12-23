@@ -269,6 +269,15 @@ type Location struct {
 	// Wide marks a place as large as a state, country, or continent, whose
 	// coordinates name a region rather than a spot.
 	Wide bool `json:"wide,omitempty"`
+	// Within lists the item ids of the title's other places that hold this
+	// one, empty when none does or when that was not looked up.
+	Within []string `json:"-"`
+	// City marks a city, and Town a town, village, or municipality. Neither is
+	// set when that was not looked up.
+	City, Town bool `json:"-"`
+	// Unconfirmed reports that no source confirms the title was shot here
+	// rather than only set here.
+	Unconfirmed bool `json:"-"`
 	// MapsURL links the place on Google Maps.
 	MapsURL string `json:"mapsUrl,omitempty"`
 	// EarthURL links the place on Google Earth.

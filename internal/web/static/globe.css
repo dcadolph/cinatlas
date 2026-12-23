@@ -149,6 +149,10 @@ body > .flatmap { position: fixed; }
 .flat-left .flat-label { left: auto; right: 20px; }
 .flat-pile .flat-label { left: 28px; font-weight: 400; font-size: 12px; }
 .flat-left.flat-pile .flat-label { left: auto; right: 28px; }
+.flat-pin .flat-label.flat-flip { left: auto; right: 20px; }
+.flat-pin.flat-pile .flat-label.flat-flip { right: 28px; }
+.flat-pin.flat-left .flat-label.flat-flip { left: 20px; right: auto; }
+.flat-pin.flat-left.flat-pile .flat-label.flat-flip { left: 28px; }
 .flat-pile[open] .flat-label { opacity: 0; }
 .flat-label.flat-named, .flat-pin:hover .flat-label, .flat-pin:focus .flat-label { opacity: 1; }
 .flat-pile ul {

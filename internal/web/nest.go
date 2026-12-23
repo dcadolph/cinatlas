@@ -1,0 +1,250 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"html/template"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/wikidata"
+)
+
+// nestWait bounds the lookup of how a title's places sit inside one another.
+// Without it the page lists them flat.
+const nestWait = 4 * time.Second
+
+// PlaceNester says how places sit inside one another.
+type PlaceNester interface {
+	// Nest returns which of the items hold others of them, and which are
+	// cities or towns.
+	Nest(ctx context.Context, items []string) (wikidata.Nest, error)
+}
+
+// UsePlaceNester groups a title's places by the city or country that holds
+// them. Without it they are listed flat.
+func (s *Server) UsePlaceNester(n PlaceNester) {
+	s.nester = n
+}
+
+// nestPlaces records on a title's places which hold which and which are
+// cities or towns. It reports whether a failed source left that out.
+func (s *Server) nestPlaces(ctx context.Context, m *model.Movie) bool {
+	var items []string
+	for _, l := range m.Locations {
+		if l.Item != "" {
+			items = append(items, l.Item)
+		}
+	}
+	if s.nester == nil || len(items) < 2 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, nestWait)
+	defer cancel()
+	nest, err := s.nester.Nest(ctx, items)
+	if err != nil {
+		s.log.Warn("place nesting failed", "imdbId", m.IMDBID, "err", err)
+		return true
+	}
+	// The places are shared with every other reader of the title.
+	m.Locations = slices.Clone(m.Locations)
+	for i := range m.Locations {
+		l := &m.Locations[i]
+		l.Within, l.City, l.Town = nest.Within[l.Item], nest.Cities[l.Item], nest.Towns[l.Item]
+	}
+	return false
+}
+
+// placeGroup is a filming place and the title's places inside it.
+type placeGroup struct {
+	model.Location
+	// Inside lists the places this one holds, none of them inside another.
+	Inside []*placeGroup
+}
+
+// size counts the places the group holds at any depth.
+func (g *placeGroup) size() int {
+	n := len(g.Inside)
+	for _, in := range g.Inside {
+		n += in.size()
+	}
+	return n
+}
+
+// groupPlaces puts each place under the smallest other one that holds it.
+// Groups lead, largest first, and the rest keep their order.
+func groupPlaces(places []model.Location) []*placeGroup {
+	all := make([]*placeGroup, len(places))
+	byItem := make(map[string]*placeGroup, len(places))
+	for i, l := range places {
+		all[i] = &placeGroup{Location: l}
+		if l.Item != "" && byItem[l.Item] == nil {
+			byItem[l.Item] = all[i]
+		}
+	}
+	var top []*placeGroup
+	for _, g := range all {
+		// A holder sits inside everything that holds it, so the smallest is
+		// the one with the most around it. Two places recorded as inside each
+		// other have equal counts, and neither takes the other.
+		var under *placeGroup
+		for _, item := range g.Within {
+			h := byItem[item]
+			if h == nil || h == g || len(h.Within) >= len(g.Within) {
+				continue
+			}
+			if under == nil || len(h.Within) > len(under.Within) {
+				under = h
+			}
+		}
+		if under == nil {
+			top = append(top, g)
+		} else {
+			under.Inside = append(under.Inside, g)
+		}
+	}
+	for _, g := range all {
+		sortGroups(g.Inside)
+	}
+	sortGroups(top)
+	return top
+}
+
+// sortGroups puts the groups that hold the most first.
+func sortGroups(groups []*placeGroup) {
+	sort.SliceStable(groups, func(i, j int) bool { return groups[i].size() > groups[j].size() })
+}
+
+// filmedNames names each place a title was filmed once, the ones a reader
+// would name first: cities by how many of the title's places they hold, then
+// towns, then spots in none of these, then the rest, then states and
+// countries. A state or country that holds another of the places is left out,
+// since that place says more, and so is a country that only paid for the
+// title. Places no source confirms are named only when nothing else is known.
+func filmedNames(m *model.Movie) []string {
+	if names := rankedNames(m.Locations, false); len(names) > 0 {
+		return names
+	}
+	return rankedNames(m.Locations, true)
+}
+
+// rankedNames is filmedNames over the confirmed places, or over the
+// unconfirmed ones.
+func rankedNames(places []model.Location, unconfirmed bool) []string {
+	holds := map[string]int{}
+	settled := map[string]bool{}
+	for _, l := range places {
+		if l.Unconfirmed != unconfirmed {
+			continue
+		}
+		for _, item := range l.Within {
+			holds[item]++
+		}
+		if l.Item != "" && (l.City || l.Town) && !l.Wide {
+			settled[l.Item] = true
+		}
+	}
+	type ranked struct {
+		name       string
+		tier, held int
+	}
+	var out []ranked
+	seen := map[string]bool{}
+	for _, l := range places {
+		if seen[l.Name] || l.Source == "country" || l.Unconfirmed != unconfirmed ||
+			l.Wide && holds[l.Item] > 0 {
+			continue
+		}
+		seen[l.Name] = true
+		r := ranked{name: l.Name, held: holds[l.Item]}
+		switch {
+		case l.Wide:
+			r.tier = 4
+		case slices.ContainsFunc(l.Within, func(item string) bool { return settled[item] }):
+			r.tier = 3
+		case l.City:
+			r.tier = 0
+		case l.Town:
+			r.tier = 1
+		default:
+			r.tier = 2
+		}
+		out = append(out, r)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].tier != out[j].tier {
+			return out[i].tier < out[j].tier
+		}
+		return out[i].held > out[j].held
+	})
+	names := make([]string, len(out))
+	for i, r := range out {
+		names[i] = r.name
+	}
+	return names
+}
+
+// leadFirst returns a title's places in filmedNames order, with those it
+// leaves out last.
+func leadFirst(m *model.Movie) []model.Location {
+	at := map[string]int{}
+	for i, name := range filmedNames(m) {
+		at[name] = i + 1
+	}
+	rank := func(l model.Location) int {
+		if i := at[l.Name]; i > 0 {
+			return i
+		}
+		return len(at) + 1
+	}
+	out := slices.Clone(m.Locations)
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
+}
+
+// verdict is the one line that answers where a title was filmed, empty when
+// no confirmed place is on record.
+type verdict struct {
+	// Story names the place on screen, set only for a proven stand-in.
+	Story string
+	// Shot names the real places, as a sentence lists them.
+	Shot string
+}
+
+// titleVerdict returns a title's verdict.
+func titleVerdict(m *model.Movie) verdict {
+	if faked := m.Disguises(); len(faked) > 0 {
+		var names []string
+		for _, st := range faked[0].Shots {
+			names = append(names, st.Shot.Name)
+		}
+		return verdict{Story: faked[0].Story, Shot: listNames(firstNames(names))}
+	}
+	return verdict{Shot: listNames(firstNames(rankedNames(m.Locations, false)))}
+}
+
+// titlePins returns the pins for the map on a title's page. A state or
+// country that holds another of the places gets none.
+func titlePins(m *model.Movie) []globePin {
+	holds := map[string]bool{}
+	for _, l := range m.Locations {
+		for _, item := range l.Within {
+			holds[item] = true
+		}
+	}
+	return moviePins(m, func(l model.Location) bool { return !l.Wide || !holds[l.Item] })
+}
+
+// pinsJS returns pins as JSON for a script block.
+func (s *Server) pinsJS(pins []globePin) template.JS {
+	raw, err := json.Marshal(pins)
+	if err != nil {
+		s.log.Error("pin marshal failed", "err", err)
+		return "[]"
+	}
+	// Safe as trusted JS: json.Marshal output of typed data, with HTML
+	// characters escaped by encoding/json.
+	return template.JS(raw)
+}

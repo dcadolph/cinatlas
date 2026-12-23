@@ -122,6 +122,8 @@ type Server struct {
 	cards *cardMaker
 	// points finds where a place is, nil to draw places with no pin.
 	points PlacePoints
+	// nester groups a title's places, nil to list them flat.
+	nester PlaceNester
 	// game is the daily game.
 	game *game.Game
 	// now returns the current time and is replaced in tests.
@@ -154,6 +156,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"shortDate": formatShortDate,
 		"km":        model.FormatKM,
 		"count":     model.FormatCount,
+		"services":  eachService,
 		"add":       func(a, b int) int { return a + b },
 		"sub":       func(a, b int) int { return a - b },
 	}).ParseFS(siteFS, "templates/*.html")
@@ -301,6 +304,13 @@ type pageData struct {
 	// SurpriseLeads puts the surprise shelf first instead of after the
 	// people shelf.
 	SurpriseLeads bool
+	// Verdict answers where the title was filmed in one line.
+	Verdict verdict
+	// Places are the title's filming places, grouped by what holds them.
+	Places []*placeGroup
+	// MapPins is the title's filming places as a JSON array for the map,
+	// empty when none has coordinates.
+	MapPins template.JS
 	// Similar is the more-like-this row under a movie.
 	Similar []model.Movie
 	// Regions lists the countries the movie page can show availability for,
@@ -669,6 +679,8 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	if data.Query == "" {
 		data.Query = title.Title
 	}
+	flat := make(chan bool, 1)
+	go func() { flat <- s.nestPlaces(ctx, title) }()
 	if recs, err := similar(ctx, title.TMDBID); err != nil {
 		s.log.Error("recommendations fetch failed", "media", media, "id", title.TMDBID, "err", err)
 	} else {
@@ -679,12 +691,19 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	} else {
 		data.Regions = regions
 	}
+	partial = <-flat || partial
 	// A page missing streaming facts or places a failed source left out is
 	// never stored, so the next visit can fill them in.
 	if title.WatchUnknown || partial {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	data.Movie = title
+	title.Locations = leadFirst(title)
+	data.Verdict = titleVerdict(title)
+	data.Places = groupPlaces(title.Locations)
+	if pins := titlePins(title); len(pins) > 0 {
+		data.MapPins = s.pinsJS(pins)
+	}
 	data.Title = "Where was " + title.Title + " filmed?"
 	data.Description = titleDescription(title)
 	data.Canonical = siteURL + title.Path()
@@ -707,6 +726,12 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	}
 	movie.SetIn = located.SetIn
 	movie.Locations = located.Filming
+	if len(located.Unconfirmed) > 0 {
+		movie.Locations = slices.Clone(located.Filming)
+		for i := range movie.Locations {
+			movie.Locations[i].Unconfirmed = slices.Contains(located.Unconfirmed, movie.Locations[i].Name)
+		}
+	}
 	return located.Partial
 }
 
@@ -1260,29 +1285,6 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.attachPlaces(ctx, movie)
-
-	played := make(map[string][]string, len(movie.StandIns))
-	for _, st := range movie.StandIns {
-		played[st.Shot.Name] = append(played[st.Shot.Name], st.Played.Name)
-	}
-	pins := make([]globePin, 0, len(movie.Locations))
-	for _, loc := range movie.Locations {
-		if !loc.Resolved {
-			continue
-		}
-		pins = append(pins, globePin{
-			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
-			Lat: loc.Latitude, Lon: loc.Longitude,
-			Maps: loc.MapsURL, Earth: loc.EarthURL,
-			Played: strings.Join(played[loc.Name], ", "),
-		})
-	}
-	raw, err := json.Marshal(pins)
-	if err != nil {
-		s.log.Error("pin marshal failed", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
 	standIns := movie.StandIns
 	if standIns == nil {
 		standIns = []model.StandIn{}
@@ -1299,12 +1301,34 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 		Year:     movie.YearSpan(),
 		IsTV:     movie.IsTV(),
 		MovieURL: movie.Path(),
+		Pins:     s.pinsJS(moviePins(movie, func(model.Location) bool { return true })),
 		// Safe as trusted JS: json.Marshal output of typed data, with HTML
 		// characters escaped by encoding/json.
-		Pins:        template.JS(raw),
 		StandIns:    template.JS(rawStandIns),
 		HasStandIns: len(standIns) > 0,
 	})
+}
+
+// moviePins returns a pin for each of the title's located places that keep
+// accepts.
+func moviePins(m *model.Movie, keep func(model.Location) bool) []globePin {
+	played := make(map[string][]string, len(m.StandIns))
+	for _, st := range m.StandIns {
+		played[st.Shot.Name] = append(played[st.Shot.Name], st.Played.Name)
+	}
+	pins := make([]globePin, 0, len(m.Locations))
+	for _, loc := range m.Locations {
+		if !loc.Resolved || !keep(loc) {
+			continue
+		}
+		pins = append(pins, globePin{
+			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
+			Lat: loc.Latitude, Lon: loc.Longitude,
+			Maps: loc.MapsURL, Earth: loc.EarthURL,
+			Played: strings.Join(played[loc.Name], ", "),
+		})
+	}
+	return pins
 }
 
 // personGlobe renders the shell for a person's filming globe. The heavy pin

@@ -114,7 +114,7 @@
   // padding returns the pixels around the map that the page's own panels
   // cover, so no pin sits under one.
   function padding() {
-    if (mode === "home" || mode === "play") {
+    if (mode === "home" || mode === "play" || mode === "title") {
       return { top: 30, bottom: 44, left: 30, right: 30 };
     }
     if (mode === "person" && window.innerWidth > 720) {
@@ -282,15 +282,27 @@
   function nameClear() {
     var frame = box.getBoundingClientRect();
     var taken = Array.prototype.map.call(marks.children, function (el) { return { el: el, r: dotRect(el) }; });
-    Array.prototype.forEach.call(marks.querySelectorAll(".flat-label"), function (tag) {
+    // fits returns a name's box when it covers nothing, else null.
+    function fits(tag) {
       var r = tag.getBoundingClientRect();
       var clear = r.left >= frame.left && r.right <= frame.right && !taken.some(function (t) {
         return t.el !== tag.closest(".flat-pin") && r.left < t.r.right && t.r.left < r.right &&
           r.top < t.r.bottom && t.r.top < r.bottom;
       });
-      if (clear) {
+      return clear ? r : null;
+    }
+    Array.prototype.forEach.call(marks.querySelectorAll(".flat-label"), function (tag) {
+      var r = fits(tag);
+      if (!r) {
+        // The side away from the middle may be free.
+        tag.classList.add("flat-flip");
+        r = fits(tag);
+      }
+      if (r) {
         tag.classList.add("flat-named");
         taken.push({ el: null, r: r });
+      } else {
+        tag.classList.remove("flat-flip");
       }
     });
   }
@@ -346,7 +358,7 @@
   }, true);
   if (mode === "home") {
     show(todaysSpots(readPins("home-pins")));
-  } else if (mode === "movie") {
+  } else if (mode === "movie" || mode === "title") {
     show(readPins("movie-pins"));
   } else {
     draw();

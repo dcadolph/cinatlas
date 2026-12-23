@@ -32,7 +32,7 @@ func TestResolve(t *testing.T) {
 		mu.Unlock()
 		_, _ = w.Write([]byte(`{"results":{"bindings":[` +
 			`{"kind":{"value":"filming"},"placeLabel":{"value":"Los Angeles"},` +
-			`"coord":{"value":"Point(-118.2437 34.0522)"},` +
+			`"place":{"value":"http://www.wikidata.org/entity/Q65"},"coord":{"value":"Point(-118.2437 34.0522)"},` +
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
 			`{"kind":{"value":"filming"},"placeLabel":{"value":"Chicago"},` +
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
@@ -53,9 +53,11 @@ func TestResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
+	losAngeles := model.ResolvedLocation("Los Angeles", "wikidata", 34.0522, -118.2437)
+	losAngeles.Item = "Q65"
 	want := &Result{
 		Filming: []model.Location{
-			model.ResolvedLocation("Los Angeles", "wikidata", 34.0522, -118.2437),
+			losAngeles,
 			model.UnresolvedLocation("Chicago", "wikidata"),
 			wideLocation("California", "wikidata", 37.2, -119.5),
 		},
@@ -256,6 +258,8 @@ func TestPlaceQuerySelectsScale(t *testing.T) {
 		Want: "?scale WHERE",
 	}, { // Test 1: The scale is bound from the wide place classes.
 		Want: `BIND("wide" AS ?scale)`,
+	}, { // Test 2: The place is selected, so its item id comes back.
+		Want: "?kind ?place ?placeLabel",
 	}}
 	query := placeQuery("tt0050083")
 	for testNum, test := range tests {

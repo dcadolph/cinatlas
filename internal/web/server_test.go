@@ -350,13 +350,13 @@ func TestPages(t *testing.T) {
 			"Not the one?", "2013", "imdb.com/title/tt0113277",
 			`data-region="US"`, `<option value="GB">United Kingdom</option>`,
 			`<option value="US" selected>United States of America</option>`,
-			"Included in a subscription", `data-provider="Max"`, "Rent or buy",
+			`data-mode="title"`, `id="movie-pins"`, `data-provider="Max"`, `title="Apple TV: rent"`,
 			"https://watch.example/us", "/static/prefs.js",
 		},
 	}, { // Test 2: Movie page by id skips search.
 		Path: "/movie/1-heat", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Heat", "Al Pacino", "<h2>Stand-ins</h2>", "On screen this is <strong>Chicago</strong>. The camera was really here:",
+			"Heat", "Al Pacino", "<h2>Stand-ins</h2>", "Chicago on screen.", "Toronto in real life.", "On screen this is <strong>Chicago</strong>. The camera was really here:",
 			"Toronto <em>701 km away</em>", "with lines to where the story is set", "See it on the globe", "/globe?id=1",
 			"Watch the trailer", `data-trailer="heatTrailer"`, "https://www.youtube.com/watch?v=heatTrailer",
 		},

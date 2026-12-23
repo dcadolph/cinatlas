@@ -103,6 +103,9 @@ read it there. `/doubles`
 leads with those proven pairs and folds the rest below them, and title pages, globes,
 and `where` show proven pairs alone.
 
+A title page leads with the answer: one line naming where it was shot, then a map of the
+places, grouped by the city or country that holds them.
+
 `serve` runs the cinatlas website locally on 127.0.0.1:8878 and opens it in your
 browser: one search box, poster and cast cards, filming locations on an embedded
 map. Same data, same cache, zero setup beyond the key. On a movie page, the

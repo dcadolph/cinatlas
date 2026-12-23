@@ -171,6 +171,7 @@ func (s *Server) handleTitleCard(fetch func(context.Context, int) (*model.Movie,
 			return
 		}
 		short := s.attachPlaces(r.Context(), title)
+		short = s.nestPlaces(r.Context(), title) || short
 		s.writeCard(w, r, titleCard(title), short)
 	}
 }

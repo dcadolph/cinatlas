@@ -79,6 +79,7 @@ func runServe(ctx context.Context, args []string) int {
 	places := wikidata.New(wikidata.WithHTTPClient(httpClient))
 	server.UseCountries(places)
 	server.UsePlacePoints(places)
+	server.UsePlaceNester(places)
 	server.UseDrops(atlas)
 	server.UsePlaceAudit(atlas)
 	server.UseNamesakes(atlas)

@@ -384,7 +384,7 @@ const wideTypes = "wd:Q5107 wd:Q6256 wd:Q3624078 wd:Q3336843 wd:Q35657 wd:Q10864
 // English Wikipedia sitelink, coordinates where present, and a "wide" scale
 // for places as large as a state or country.
 func placeQuery(imdbID string) string {
-	return `SELECT ?film ?kind ?placeLabel ?coord ?article ?scale WHERE {
+	return `SELECT ?film ?kind ?place ?placeLabel ?coord ?article ?scale WHERE {
   ?film wdt:P345 "` + imdbID + `" .
   OPTIONAL { ?article schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . }
   { ?film wdt:P915 ?place . BIND("filming" AS ?kind) }
@@ -429,6 +429,9 @@ func (r sparqlResponse) result() *Result {
 			loc = model.UnresolvedLocation(name, "wikidata")
 		}
 		loc.Wide = row["scale"].Value == "wide"
+		if item := itemID(row["place"].Value); itemPattern.MatchString(item) {
+			loc.Item = item
+		}
 		loc.SourceURL = factURL(row["film"].Value, kind)
 		switch kind {
 		case "filming":

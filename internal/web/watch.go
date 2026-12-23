@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,35 @@ const maxBadgeIDs = 24
 
 // badgeWorkers bounds the upstream lookups one badge request runs at once.
 const badgeWorkers = 6
+
+// eachService folds the plans and tiers of one service into one entry, which
+// keeps the first plan's name and every way to watch. The services that need
+// no extra payment come first.
+func eachService(ways []model.Availability) []model.Availability {
+	var out []model.Availability
+	at := map[string]int{}
+	for _, extra := range []bool{false, true} {
+		for _, way := range ways {
+			if way.Included() == extra {
+				continue
+			}
+			family := model.ServiceFamily(way.Provider)
+			i, ok := at[family]
+			if !ok {
+				at[family] = len(out)
+				way.Kinds = slices.Clone(way.Kinds)
+				out = append(out, way)
+				continue
+			}
+			for _, kind := range way.Kinds {
+				if !slices.Contains(out[i].Kinds, kind) {
+					out[i].Kinds = append(out[i].Kinds, kind)
+				}
+			}
+		}
+	}
+	return out
+}
 
 // parseRegion normalizes a two-letter country code, reporting false for
 // anything else.

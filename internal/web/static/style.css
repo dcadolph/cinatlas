@@ -857,6 +857,18 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
   white-space: nowrap;
 }
 
+/* Where it was filmed, said once and large. */
+.verdict {
+  max-width: 26em;
+  margin: 0 0 12px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: clamp(20px, 2.6vw, 30px);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--fg);
+}
+.verdict-shot { color: var(--gold-hi); }
+
 .tagline-line {
   margin: 0 0 14px;
   font-family: "Playfair Display", Georgia, serif;
@@ -910,6 +922,7 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
 /* Result body. */
 
 .result-body { padding: 26px 32px 30px; }
+.result-body > h2:first-child { margin-top: 2px; }
 
 .overview {
   margin: 0 0 8px;
@@ -938,15 +951,6 @@ h2::after {
 
 /* Locations. */
 
-/* The globe card leads the section at full width, and the places sit in
-   even columns below it, so the section keeps one shape whether a film has
-   two places or twenty. */
-.where-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
 .locations {
   list-style: none;
   margin: 0;
@@ -957,10 +961,6 @@ h2::after {
 }
 
 .locations li {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -968,12 +968,30 @@ h2::after {
   transition: border-color 0.15s;
 }
 .locations li:hover { border-color: var(--gold-line); }
+.loc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+/* A place that holds others takes the full width, with them inside it. */
+.locations .loc-group { grid-column: 1 / -1; padding: 14px; }
+.loc-group > .loc-row { padding: 0 2px 12px; font-size: 18px; }
+.loc-group .locations li { background: var(--card); }
+
+/* The map of the title's pins. */
+.title-map {
+  position: relative;
+  height: clamp(240px, 34vw, 380px);
+  border: 1px solid var(--line-hi);
+  border-radius: var(--radius);
+  background: #070a14;
+}
+.title-map .flatmap { border-radius: inherit; }
+.map-more { margin: 10px 0 14px; font-size: 14px; color: var(--dim); }
 
 .loc-name { font-weight: 600; }
 .loc-name::before { content: "📍 "; }
 .loc-links { display: flex; gap: 14px; font-size: 13px; white-space: nowrap; }
 
 .loc-src {
+  display: inline-block;
+  white-space: nowrap;
   font-style: normal;
   font-size: 10px;
   font-weight: 700;
@@ -1042,71 +1060,6 @@ a.loc-src:hover { color: var(--gold); border-color: var(--gold-line); text-decor
 .trailer-close:hover { background: var(--gold-soft); }
 .trailer-frame { aspect-ratio: 16 / 9; background: #000; }
 .trailer-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
-
-/* The globe card opens the film's globe: a lit planet drawn in CSS, so the
-   page loads nothing extra for it. */
-.globe-card {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 18px 20px;
-  color: var(--fg);
-  text-decoration: none;
-  background:
-    radial-gradient(420px 200px at 0% 0%, rgba(120, 180, 255, 0.10), transparent 70%),
-    linear-gradient(160deg, var(--card-hi), var(--card));
-  border: 1px solid var(--line-hi);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
-}
-.globe-card:hover {
-  text-decoration: none;
-  border-color: var(--gold-line);
-  transform: translateY(-2px);
-  box-shadow: 0 10px 32px var(--gold-glow);
-}
-.globe-orb {
-  position: relative;
-  flex: none;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 34% 30%, rgba(255, 226, 160, 0.9) 0 2px, transparent 3px),
-    radial-gradient(circle at 62% 48%, rgba(255, 226, 160, 0.8) 0 1.6px, transparent 2.6px),
-    radial-gradient(circle at 46% 66%, rgba(159, 208, 255, 0.9) 0 1.8px, transparent 3px),
-    radial-gradient(circle at 30% 28%, #2a3654, #0b1022 62%, #05070f);
-  box-shadow: 0 0 0 1px rgba(200, 138, 42, 0.45), 0 0 24px rgba(232, 177, 60, 0.28),
-    inset -8px -10px 18px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-}
-.globe-orb::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: repeating-linear-gradient(90deg, transparent 0 13px, rgba(255, 255, 255, 0.05) 13px 14px);
-  animation: orb-turn 9s linear infinite;
-}
-@keyframes orb-turn { to { background-position: 68px 0; } }
-@media (prefers-reduced-motion: reduce) { .globe-orb::after { animation: none; } }
-.globe-card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.globe-card-text strong {
-  font-family: "Space Grotesk", sans-serif;
-  font-size: 13px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--gold);
-}
-.globe-card-text span { font-size: 14px; color: var(--dim); }
-.globe-card-go {
-  margin-left: auto;
-  font-size: 20px;
-  color: var(--gold);
-  transition: transform 0.2s;
-}
-.globe-card:hover .globe-card-go { transform: translateX(4px); }
 
 .setin { margin-bottom: 4px; }
 .standin-lede { margin: 0 0 10px; color: var(--dim); font-size: 15px; }
@@ -1461,6 +1414,20 @@ a.shelf-card:hover .shelf-art {
   }
   .poster { width: 150px; }
   .result-body { padding: 22px 20px 26px; }
+  .watch-head { flex-wrap: wrap; }
+  /* Boxes inside boxes leave a phone no room, so places in a group are lines. */
+  .locations .loc-group { padding: 12px 14px 4px; }
+  .loc-group > .loc-row { padding-bottom: 8px; }
+  .loc-group .locations { gap: 0; }
+  .loc-group .locations li {
+    padding: 10px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: none;
+  }
+  .loc-group .locations .locations { padding-left: 12px; border-left: 2px solid var(--gold-line); }
+  .footer-links { flex-wrap: wrap; justify-content: center; }
   .search-box { flex-basis: 100%; }
   .search-form .btn-primary { width: 100%; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px; }
@@ -1563,54 +1530,36 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   font-size: 13px;
   color: var(--faint);
 }
-.watch-sub {
-  margin: 22px 0 10px;
-  font-family: "Space Grotesk", sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.watch-sub::after { display: none; }
+.watch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
 .providers {
   list-style: none;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 0;
   margin: 0;
 }
-.providers > li { display: flex; min-width: 0; }
 .provider {
   position: relative;
-  width: 100%;
-  font: inherit;
-  text-align: left;
+  display: block;
+  padding: 0;
   cursor: pointer;
   -webkit-appearance: none;
   appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  height: 60px;
-  padding: 0 14px 0 10px;
-  background: var(--card);
-  border: 1px solid var(--line-hi);
+  background: none;
+  border: 0;
   border-radius: 12px;
-  transition: border-color 0.15s, background 0.15s;
+  transition: transform 0.15s;
 }
-.provider:hover { border-color: var(--gold-line); background: var(--card-hi); }
-.provider:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.provider-library .provider-kind::first-letter { text-transform: uppercase; }
+.provider:hover { transform: translateY(-2px); }
+.provider:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 
 .watch { position: relative; }
 .provider img, .provider-logo {
-  flex: none;
-  width: 38px;
-  height: 38px;
-  border-radius: 9px;
+  display: block;
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
   object-fit: cover;
   box-shadow: 0 0 0 1px var(--line);
 }
@@ -1621,29 +1570,15 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   color: var(--gold);
   background: var(--gold-soft);
 }
-.provider-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.provider-name {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+@media (max-width: 720px) {
+  .providers { gap: 8px; }
+  .provider img, .provider-logo { width: 42px; height: 42px; }
 }
-.provider-kind {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-.provider-library .provider-kind { color: var(--gold); text-transform: none; letter-spacing: 0; }
 .provider-owned {
   display: none;
   position: absolute;
-  top: 7px;
-  right: 8px;
+  top: -6px;
+  right: -6px;
   width: 18px;
   height: 18px;
   place-items: center;
@@ -1653,18 +1588,17 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   background: #38b26b;
   border-radius: 50%;
 }
-.provider.owned {
-  border-color: #38b26b;
-  background: color-mix(in srgb, #38b26b 9%, var(--card));
-}
+.provider.owned img, .provider.owned .provider-logo { box-shadow: 0 0 0 2px #38b26b; }
 .provider.owned .provider-owned { display: grid; }
-.provider.owned .provider-kind { color: #5fcf8e; }
 @media (prefers-color-scheme: light) {
-  .provider.owned { border-color: #1f8a4c; }
-  .provider.owned .provider-kind { color: #1f8a4c; }
+  .provider.owned img, .provider.owned .provider-logo { box-shadow: 0 0 0 2px #1f8a4c; }
   .provider-owned { background: #1f8a4c; color: #fff; }
 }
-.watch-more { margin: 14px 0 0; font-size: 13px; }
+.watch-more { margin: 0; font-size: 14px; }
+.watch-services { margin-top: 16px; }
+.watch-services summary { width: fit-content; cursor: pointer; font-size: 14px; color: var(--dim); }
+.watch-services summary:hover { color: var(--gold); }
+.watch-services[open] summary { margin-bottom: 10px; }
 .watch-more a { font-weight: 600; letter-spacing: 0.04em; }
 
 /* Site menu: the main pages as plain words across the topbar. Narrow screens
