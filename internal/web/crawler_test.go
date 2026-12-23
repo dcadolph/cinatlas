@@ -1,13 +1,17 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 // googlebot is a crawler's user agent.
@@ -181,6 +185,94 @@ func TestCrawlerRendersBounded(t *testing.T) {
 	}
 	if rec := get(t, handler, "/", googlebot); rec.Code != http.StatusOK {
 		t.Errorf("crawler after the wait got %d, want 200", rec.Code)
+	}
+}
+
+// posterAtlas is a fakeAtlas whose photos and posters come over the network.
+type posterAtlas struct {
+	fakeAtlas
+	// finder finds posters.
+	finder locate.IMDBFinder
+	// picture finds photos.
+	picture func(ctx context.Context) (*wikidata.Picture, error)
+}
+
+// At returns one title, with a poster when the finder answers.
+func (p posterAtlas) At(ctx context.Context, _ string, _ locate.AtQuery) (*locate.AtResult, error) {
+	hits := []wikidata.Film{{Title: "Heat", Year: 1995, IMDBID: heatIMDB}}
+	return &locate.AtResult{Total: 1, Counted: 1, Movies: locate.Enrich(ctx, p.finder, hits)}, nil
+}
+
+// Picture answers from picture.
+func (p posterAtlas) Picture(ctx context.Context, _ string) (*wikidata.Picture, error) {
+	return p.picture(ctx)
+}
+
+// newPlaceServer returns a cached test server whose place pages ask sources
+// for their pictures, and a count of the requests those sources saw.
+func newPlaceServer(t *testing.T) (*Server, *atomic.Int32) {
+	t.Helper()
+	server, asked := newCachedTestServer(t)
+	server.UsePlaceAddresses(testAddresses{})
+	server.locator = posterAtlas{finder: server.tmdb, picture: func(ctx context.Context) (*wikidata.Picture, error) {
+		// The photo stands behind the same store as everything else.
+		if _, err := server.tmdb.WatchRegions(ctx); err != nil {
+			return nil, err
+		}
+		return &wikidata.Picture{URL: "https://img.test/austin.jpg", Page: "https://img.test/austin"}, nil
+	}}
+	return server, asked
+}
+
+// TestCrawlerPlacesNeverNotReady checks a crawler is given a place's page with
+// its name and titles while no picture is stored, that no source is asked, and
+// that a title page stays a 503.
+func TestCrawlerPlacesNeverNotReady(t *testing.T) {
+	t.Parallel()
+	server, asked := newPlaceServer(t)
+	routes := server.Routes()
+	for _, path := range []string{"/place/austin-texas", "/place/austin-texas?sort=az"} {
+		rec := get(t, routes, path, googlebot)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, want := range []string{"Austin, Texas", `art-title">Heat<`, "hero-plain", "1995"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET %s is missing %q", path, want)
+			}
+		}
+		if strings.Contains(body, "/movie/0") {
+			t.Errorf("GET %s links a title that has no page", path)
+		}
+	}
+	if rec := get(t, routes, "/movie/1-heat", googlebot); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("a title with nothing stored = %d, want 503", rec.Code)
+	}
+	if got := asked.Load(); got != 0 {
+		t.Errorf("sources asked %d times for a crawler, want 0", got)
+	}
+}
+
+// TestCrawlerPlacesWait checks a crawler asking for a place while others' pages
+// are being drawn waits its turn, and gives up only when it goes away.
+func TestCrawlerPlacesWait(t *testing.T) {
+	t.Parallel()
+	renders := make(chan struct{}, 1)
+	renders <- struct{}{}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if takeRender(gone, renders, true) {
+		t.Error("a crawler that went away was given a turn")
+	}
+	if takeRender(t.Context(), renders, false) {
+		t.Error("a page that does not wait was given a turn")
+	}
+	got := make(chan bool)
+	go func() { got <- takeRender(t.Context(), renders, true) }()
+	<-renders
+	if !<-got {
+		t.Error("a waiting place was turned away")
 	}
 }
 

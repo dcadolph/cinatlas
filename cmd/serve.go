@@ -103,11 +103,11 @@ func runServe(ctx context.Context, args []string) int {
 	if hosted {
 		go server.RunPrompts(ctx)
 		go server.Warm(ctx, cacheTTL()/2)
-		go server.FillPages(ctx, atlas, web.FillPause)
+		go server.FillPages(ctx, atlas)
 	}
 	// Behind the origin secret every request came through the edge proxy, so
 	// its word on the visitor's address holds.
-	handler := web.RequireOrigin(secret, web.LimitVisitors(secret != "", server.Routes()))
+	handler := web.RequireOrigin(secret, web.LimitVisitors(secret != "", server.NoteVisits(server.Routes())))
 	if err := http.Serve(listener, handler); err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas serve:", err)
 		return CodeError

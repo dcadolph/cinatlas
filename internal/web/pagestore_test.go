@@ -38,7 +38,7 @@ func TestPageStoreKeepsPages(t *testing.T) {
 	store := testPageStore(t, dir, &now)
 	put := func(path, key, body string) {
 		t.Helper()
-		if err := store.Put(path, key, []byte(body)); err != nil {
+		if err := store.Put(path, key, []byte(body), false); err != nil {
 			t.Fatalf("Put(%s): %v", path, err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestPageStoreClearsBrokenFiles(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	store := testPageStore(t, dir, &now)
-	if err := store.Put("/movie/1-heat", "tt1", []byte("heat")); err != nil {
+	if err := store.Put("/movie/1-heat", "tt1", []byte("heat"), false); err != nil {
 		t.Fatal(err)
 	}
 	whole, err := os.ReadFile(store.file("/movie/1-heat"))
@@ -126,5 +126,23 @@ func TestPageStoreNoFolder(t *testing.T) {
 	}
 	if _, err := openPageStore(filepath.Join(file, "pages")); err == nil {
 		t.Error("openPageStore under a file returned no error")
+	}
+}
+
+// TestPageStoreKeepsBareMark checks a page saved without its pictures is still
+// known as one after a restart, until a whole one replaces it.
+func TestPageStoreKeepsBareMark(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "pages")
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	store := testPageStore(t, dir, &now)
+	for _, bare := range []bool{true, false} {
+		if err := store.Put("/place/austin-texas", "Q1", []byte("austin"), bare); err != nil {
+			t.Fatal(err)
+		}
+		store = testPageStore(t, dir, &now)
+		if page, ok := store.Find("Q1"); !ok || page.Bare != bare {
+			t.Errorf("Find = %+v, %v, want bare %v", page, ok, bare)
+		}
 	}
 }

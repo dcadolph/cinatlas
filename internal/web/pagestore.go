@@ -23,6 +23,8 @@ const (
 	savedPageTmp = ".tmp-"
 	// savedPageKeep is how long a saved page is served before it is dropped.
 	savedPageKeep = 30 * 24 * time.Hour
+	// savedPageBare marks a bare page in its gzip header.
+	savedPageBare = "bare"
 )
 
 // savedPage is one page kept on disk.
@@ -34,6 +36,8 @@ type savedPage struct {
 	Key string
 	// Built is when the page was built.
 	Built time.Time
+	// Bare reports a page saved without some of its pictures.
+	Bare bool
 }
 
 // pageStore keeps whole pages on disk, one gzip file each. Each file's gzip
@@ -102,7 +106,7 @@ func readPageFacts(file string) (savedPage, error) {
 	if err != nil {
 		return savedPage{}, err
 	}
-	return savedPage{Path: gz.Name, Key: gz.Comment, Built: gz.ModTime}, nil
+	return savedPage{Path: gz.Name, Key: gz.Comment, Built: gz.ModTime, Bare: string(gz.Extra) == savedPageBare}, nil
 }
 
 // file returns the file that holds the page at path.
@@ -154,9 +158,9 @@ func (p *pageStore) Find(key string) (savedPage, bool) {
 }
 
 // Put saves body as the page at path about key, in place of any page about
-// key at another address.
-func (p *pageStore) Put(path, key string, body []byte) error {
-	page := savedPage{Path: path, Key: key, Built: p.now().Truncate(time.Second)}
+// key at another address. Bare says that some of its pictures are missing.
+func (p *pageStore) Put(path, key string, body []byte, bare bool) error {
+	page := savedPage{Path: path, Key: key, Built: p.now().Truncate(time.Second), Bare: bare}
 	if err := p.write(page, body); err != nil {
 		return fmt.Errorf("%w: write %s: %w", ErrPageStore, path, err)
 	}
@@ -177,6 +181,9 @@ func (p *pageStore) write(page savedPage, body []byte) error {
 	}
 	gz := gzip.NewWriter(tmp)
 	gz.Name, gz.Comment, gz.ModTime = page.Path, page.Key, page.Built
+	if page.Bare {
+		gz.Extra = []byte(savedPageBare)
+	}
 	_, err = gz.Write(body)
 	err = errors.Join(err, gz.Close(), tmp.Close())
 	if err == nil {

@@ -1,6 +1,7 @@
 package wikidata
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -200,6 +201,44 @@ func TestFamousTitles(t *testing.T) {
 	for n, want := range map[int][]string{0: {}, 2: {"tt3", "tt1"}, 9: {"tt3", "tt1", "tt2"}} {
 		if diff := cmp.Diff(want, a.FamousTitles(n)); diff != "" {
 			t.Errorf("FamousTitles(%d) mismatch (-want +got):\n%s", n, diff)
+		}
+	}
+}
+
+// TestLinkedTitles checks a title is listed when it is on the first page of a
+// place with enough titles, most famous first and once.
+func TestLinkedTitles(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New())
+	if got := a.LinkedTitles(1, 9); len(got) != 0 {
+		t.Errorf("titles before a copy loads = %v, want none", got)
+	}
+	data := &atlasData{
+		Spots: []atlasSpot{
+			{Label: "Paris", Within: []string{"Q90"}, Kind: "city"},
+			{Label: "Lyon", Within: []string{"Q456"}, Kind: "city"},
+		},
+		Films: []atlasFilm{
+			{IMDBID: "tt4", Spots: []int32{1}}, {IMDBID: "tt3", Spots: []int32{0}},
+			{IMDBID: "tt1", Spots: []int32{0}}, {IMDBID: "tt2", Spots: []int32{0}},
+		},
+	}
+	data.index()
+	a.swap(data)
+	tests := []struct {
+		AtLeast    int
+		PerPage    int
+		WantResult []string
+	}{{ // Test 0: Every place, every title.
+		AtLeast: 1, PerPage: 9, WantResult: []string{"tt4", "tt3", "tt1", "tt2"},
+	}, { // Test 1: Lyon has too few titles.
+		AtLeast: 2, PerPage: 9, WantResult: []string{"tt3", "tt1", "tt2"},
+	}, { // Test 2: Only what fits on the first page.
+		AtLeast: 2, PerPage: 2, WantResult: []string{"tt3", "tt1"},
+	}}
+	for testNum, test := range tests {
+		if diff := cmp.Diff(test.WantResult, a.LinkedTitles(test.AtLeast, test.PerPage)); diff != "" {
+			t.Errorf("test %d: LinkedTitles mismatch (-want +got):\n%s", testNum, diff)
 		}
 	}
 }
@@ -641,5 +680,22 @@ func TestAddressLetters(t *testing.T) {
 		if got, ok, _ := a.AddressBySlug(slug); !ok || got.Slug != want {
 			t.Errorf("%s leads to %q, want %q", slug, got.Slug, want)
 		}
+	}
+}
+
+// TestRefusalNamesWait checks a source that turns a photo lookup away has its
+// wait passed on.
+func TestRefusalNamesWait(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "90")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+	client := New(WithCommonsEndpoint(srv.URL))
+	_, err := client.commonsPicture(t.Context(), "a.jpg")
+	var refused *RefusedError
+	if !errors.As(err, &refused) || !errors.Is(err, ErrRequest) || refused.Wait != 90*time.Second {
+		t.Errorf("error = %v, want a refusal of 90 seconds", err)
 	}
 }

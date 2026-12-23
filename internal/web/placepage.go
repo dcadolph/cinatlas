@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -173,7 +175,7 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	pictureCh := make(chan *wikidata.Picture, 1)
 	go func() {
 		pic, err := s.locator.Picture(r.Context(), view.Key)
-		if err != nil {
+		if err != nil && !errors.Is(err, httpcache.ErrNotStored) {
 			s.log.Warn("place picture failed", "place", view.Name, "err", err)
 		}
 		pictureCh <- pic
@@ -256,7 +258,9 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	if data.Canonical != "" {
 		data.Facts = s.factsJS(placeFacts(view.Name, data.Canonical, data.Description, backed))
 	}
-	if regions, err := s.tmdb.WatchRegions(r.Context()); err != nil {
+	if regions, err := s.tmdb.WatchRegions(r.Context()); errors.Is(err, httpcache.ErrNotStored) {
+		s.log.Debug("watch regions not stored")
+	} else if err != nil {
 		s.log.Error("watch regions fetch failed", "err", err)
 	} else {
 		data.Regions = regions

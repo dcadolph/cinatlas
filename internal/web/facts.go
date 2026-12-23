@@ -28,11 +28,11 @@ type namedFact struct {
 type titleFact struct {
 	// Context is schemaContext on the outermost fact, empty inside another.
 	Context string `json:"@context,omitempty"`
-	// Type is Movie or TVSeries.
+	// Type is Movie or TVSeries, or CreativeWork when it is not known which.
 	Type string `json:"@type"`
 	// Name is the title.
 	Name string `json:"name"`
-	// URL is the title's page on the site.
+	// URL is the title's page on the site, or on IMDB when it has none here.
 	URL string `json:"url"`
 	// Image is the poster.
 	Image string `json:"image,omitempty"`
@@ -108,8 +108,13 @@ func briefFact(m model.Movie) titleFact {
 	if m.IsTV() {
 		kind = "TVSeries"
 	}
+	address := siteURL + m.Path()
+	if m.TMDBID == 0 {
+		// Only its name and year are known, and it has no page here.
+		kind, address = "CreativeWork", m.IMDBURL
+	}
 	return titleFact{
-		Type: kind, Name: m.Title, URL: siteURL + m.Path(), Image: m.PosterURL, Created: m.ReleaseDate,
+		Type: kind, Name: m.Title, URL: address, Image: m.PosterURL, Created: m.ReleaseDate,
 	}
 }
 

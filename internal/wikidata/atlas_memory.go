@@ -58,6 +58,10 @@ func (a *Atlas) watchMemory(ctx context.Context) (context.Context, func()) {
 	return ctx, stop
 }
 
+// SpareMemory returns the bytes of memory the machine can still give out, and
+// false where the system does not say.
+func SpareMemory() (int64, bool) { return machineSpare() }
+
 // machineSpare returns the bytes of memory the machine can still give out, and
 // false where the system does not say.
 func machineSpare() (int64, bool) {

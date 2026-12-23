@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,8 +71,10 @@ func machinePath(path string) bool {
 
 // serveCrawlers answers crawlers without asking any source: from a saved
 // page, or from one drawn out of stored answers. A page those cannot fill is
-// a 503, so a crawler never records a short page and never costs a lookup.
-// Everyone else goes to next.
+// a 503, so a crawler never records a short page and never costs a lookup. A
+// place's page is never one: all it says is in memory, so it waits its turn
+// and goes out without the pictures that are not stored. Everyone else goes to
+// next.
 func (s *Server) serveCrawlers(next http.Handler) http.Handler {
 	renders := make(chan struct{}, crawlerRenders)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,38 +95,72 @@ func (s *Server) serveCrawlers(next http.Handler) http.Handler {
 				return
 			}
 		}
-		select {
-		case renders <- struct{}{}:
-			defer func() { <-renders }()
-		default:
+		place := placeAddress(r.URL.Path)
+		if !takeRender(r.Context(), renders, place) {
 			crawlerNotReady(w)
 			return
 		}
-		rec, whole := storedRender(next, r)
-		if !whole {
+		defer func() { <-renders }()
+		drawn := storedRender(next, r)
+		if !drawn.OK || drawn.Missing > 0 && !place {
 			crawlerNotReady(w)
 			return
 		}
-		for name, values := range rec.Header() {
+		for name, values := range drawn.Header() {
 			w.Header()[name] = values
 		}
-		if rec.Code < http.StatusBadRequest {
+		if drawn.Code < http.StatusBadRequest {
 			w.Header().Set("Cache-Control", crawlerMaxAge)
 		}
-		w.WriteHeader(rec.Code)
-		_, _ = rec.Body.WriteTo(w)
+		w.WriteHeader(drawn.Code)
+		_, _ = drawn.Body.WriteTo(w)
 	})
 }
 
-// storedRender answers r through next from stored answers alone. It reports
-// false when an answer was missing, the page failed, or the page says it is
-// too short to keep.
-func storedRender(next http.Handler, r *http.Request) (*httptest.ResponseRecorder, bool) {
+// placeAddress reports whether path is a place's own page.
+func placeAddress(path string) bool {
+	return strings.HasPrefix(path, "/place/") && path != "/place/films"
+}
+
+// takeRender takes a place among the pages being drawn, and reports false when
+// there is none. With wait set it holds on for one until ctx ends.
+func takeRender(ctx context.Context, renders chan struct{}, wait bool) bool {
+	select {
+	case renders <- struct{}{}:
+		return true
+	default:
+	}
+	if !wait {
+		return false
+	}
+	select {
+	case renders <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// storedPage is a page drawn from stored answers alone.
+type storedPage struct {
+	// ResponseRecorder holds the page.
+	*httptest.ResponseRecorder
+	// Missing counts the answers that were not stored.
+	Missing int
+	// OK is false when the page failed, or says it is too short to keep.
+	OK bool
+}
+
+// storedRender answers r through next from stored answers alone.
+func storedRender(next http.Handler, r *http.Request) storedPage {
 	ctx, stored := httpcache.StoredOnly(r.Context())
 	rec := httptest.NewRecorder()
 	next.ServeHTTP(rec, r.WithContext(ctx))
 	short := rec.Code == http.StatusOK && rec.Header().Get("Cache-Control") == "no-store"
-	return rec, stored.Missing() == 0 && !short && rec.Code < http.StatusInternalServerError
+	return storedPage{
+		ResponseRecorder: rec, Missing: stored.Missing(),
+		OK: !short && rec.Code < http.StatusInternalServerError,
+	}
 }
 
 // crawlerNotReady asks a crawler to come back later.

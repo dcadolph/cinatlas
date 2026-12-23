@@ -595,6 +595,37 @@ func (a *Atlas) CurrentAddresses(atLeast int) []Address {
 	})
 }
 
+// LinkedTitles returns the IMDB ids of the titles on the first page of any
+// place with at least atLeast titles, a page holding perPage of them. The most
+// famous comes first, each once. It is empty until a copy loads.
+func (a *Atlas) LinkedTitles(atLeast, perPage int) []string {
+	data := a.loaded()
+	if data == nil {
+		return nil
+	}
+	linked := make([]bool, len(data.Films))
+	for _, addr := range a.CurrentAddresses(atLeast) {
+		films := make([]int32, 0, len(data.places[addr.Item]))
+		for _, hit := range data.places[addr.Item] {
+			films = append(films, hit.film)
+		}
+		slices.Sort(films)
+		films = slices.Compact(films)
+		for _, film := range films[:min(perPage, len(films))] {
+			linked[film] = true
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for i, film := range data.Films {
+		if linked[i] && film.IMDBID != "" && !seen[film.IMDBID] {
+			seen[film.IMDBID] = true
+			out = append(out, film.IMDBID)
+		}
+	}
+	return out
+}
+
 // FamousTitles returns the IMDB ids of the first n titles, most famous first,
 // each once. It is empty until a copy loads.
 func (a *Atlas) FamousTitles(n int) []string {

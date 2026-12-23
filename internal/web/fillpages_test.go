@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
@@ -18,6 +21,8 @@ import (
 type testCatalog struct {
 	// places are the places listed.
 	places []wikidata.Address
+	// linked are the titles the places link.
+	linked []string
 	// titles are the titles listed.
 	titles []string
 }
@@ -25,8 +30,19 @@ type testCatalog struct {
 // CurrentAddresses returns the fixed places.
 func (c testCatalog) CurrentAddresses(int) []wikidata.Address { return c.places }
 
+// LinkedTitles returns the fixed linked titles.
+func (c testCatalog) LinkedTitles(int, int) []string { return c.linked }
+
 // FamousTitles returns the fixed titles.
 func (c testCatalog) FamousTitles(int) []string { return c.titles }
+
+// stepNext builds the filler's next page, and reports false when there is none
+// or it was not saved.
+func stepNext(t *testing.T, filler *pageFiller) bool {
+	t.Helper()
+	job, ok := filler.next()
+	return ok && filler.step(t.Context(), job)
+}
 
 // TestFillerBuildsSavesAndRenews checks pages are built in order, that a
 // title that does not belong is passed over, that a crawler is then given the
@@ -46,7 +62,7 @@ func TestFillerBuildsSavesAndRenews(t *testing.T) {
 	})
 	var built []bool
 	for range 5 {
-		built = append(built, filler.step(t.Context()))
+		built = append(built, stepNext(t, filler))
 	}
 	if diff := cmp.Diff([]bool{true, false, false, true, false}, built); diff != "" {
 		t.Errorf("steps mismatch (-want +got):\n%s", diff)
@@ -65,17 +81,154 @@ func TestFillerBuildsSavesAndRenews(t *testing.T) {
 	}
 
 	now = now.Add(fillRenew + time.Minute)
-	if err := server.pages.Put("/place/austin-texas", "Q16559", []byte("fresh")); err != nil {
+	if err := server.pages.Put("/place/austin-texas", "Q16559", []byte("fresh"), false); err != nil {
 		t.Fatal(err)
 	}
-	if !filler.step(t.Context()) {
+	if !stepNext(t, filler) {
 		t.Error("the page past fillRenew was not built again")
 	}
 	if page, _ := server.pages.Find(heatIMDB); now.Sub(page.Built) > time.Second {
 		t.Errorf("Heat's page was built at %v, want now", page.Built)
 	}
-	if filler.step(t.Context()) {
+	if stepNext(t, filler) {
 		t.Error("a page was built with every page fresh")
+	}
+}
+
+// TestFillerSavesPlacesBare checks a place is saved from what is stored with no
+// source asked, that a refusal holds its pictures for the wait it names and
+// no longer, and that the whole page then takes the bare one's place.
+func TestFillerSavesPlacesBare(t *testing.T) {
+	t.Parallel()
+	server, asked := newPlaceServer(t)
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	filler := newPageFiller(server, testCatalog{places: austins[:1]})
+	if !stepNext(t, filler) || asked.Load() != 0 {
+		t.Fatalf("the place was not saved from what is stored: %d requests", asked.Load())
+	}
+	if page, ok := server.pages.Find("Q16559"); !ok || !page.Bare {
+		t.Fatalf("saved page = %+v, %v, want a bare one", page, ok)
+	}
+
+	atlas := server.locator.(posterAtlas)
+	refusing := atlas
+	refusing.picture = func(context.Context) (*wikidata.Picture, error) {
+		return nil, fmt.Errorf("photo: %w", &wikidata.RefusedError{Status: http.StatusTooManyRequests, Wait: time.Hour})
+	}
+	server.locator = refusing
+	if got := filler.pictureTurn(t.Context()); got != time.Hour {
+		t.Errorf("rest after a refusal = %v, want the hour asked for", got)
+	}
+	if body, _ := server.pages.Get("/place/austin-texas"); !strings.Contains(string(body), "Austin, Texas") {
+		t.Error("the refusal lost the saved page")
+	}
+
+	server.locator = atlas
+	if got := filler.pictureTurn(t.Context()); got != fillPicturePause {
+		t.Errorf("rest after a place = %v, want %v", got, fillPicturePause)
+	}
+	page, _ := server.pages.Find("Q16559")
+	body, _ := server.pages.Get("/place/austin-texas")
+	if page.Bare || !strings.Contains(string(body), "https://img.test/austin.jpg") {
+		t.Errorf("page = %+v, want a whole one with its photo", page)
+	}
+	if got := filler.pictureTurn(t.Context()); got != fillIdle {
+		t.Errorf("rest with every place whole = %v, want %v", got, fillIdle)
+	}
+}
+
+// TestPictureWait checks which errors hold the pictures, and for how long.
+func TestPictureWait(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In         error
+		WantResult time.Duration
+		WantHeld   bool
+	}{{  // Test 0: No error.
+	}, { // Test 1: A failure that is not a refusal.
+		In: errors.New("broken"),
+	}, { // Test 2: A refusal names its wait.
+		In: &wikidata.RefusedError{Wait: 2 * time.Hour}, WantResult: 2 * time.Hour, WantHeld: true,
+	}, { // Test 3: A refusal of no time still rests.
+		In: &wikidata.RefusedError{}, WantResult: fillPicturePause, WantHeld: true,
+	}, { // Test 4: A pause already asked for.
+		In: &throttle.BusyError{Until: time.Now().Add(time.Hour)}, WantResult: time.Hour, WantHeld: true,
+	}, { // Test 5: A full queue.
+		In: throttle.ErrBusy, WantResult: fillPictureBusy, WantHeld: true,
+	}}
+	for testNum, test := range tests {
+		got, held := pictureWait(test.In)
+		if held != test.WantHeld || got.Round(time.Minute) != test.WantResult.Round(time.Minute) {
+			t.Errorf("test %d: pictureWait = %v, %v, want %v, %v", testNum, got, held, test.WantResult, test.WantHeld)
+		}
+	}
+}
+
+// TestFillerOrderAndPace checks places go before titles and linked titles
+// before famous ones, and that the filler slows for people but not crawlers.
+func TestFillerOrderAndPace(t *testing.T) {
+	t.Parallel()
+	server, _ := newPlaceServer(t)
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	filler := newPageFiller(server, testCatalog{
+		places: austins[:1], linked: []string{"tt7777777", heatIMDB}, titles: []string{"tt404"},
+	})
+	var order []string
+	for {
+		job, ok := filler.next()
+		if !ok {
+			break
+		}
+		order = append(order, job.key)
+		filler.failed.Put(job.key, struct{}{})
+	}
+	if diff := cmp.Diff([]string{"Q16559", "tt7777777", heatIMDB, "tt404"}, order); diff != "" {
+		t.Errorf("order mismatch (-want +got):\n%s", diff)
+	}
+
+	site := server.NoteVisits(http.NotFoundHandler())
+	get(t, site, "/", googlebot)
+	get(t, site, "/robots.txt", "Safari")
+	if server.visited() {
+		t.Error("a crawler or a robots.txt fetch counts as a visit")
+	}
+	filler = newPageFiller(server, testCatalog{linked: []string{heatIMDB}})
+	if got := filler.drawTurn(t.Context()); got != fillTitlePause {
+		t.Errorf("rest after a title = %v, want %v", got, fillTitlePause)
+	}
+	get(t, site, "/", "Safari")
+	server.pages.Remove(heatIMDB)
+	if got := filler.drawTurn(t.Context()); got != fillTitleBusy {
+		t.Errorf("rest with people on the site = %v, want %v", got, fillTitleBusy)
+	}
+}
+
+// TestFillerWaitsForMemory checks no page is built while memory is short.
+func TestFillerWaitsForMemory(t *testing.T) {
+	t.Parallel()
+	server, _ := newPlaceServer(t)
+	filler := newPageFiller(server, testCatalog{})
+	for spare, want := range map[int64]bool{fillSpare - 1: false, fillSpare: true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		filler.spare = func() (int64, bool) {
+			if spare < fillSpare {
+				cancel()
+			}
+			return spare, true
+		}
+		took := false
+		filler.loop(ctx, func(context.Context) time.Duration {
+			took = true
+			cancel()
+			return time.Hour
+		})
+		if took != want {
+			t.Errorf("with %d bytes spare a turn was taken: %v, want %v", spare, took, want)
+		}
 	}
 }
 
@@ -92,18 +245,18 @@ func TestFillerLeavesFailuresAlone(t *testing.T) {
 	server.pages.now = func() time.Time { return now }
 	atlantis := wikidata.Address{Item: "Q0", Name: "Atlantis", Slug: "atlantis", Films: 9}
 	filler := newPageFiller(server, testCatalog{places: []wikidata.Address{atlantis}, titles: []string{heatIMDB}})
-	if filler.step(t.Context()) {
+	if stepNext(t, filler) {
 		t.Error("a place with no page was saved")
 	}
 	if job, ok := filler.next(); !ok || job.key != heatIMDB {
 		t.Errorf("next = %+v, %v, want the title after the failure", job, ok)
 	}
-	if !filler.step(t.Context()) {
+	if !stepNext(t, filler) {
 		t.Fatal("the title was not saved")
 	}
 	server.explicitHand = map[string]bool{heatIMDB: true}
 	now = now.Add(fillRenew + time.Minute)
-	if filler.step(t.Context()) || len(server.pages.All()) != 0 {
+	if stepNext(t, filler) || len(server.pages.All()) != 0 {
 		t.Errorf("pages = %v, want none once the title is explicit", storePaths(server.pages))
 	}
 }
@@ -118,7 +271,7 @@ func TestSitemap(t *testing.T) {
 		t.Fatal(err)
 	}
 	server.pages.now = func() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
-	if err := server.pages.Put("/movie/1-heat", heatIMDB, []byte("heat")); err != nil {
+	if err := server.pages.Put("/movie/1-heat", heatIMDB, []byte("heat"), false); err != nil {
 		t.Fatal(err)
 	}
 	routes := server.Routes()

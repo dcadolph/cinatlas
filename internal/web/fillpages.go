@@ -2,19 +2,47 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
 const (
-	// FillPause spaces the pages built for crawlers. Each may ask several
-	// sources several questions, and nobody waits on it.
-	FillPause = 30 * time.Second
+	// fillIdle is how long the filler rests when every page is fresh.
+	fillIdle = 30 * time.Second
+	// fillTitlePause spaces title pages. TMDB allows about 40 requests a
+	// second, and a title asks it for far fewer than two seconds' worth.
+	fillTitlePause = 2 * time.Second
+	// fillTitleBusy spaces title pages while people are on the site.
+	fillTitleBusy = 10 * time.Second
+	// fillTitleFail is the rest after a title fails. A source that turns one
+	// away would turn the next away too.
+	fillTitleFail = time.Minute
+	// fillPlaceRest is the least rest between place pages.
+	fillPlaceRest = 10 * time.Millisecond
+	// fillPlaceBusy is how many times as long as a place page took to draw
+	// the filler rests after it while people are on the site.
+	fillPlaceBusy = 4
+	// fillVisit is how long after a person's last page the site counts as
+	// having people on it.
+	fillVisit = 2 * time.Minute
+	// fillSpare is the spare memory the filler waits for.
+	fillSpare = 150 << 20
+	// fillSpareWait is how long the filler waits before it looks again.
+	fillSpareWait = 5 * time.Second
+	// fillPicturePause spaces the pages whose pictures are filled in.
+	fillPicturePause = time.Second
+	// fillPictureBusy is the wait when Wikimedia is busy and names no time.
+	fillPictureBusy = time.Minute
+	// fillLinkedKeep is how long the list of linked titles is kept.
+	fillLinkedKeep = time.Hour
 	// fillPlaceFloor is how many titles a place needs for a saved page.
 	fillPlaceFloor = 5
 	// fillTitles is how many titles, most famous first, get a saved page.
@@ -34,6 +62,9 @@ type PageCatalog interface {
 	// CurrentAddresses returns the places with at least atLeast titles that
 	// still exist as places, most filmed first.
 	CurrentAddresses(atLeast int) []wikidata.Address
+	// LinkedTitles returns the IMDB ids of the titles on the first page of
+	// the places with at least atLeast titles, most famous first.
+	LinkedTitles(atLeast, perPage int) []string
 	// FamousTitles returns the IMDB ids of the first n titles, most famous
 	// first.
 	FamousTitles(n int) []string
@@ -50,7 +81,27 @@ func (s *Server) UsePageStore(dir string) error {
 	return nil
 }
 
-// pageFiller builds the saved pages one at a time.
+// NoteVisits remembers when a person last asked for a page, so the filler
+// can slow down while people are on the site.
+func (s *Server) NoteVisits(next http.Handler) http.Handler {
+	if next == nil {
+		panic("NoteVisits: handler required")
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !machinePath(r.URL.Path) && !isCrawler(r.UserAgent()) {
+			s.lastVisit.Store(s.now().Unix())
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// visited reports whether people are on the site.
+func (s *Server) visited() bool {
+	return s.now().Sub(time.Unix(s.lastVisit.Load(), 0)) < fillVisit
+}
+
+// pageFiller builds the saved pages. One loop draws pages and another fills in
+// the pictures of the places drawn without them.
 type pageFiller struct {
 	// server draws the pages and keeps them.
 	server *Server
@@ -62,6 +113,12 @@ type pageFiller struct {
 	failed *memo[struct{}]
 	// skipped remembers the titles that do not belong.
 	skipped *memo[struct{}]
+	// spare returns the machine's spare memory, false when it is not known.
+	spare func() (int64, bool)
+	// linked holds the titles the place pages link, as of linkedAt.
+	linked []string
+	// linkedAt is when linked was listed.
+	linkedAt time.Time
 }
 
 // newPageFiller returns a filler for server's page store.
@@ -69,27 +126,43 @@ func newPageFiller(server *Server, catalog PageCatalog) *pageFiller {
 	return &pageFiller{
 		server: server, routes: server.Routes(), catalog: catalog,
 		failed: newMemo[struct{}](fillRetry), skipped: newMemo[struct{}](fillSkip),
+		spare: wikidata.SpareMemory,
 	}
 }
 
-// FillPages builds the pages crawlers and the sitemap are given, one every
-// pause, until ctx ends: first the places and titles with none, then the
-// oldest again. It does nothing without a page store.
-func (s *Server) FillPages(ctx context.Context, catalog PageCatalog, pause time.Duration) {
+// FillPages builds the pages crawlers and the sitemap are given until ctx
+// ends: first the places with none, from what is stored, then the titles the
+// places link and the famous ones, then the oldest again. The places'
+// pictures are filled in alongside. It does nothing without a page store.
+func (s *Server) FillPages(ctx context.Context, catalog PageCatalog) {
 	if s.pages == nil {
 		return
 	}
 	filler := newPageFiller(s, catalog)
+	var wg sync.WaitGroup
+	for _, turn := range []func(context.Context) time.Duration{filler.drawTurn, filler.pictureTurn} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			filler.loop(ctx, turn)
+		}()
+	}
+	wg.Wait()
+}
+
+// loop takes turns until ctx ends, resting as long as each one says, and
+// takes none while the machine is short of memory.
+func (f *pageFiller) loop(ctx context.Context, turn func(context.Context) time.Duration) {
 	for {
+		rest := fillSpareWait
+		if spare, ok := f.spare(); !ok || spare >= fillSpare {
+			rest = turn(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pause):
+		case <-time.After(rest):
 		}
-		if n := s.pages.Expire(); n > 0 {
-			s.log.Info("saved pages expired", "pages", n)
-		}
-		filler.step(ctx)
 	}
 }
 
@@ -102,47 +175,88 @@ type fillJob struct {
 	path string
 }
 
-// next returns the page to build now: the first with none saved, else the
-// oldest one past fillRenew. It reports false when every page is fresh.
+// left reports whether a job's page just failed or does not belong.
+func (f *pageFiller) left(job fillJob) bool {
+	_, failed := f.failed.Get(job.key)
+	_, skipped := f.skipped.Get(job.key)
+	return failed || skipped
+}
+
+// due reports whether a saved page is old enough to build again.
+func (f *pageFiller) due(page savedPage) bool {
+	return f.server.pages.now().Sub(page.Built) > fillRenew
+}
+
+// next returns the page to draw now: the first place with none saved, else the
+// first title with none, else the oldest title past fillRenew. It reports
+// false when there is nothing to draw.
 func (f *pageFiller) next() (fillJob, bool) {
+	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
+		job := fillJob{key: addr.Item, path: addr.Path()}
+		if _, saved := f.server.pages.Find(job.key); !saved && !f.left(job) {
+			return job, true
+		}
+	}
 	var oldest fillJob
 	var oldestBuilt time.Time
-	consider := func(job fillJob) bool {
-		if _, ok := f.failed.Get(job.key); ok {
-			return false
-		}
-		if _, ok := f.skipped.Get(job.key); ok {
-			return false
-		}
-		page, saved := f.server.pages.Find(job.key)
-		if !saved {
-			return true
-		}
-		due := f.server.pages.now().Sub(page.Built) > fillRenew
-		if due && (oldest.key == "" || page.Built.Before(oldestBuilt)) {
-			oldest, oldestBuilt = job, page.Built
-		}
-		return false
-	}
-	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
-		if job := (fillJob{key: addr.Item, path: addr.Path()}); consider(job) {
-			return job, true
-		}
-	}
-	for _, id := range f.catalog.FamousTitles(fillTitles) {
-		if job := (fillJob{key: id}); consider(job) {
-			return job, true
+	for _, ids := range [][]string{f.linkedTitles(), f.catalog.FamousTitles(fillTitles)} {
+		for _, id := range ids {
+			job := fillJob{key: id}
+			page, saved := f.server.pages.Find(id)
+			if saved && !f.due(page) || f.left(job) {
+				continue
+			}
+			if !saved {
+				return job, true
+			}
+			if oldest.key == "" || page.Built.Before(oldestBuilt) {
+				oldest, oldestBuilt = job, page.Built
+			}
 		}
 	}
 	return oldest, oldest.key != ""
 }
 
-// step builds the next page, if one is due, and reports whether it saved it.
-func (f *pageFiller) step(ctx context.Context) bool {
-	job, ok := f.next()
-	if !ok {
-		return false
+// linkedTitles returns the titles the saved place pages link, listed again
+// once the list is older than fillLinkedKeep.
+func (f *pageFiller) linkedTitles() []string {
+	if now := f.server.pages.now(); len(f.linked) == 0 || now.Sub(f.linkedAt) > fillLinkedKeep {
+		f.linked, f.linkedAt = f.catalog.LinkedTitles(fillPlaceFloor, maxPlaceMovies), now
 	}
+	return f.linked
+}
+
+// drawTurn draws one page and returns how long to rest.
+func (f *pageFiller) drawTurn(ctx context.Context) time.Duration {
+	job, ok := f.next()
+	if job.path == "" {
+		if n := f.server.pages.Expire(); n > 0 {
+			f.server.log.Info("saved pages expired", "pages", n)
+		}
+	}
+	if !ok {
+		return fillIdle
+	}
+	start := time.Now()
+	built := f.step(ctx, job)
+	switch {
+	case job.path != "" && f.server.visited():
+		return max(fillPlaceRest, fillPlaceBusy*time.Since(start))
+	case job.path != "":
+		return max(fillPlaceRest, time.Since(start))
+	case !built:
+		if _, failed := f.failed.Get(job.key); failed {
+			return fillTitleFail
+		}
+	}
+	if f.server.visited() {
+		return fillTitleBusy
+	}
+	return fillTitlePause
+}
+
+// step builds one page and reports whether it saved it.
+func (f *pageFiller) step(ctx context.Context, job fillJob) bool {
 	ctx, cancel := context.WithTimeout(ctx, fillTimeout)
 	defer cancel()
 	path, err := f.address(ctx, job)
@@ -151,15 +265,88 @@ func (f *pageFiller) step(ctx context.Context) bool {
 		f.server.pages.Remove(job.key)
 		return false
 	}
+	if err == nil && job.path != "" {
+		err = f.save(ctx, job.key, path, true)
+	} else if err == nil {
+		err = f.build(ctx, job.key, path, false)
+	}
+	return f.kept(job, err)
+}
+
+// kept reports whether a page was built, and leaves one that was not alone
+// for a while.
+func (f *pageFiller) kept(job fillJob, err error) bool {
 	if err == nil {
-		err = f.build(ctx, job.key, path)
+		return true
 	}
-	if err != nil {
-		f.failed.Put(job.key, struct{}{})
-		f.server.log.Warn("saved page failed", "key", job.key, "path", path, "err", err)
-		return false
+	f.failed.Put(job.key, struct{}{})
+	f.server.log.Warn("saved page failed", "key", job.key, "path", job.path, "err", err)
+	return false
+}
+
+// nextPicture returns the place to fill in now: the first saved without all
+// its pictures, else the oldest past fillRenew. It reports false when every
+// saved place is whole and fresh.
+func (f *pageFiller) nextPicture() (fillJob, bool) {
+	var oldest fillJob
+	var oldestBuilt time.Time
+	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
+		job := fillJob{key: addr.Item, path: addr.Path()}
+		page, saved := f.server.pages.Find(job.key)
+		if !saved || !page.Bare && !f.due(page) || f.left(job) {
+			continue
+		}
+		if page.Bare {
+			return job, true
+		}
+		if oldest.key == "" || page.Built.Before(oldestBuilt) {
+			oldest, oldestBuilt = job, page.Built
+		}
 	}
-	return true
+	return oldest, oldest.key != ""
+}
+
+// pictureTurn fills in one place's pictures and returns how long to rest. A
+// place Wikimedia turns away keeps its turn until the wait it asked for is
+// over.
+func (f *pageFiller) pictureTurn(ctx context.Context) time.Duration {
+	job, ok := f.nextPicture()
+	if !ok {
+		return fillIdle
+	}
+	ctx, cancel := context.WithTimeout(ctx, fillTimeout)
+	defer cancel()
+	_, err := f.server.locator.Picture(ctx, job.key)
+	if wait, refused := pictureWait(err); refused {
+		f.server.log.Info("place pictures waiting", "path", job.path, "wait", wait.Round(time.Second))
+		return wait
+	}
+	if err == nil {
+		page, _ := f.server.pages.Find(job.key)
+		err = f.build(ctx, job.key, job.path, page.Bare)
+	}
+	if f.kept(job, err) {
+		if page, _ := f.server.pages.Find(job.key); page.Bare {
+			f.failed.Put(job.key, struct{}{})
+		}
+	}
+	return fillPicturePause
+}
+
+// pictureWait returns how long a photo lookup's error asks to wait, and false
+// when the error is not a refusal.
+func pictureWait(err error) (time.Duration, bool) {
+	var refused *wikidata.RefusedError
+	var busy *throttle.BusyError
+	switch {
+	case errors.As(err, &refused):
+		return max(refused.Wait, fillPicturePause), true
+	case errors.As(err, &busy):
+		return max(time.Until(busy.Until), fillPicturePause), true
+	case errors.Is(err, throttle.ErrBusy):
+		return fillPictureBusy, true
+	}
+	return 0, false
 }
 
 // address returns where a job's page lives, empty when the title should have
@@ -208,9 +395,9 @@ func (f *pageFiller) address(ctx context.Context, job fillJob) (string, error) {
 	return title.Path(), nil
 }
 
-// build draws the page at path live, so its answers are stored, then again
-// from the stored answers alone, and saves the second when it is whole.
-func (f *pageFiller) build(ctx context.Context, key, path string) error {
+// build draws the page at path live, so its answers are stored, and then
+// saves it.
+func (f *pageFiller) build(ctx context.Context, key, path string, bare bool) error {
 	rec := warmGet(ctx, f.routes, path)
 	if to := rec.Header().Get("Location"); rec.Code == http.StatusMovedPermanently && to != "" {
 		path = to
@@ -219,13 +406,22 @@ func (f *pageFiller) build(ctx context.Context, key, path string) error {
 	if rec.Code != http.StatusOK {
 		return fmt.Errorf("%w: status %d", ErrPageBuild, rec.Code)
 	}
+	return f.save(ctx, key, path, bare)
+}
+
+// save draws the page at path from stored answers alone and saves it. One with
+// answers missing is saved, marked bare, only when bare allows it.
+func (f *pageFiller) save(ctx context.Context, key, path string, bare bool) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrPageBuild, err)
 	}
-	rec, whole := storedRender(f.routes, req)
-	if !whole || rec.Code != http.StatusOK {
+	drawn := storedRender(f.routes, req)
+	if !drawn.OK || drawn.Code != http.StatusOK {
+		return fmt.Errorf("%w: stored page: status %d", ErrPageBuild, drawn.Code)
+	}
+	if drawn.Missing > 0 && !bare {
 		return fmt.Errorf("%w: answers missing", ErrPageBuild)
 	}
-	return f.server.pages.Put(path, key, rec.Body.Bytes())
+	return f.server.pages.Put(path, key, drawn.Body.Bytes(), drawn.Missing > 0)
 }

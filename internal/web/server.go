@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/card"
@@ -135,6 +136,8 @@ type Server struct {
 	nester PlaceNester
 	// game is the daily game.
 	game *game.Game
+	// lastVisit is the Unix time a person last asked for a page.
+	lastVisit atomic.Int64
 	// now returns the current time and is replaced in tests.
 	now func() time.Time
 }
