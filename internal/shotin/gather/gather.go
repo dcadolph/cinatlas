@@ -137,6 +137,9 @@ func (g *gatherer) run(ctx context.Context) (*Result, error) {
 		return nil, err
 	}
 	result := assemble(usable, categories, places, members, titles, said)
+	if err := g.addKinds(ctx, result.Header.Places); err != nil {
+		return nil, err
+	}
 	for _, name := range slices.Sorted(slices.Values(names)) {
 		c := categories[name]
 		row := Row{Category: name, Item: c.Place, Place: places[c.Place].Label, How: c.How, Members: len(members[name])}

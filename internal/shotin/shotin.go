@@ -45,6 +45,8 @@ type Place struct {
 	Wide bool `json:"w,omitempty"`
 	// Within lists the items of the places that hold this one.
 	Within []string `json:"in,omitempty"`
+	// Kinds lists the items of what the place is, such as a borough.
+	Kinds []string `json:"k,omitempty"`
 }
 
 // Source is one category and the place it is about.

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dcadolph/cinatlas/internal/shotin"
 	"github.com/dcadolph/cinatlas/internal/wikibulk"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -12,6 +13,8 @@ import (
 const (
 	// placesFile keeps what Wikidata knows of each category's place.
 	placesFile = "places.jsonl"
+	// kindsFile keeps what each place the data holds is.
+	kindsFile = "kinds.jsonl"
 	// placeBatch is how many places one query asks about.
 	placeBatch = 100
 	// continentClass is the class of continents, too large to say anything.
@@ -135,6 +138,38 @@ func (g *gatherer) askPlaces(ctx context.Context, batch []string) (map[string]pl
 			p.Classes = append(p.Classes, wikibulk.ItemID(row["k"]))
 			slices.Sort(p.Classes)
 			got[item] = p
+		},
+	}})
+	return got, err
+}
+
+// addKinds notes on each place what Wikidata says it is.
+func (g *gatherer) addKinds(ctx context.Context, places []shotin.Place) error {
+	items := make([]string, len(places))
+	for i, p := range places {
+		items[i] = p.Item
+	}
+	kinds, err := load(ctx, g, kindsFile, "kinds", placeBatch, items, g.askKinds)
+	if err != nil {
+		return err
+	}
+	for i, p := range places {
+		places[i].Kinds = kinds[p.Item]
+	}
+	return nil
+}
+
+// askKinds asks Wikidata what one batch of places are.
+func (g *gatherer) askKinds(ctx context.Context, batch []string) (map[string][]string, error) {
+	got := make(map[string][]string, len(batch))
+	for _, item := range batch {
+		got[item] = nil
+	}
+	err := g.ask(ctx, []question{{
+		text: `SELECT DISTINCT ?x ?kind WHERE { VALUES ?x { ` + entities(batch) + ` } ?x wdt:P31 ?kind }`,
+		add: func(item string, row map[string]string) {
+			got[item] = append(got[item], wikibulk.ItemID(row["kind"]))
+			slices.Sort(got[item])
 		},
 	}})
 	return got, err

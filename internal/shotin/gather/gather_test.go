@@ -190,6 +190,7 @@ var answers = []struct{ part, text string }{
 		{"category":"Films shot in Texas","pages":2},{"category":"Films shot in Technicolor","pages":1},
 		{"category":"Films shot in Nowhere","pages":0}]}}`},
 	{"acprefix=", `{"query":{"allcategories":[]}}`},
+	{"?x wdt:P31 ?kind", "x=Q16559 kind=Q515\nx=Q16559 kind=Q21518270"},
 	{"titles=Office Space|Paris, Texas (film)", `{"query":{"pages":[
 		{"title":"Office Space","revisions":[{"slots":{"main":{"content":"Filming took place in Austin, Texas."}}}]},
 		{"title":"Paris, Texas (film)","revisions":[{"slots":{"main":{"content":"A road movie by Wim Wenders."}}}]}]}}`},
@@ -279,7 +280,8 @@ func TestRun(t *testing.T) {
 		t.Errorf("titles mismatch (-want +got):\n%s", diff)
 	}
 	places := []shotin.Place{
-		{Item: "Q16559", Name: "Austin", Lat: 30.3, Lon: -97.7, Within: []string{"Q1439", "Q30"}},
+		{Item: "Q16559", Name: "Austin", Lat: 30.3, Lon: -97.7, Within: []string{"Q1439", "Q30"},
+			Kinds: []string{"Q21518270", "Q515"}},
 		{Item: "Q1439", Name: "Texas", Lat: 31, Lon: -99, Wide: true, Within: []string{"Q30"}},
 	}
 	if diff := cmp.Diff(places, result.Header.Places); diff != "" {
