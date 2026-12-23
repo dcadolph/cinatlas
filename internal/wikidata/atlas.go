@@ -953,7 +953,7 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 		if s, ok := p.series[film]; ok {
 			imdbID, title, links, year = s.imdbID, s.label, s.links, s.start
 		}
-		if imdbID == "" || title == "" || bareID(title) {
+		if imdbID == "" || noName(title) {
 			continue
 		}
 		why := cmp.Or(drops[pairKey(film, spot)], row.doubt)

@@ -64,6 +64,14 @@ func bareID(label string) bool {
 	return true
 }
 
+// noName reports whether a label is nothing a page can show: empty, a bare
+// item id, or a web address, which the label service returns for a value
+// recorded as unknown.
+func noName(label string) bool {
+	return label == "" || bareID(label) ||
+		strings.HasPrefix(label, "http://") || strings.HasPrefix(label, "https://")
+}
+
 // Result holds every place fact one film resolves to.
 type Result struct {
 	// Item is the title's own item id, empty when Wikidata has no fact on it.
@@ -358,7 +366,7 @@ func (r sparqlResponse) films() []Film {
 		if series := row["seriesImdb"].Value; series != "" && row["seriesLabel"].Value != "" {
 			imdbID, title, date = series, row["seriesLabel"].Value, row["seriesStart"].Value
 		}
-		if imdbID == "" || title == "" || bareID(title) {
+		if imdbID == "" || noName(title) {
 			continue
 		}
 		year := 0
@@ -434,7 +442,7 @@ func (r sparqlResponse) result() *Result {
 		out.Mixed = out.Mixed || row["mixed"].Value == "true"
 		name := row["placeLabel"].Value
 		kind := row["kind"].Value
-		if name == "" || bareID(name) || seen[kind+"/"+name] {
+		if noName(name) || seen[kind+"/"+name] {
 			continue
 		}
 		seen[kind+"/"+name] = true
