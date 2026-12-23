@@ -85,7 +85,15 @@ func (a *Atlas) choosePlace(ctx context.Context, data *atlasData, place string) 
 		return placeChoice{}, err
 	}
 	choice = placeChoice{main: main, namesakes: namesakes}
-	choice.items = append(slices.Clone(main), a.includes[fold.Name(place)]...)
+	name := place
+	if itemIDPattern.MatchString(place) {
+		// An item id takes in what its name does, unless a better known place
+		// has the name.
+		if name = data.spotLabel(place); !data.addresses.bestKnown(place, name) {
+			name = ""
+		}
+	}
+	choice.items = append(slices.Clone(main), a.includes[fold.Name(name)]...)
 	for _, m := range main {
 		choice.items = append(choice.items, data.hubsFor(m)...)
 	}

@@ -1,0 +1,155 @@
+package wikidata
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+)
+
+// addressWorld returns a copy with places that share names: two Austins, the
+// country and the state of Georgia, and two Springfields in one state.
+func addressWorld() *atlasData {
+	d := &atlasData{
+		Spots: []atlasSpot{
+			{Label: "Austin", Within: []string{"Q16559", "Q30", "Q110426", "Q1439"}},
+			{Label: "Austin", Within: []string{"Q2166303", "Q30", "Q1527"}},
+			{Label: "Georgia", Within: []string{"Q1428", "Q30"}},
+			{Label: "Georgia", Within: []string{"Q230"}},
+			{Label: "Springfield", Within: []string{"Q900", "Q30", "Q1204"}},
+			{Label: "Springfield", Within: []string{"Q28515", "Q30", "Q1204"}},
+			{Label: "Mexico City", Within: []string{"Q1489", "Q96"}},
+			{Label: "Paris", Within: []string{"Q90", "Q142"}},
+			{Label: "Colorado River", Within: []string{"Q1265", "Q30", "Q816", "Q1261"}},
+			{Label: "", Within: []string{"Q5", "Q30"}},
+			{Label: "New York City", Within: []string{"Q60", "Q30", "Q1384"}},
+		},
+	}
+	for i := range d.Spots {
+		d.Films = append(d.Films, atlasFilm{Title: fmt.Sprint(i), IMDBID: fmt.Sprintf("tt%d", i), Spots: []int32{int32(i)}})
+	}
+	d.Films = append(d.Films, atlasFilm{Title: "More", IMDBID: "tt99", Spots: []int32{0, 7}})
+	d.index()
+	return d
+}
+
+// TestAddresses checks each place gets its own address, named by its state
+// or country, and that two places never share one.
+func TestAddresses(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New())
+	a.swap(addressWorld())
+	tests := []struct {
+		Slug      string
+		WantItem  string
+		WantName  string
+		WantFilms int
+	}{
+		{Slug: "austin-texas", WantItem: "Q16559", WantName: "Austin, Texas", WantFilms: 2},                        // Test 0: A city by its state.
+		{Slug: "austin-minnesota", WantItem: "Q2166303", WantName: "Austin, Minnesota", WantFilms: 1},              // Test 1: Its namesake.
+		{Slug: "georgia", WantItem: "Q230", WantName: "Georgia", WantFilms: 1},                                     // Test 2: The country keeps the plain name.
+		{Slug: "georgia-united-states", WantItem: "Q1428", WantName: "Georgia, United States", WantFilms: 1},       // Test 3: The state gives way.
+		{Slug: "springfield-illinois", WantItem: "Q900", WantName: "Springfield, Illinois", WantFilms: 1},          // Test 4: The lower item wins.
+		{Slug: "springfield-illinois-q28515", WantItem: "Q28515", WantName: "Springfield, Illinois", WantFilms: 1}, // Test 5: The other.
+		{Slug: "mexico-city", WantItem: "Q1489", WantName: "Mexico City", WantFilms: 1},                            // Test 6: The country is in the name.
+		{Slug: "paris-france", WantItem: "Q90", WantName: "Paris, France", WantFilms: 2},                           // Test 7: A city by its country.
+		{Slug: "colorado-river", WantItem: "Q1265", WantName: "Colorado River", WantFilms: 1},                      // Test 8: Two states name neither.
+		{Slug: "new-york-city-new-york", WantItem: "Q60", WantName: "New York City, New York", WantFilms: 1},       // Test 9: A state still places a city.
+		{Slug: "austin"}, // Test 10: No such address.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got, found, ready := a.AddressBySlug(test.Slug)
+			want := Address{Item: test.WantItem, Name: test.WantName, Films: test.WantFilms}
+			if test.WantItem != "" {
+				want.Slug = test.Slug
+			}
+			if !ready || found != (test.WantItem != "") {
+				t.Errorf("found = %v, ready = %v", found, ready)
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+	if _, _, ready := NewAtlas(New()).AddressBySlug("austin-texas"); ready {
+		t.Error("an atlas with no copy says it knows its addresses")
+	}
+}
+
+// TestAlsoNamed checks a place names the others that share its name.
+func TestAlsoNamed(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New())
+	a.swap(addressWorld())
+	tests := []struct {
+		Item       string
+		WantResult []string
+	}{
+		{Item: "Q16559", WantResult: []string{"austin-minnesota"}}, // Test 0: The other Austin.
+		{Item: "Q1428", WantResult: []string{"georgia"}},           // Test 1: A state and a country.
+		{Item: "Q90"}, // Test 2: Alone.
+		{Item: "Q1"},  // Test 3: Unknown.
+	}
+	for testNum, test := range tests {
+		var got []string
+		for _, addr := range a.AlsoNamed(test.Item) {
+			got = append(got, addr.Slug)
+		}
+		if diff := cmp.Diff(test.WantResult, got, cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("test %d: mismatch (-want +got):\n%s", testNum, diff)
+		}
+	}
+}
+
+// TestAddressesAtLeast checks the floor on titles.
+func TestAddressesAtLeast(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New())
+	a.swap(addressWorld())
+	for least, want := range map[int]int{0: 10, 1: 10, 2: 2, 3: 0} {
+		if got := len(a.Addresses(least)); got != want {
+			t.Errorf("Addresses(%d) = %d places, want %d", least, got, want)
+		}
+	}
+}
+
+// TestAddressFor checks a searched name leads to the address of the place it
+// means, and that a place's own page takes in what its name does.
+func TestAddressFor(t *testing.T) {
+	t.Parallel()
+	a, data, _ := newPlaceWorld(t, WithIncludes(map[string][]string{"Lagos": {"Q1"}}))
+	data.Spots = []atlasSpot{
+		{Label: "Lagos", Within: []string{"Q8673", "Q1033"}}, {Label: "Lagos", Within: []string{"Q193008", "Q45"}},
+	}
+	data.Films = []atlasFilm{{Title: "A", IMDBID: "tt1", Spots: []int32{0, 1}}, {Title: "B", IMDBID: "tt2", Spots: []int32{0}}}
+	data.index()
+	a.swap(data)
+	tests := []struct {
+		Name     string
+		WantSlug string
+	}{
+		{Name: "Lagos", WantSlug: "lagos-nigeria"},            // Test 0: The better known one.
+		{Name: "Lagos, Portugal", WantSlug: "lagos-portugal"}, // Test 1: By its country.
+		{Name: "Q193008", WantSlug: "lagos-portugal"},         // Test 2: By item.
+		{Name: "Nowhere"}, // Test 3: Nothing.
+		{Name: " "},       // Test 4: Blank.
+	}
+	for testNum, test := range tests {
+		got, ok, err := a.AddressFor(t.Context(), test.Name)
+		if err != nil || got.Slug != test.WantSlug || ok != (test.WantSlug != "") {
+			t.Errorf("test %d: AddressFor(%q) = %q, %v, %v, want %q", testNum, test.Name, got.Slug, ok, err, test.WantSlug)
+		}
+	}
+	for item, want := range map[string][]string{"Q8673": {"Q8673", "Q1"}, "Q193008": {"Q193008"}} {
+		choice, err := a.choosePlace(t.Context(), data, item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(want, choice.items); diff != "" {
+			t.Errorf("%s items mismatch (-want +got):\n%s", item, diff)
+		}
+	}
+}

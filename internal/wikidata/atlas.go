@@ -394,6 +394,8 @@ type atlasData struct {
 	// unconfirmedFor maps an IMDB id to its unconfirmed spots, as indexes
 	// into Spots.
 	unconfirmedFor map[string][]int32
+	// addresses finds places by the address of their page.
+	addresses addressBook
 }
 
 // atlasDrop is one filming place left out of the copy.
@@ -473,6 +475,7 @@ func (d *atlasData) index() {
 			d.unconfirmedFor[u.IMDBID] = append(d.unconfirmedFor[u.IMDBID], u.Spot)
 		}
 	}
+	d.addresses = newAddressBook(d)
 }
 
 // filmsAt answers the titles filmed within any of the given places, most
