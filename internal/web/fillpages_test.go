@@ -139,6 +139,25 @@ func TestFillerSavesPlacesBare(t *testing.T) {
 	}
 }
 
+// TestFillerFollowsMovedPlaces checks a place whose address changed is saved
+// again at once, and that its old address goes.
+func TestFillerFollowsMovedPlaces(t *testing.T) {
+	t.Parallel()
+	server, _ := newPlaceServer(t)
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.pages.Put("/place/austin-q16559", "Q16559", []byte("old"), false); err != nil {
+		t.Fatal(err)
+	}
+	if !stepNext(t, newPageFiller(server, testCatalog{places: austins[:1]})) {
+		t.Fatal("the moved place was not saved")
+	}
+	if diff := cmp.Diff([]string{"/place/austin-texas"}, storePaths(server.pages)); diff != "" {
+		t.Errorf("saved pages mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestPictureWait checks which errors hold the pictures, and for how long.
 func TestPictureWait(t *testing.T) {
 	t.Parallel()

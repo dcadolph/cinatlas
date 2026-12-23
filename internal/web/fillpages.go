@@ -187,13 +187,14 @@ func (f *pageFiller) due(page savedPage) bool {
 	return f.server.pages.now().Sub(page.Built) > fillRenew
 }
 
-// next returns the page to draw now: the first place with none saved, else the
-// first title with none, else the oldest title past fillRenew. It reports
-// false when there is nothing to draw.
+// next returns the page to draw now: the first place with none saved at the
+// address it has now, else the first title with none, else the oldest title
+// past fillRenew. It reports false when there is nothing to draw.
 func (f *pageFiller) next() (fillJob, bool) {
 	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
 		job := fillJob{key: addr.Item, path: addr.Path()}
-		if _, saved := f.server.pages.Find(job.key); !saved && !f.left(job) {
+		page, saved := f.server.pages.Find(job.key)
+		if (!saved || page.Path != job.path) && !f.left(job) {
 			return job, true
 		}
 	}
