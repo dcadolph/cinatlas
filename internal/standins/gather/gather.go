@@ -7,6 +7,7 @@
 package gather
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -331,10 +332,10 @@ func (g *gatherer) data(ctx context.Context, places atlas, matches []match,
 // entry returns the place as the stand-in file holds it, with the holders the
 // file knows, which keep lists in order.
 func (p *place) entry(item string, keep []string) standins.Place {
-	out := standins.Place{Item: item, Name: p.Label}
+	out := standins.Place{Item: item, Name: cmp.Or(plainNames[item], p.Label)}
 	out.Lat, out.Lon, _ = p.point()
-	for _, name := range append([]string{p.Title}, p.Names...) {
-		if name != "" && name != p.Label && !slices.Contains(out.Aliases, name) {
+	for _, name := range append([]string{p.Label, p.Title}, p.Names...) {
+		if name != "" && name != out.Name && !slices.Contains(out.Aliases, name) {
 			out.Aliases = append(out.Aliases, name)
 		}
 	}

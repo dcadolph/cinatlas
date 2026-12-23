@@ -226,6 +226,36 @@ func TestRunFetches(t *testing.T) {
 	}
 }
 
+// TestEntryNames checks that a puzzling label gives way to a plain name and
+// stays on as an alias.
+func TestEntryNames(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Item        string
+		In          place
+		WantName    string
+		WantAliases []string
+	}{{ // Test 0: A label that reads as a person.
+		Item: "Q599866", In: place{Label: "Lev Tolstoy", Names: []string{"Astapovo"}},
+		WantName: "Astapovo", WantAliases: []string{"Lev Tolstoy"},
+	}, { // Test 1: A label that needs no help.
+		Item: "Q172", In: place{Label: "Toronto", Title: "Toronto", Names: []string{"Hogtown"}},
+		WantName: "Toronto", WantAliases: []string{"Hogtown"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := test.In.entry(test.Item, nil)
+			if got.Name != test.WantName {
+				t.Errorf("name = %q, want %q", got.Name, test.WantName)
+			}
+			if diff := cmp.Diff(test.WantAliases, got.Aliases); diff != "" {
+				t.Errorf("aliases mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestParsePairs checks that a table cut short is refused.
 func TestParsePairs(t *testing.T) {
 	t.Parallel()

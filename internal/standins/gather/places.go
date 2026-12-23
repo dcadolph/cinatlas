@@ -31,6 +31,13 @@ const (
 // a country says nothing about where the camera was.
 var countryClasses = []string{"Q6256", "Q3624078"}
 
+// plainNames gives the name to show for a place whose Wikidata label would
+// puzzle a reader. The label stays on as an alias.
+var plainNames = map[string]string{
+	"Q599866":   "Astapovo", // Labeled Lev Tolstoy, which reads as the writer.
+	"Q69309966": "Pretzsch", // Labeled Bahnhof Pretzsch, the town's station.
+}
+
 // place is what Wikidata knows of one place, in the shape of placesFile.
 type place struct {
 	// Label is the English name, or the one shared by every language.
