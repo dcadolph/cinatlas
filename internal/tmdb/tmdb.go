@@ -424,6 +424,29 @@ func (c *HTTPClient) FindByIMDB(ctx context.Context, imdbID string) (*model.Movi
 	return &movie, nil
 }
 
+// Adult reports whether TMDB flags the title with the given IMDB id as adult,
+// or ErrNotFound when it has no such title.
+func (c *HTTPClient) Adult(ctx context.Context, imdbID string) (bool, error) {
+	type flagDTO struct {
+		Adult bool `json:"adult"`
+	}
+	var out struct {
+		MovieResults []flagDTO `json:"movie_results"`
+		TVResults    []flagDTO `json:"tv_results"`
+	}
+	q := url.Values{"external_source": {"imdb_id"}}
+	if err := c.get(ctx, "/find/"+url.PathEscape(imdbID), q, &out); err != nil {
+		return false, err
+	}
+	switch {
+	case len(out.MovieResults) > 0:
+		return out.MovieResults[0].Adult, nil
+	case len(out.TVResults) > 0:
+		return out.TVResults[0].Adult, nil
+	}
+	return false, ErrNotFound
+}
+
 // IMDBID returns the IMDB id of the film or, for model.MediaTV, the series
 // with the given TMDB id, empty when TMDB records none.
 func (c *HTTPClient) IMDBID(ctx context.Context, media string, id int) (string, error) {

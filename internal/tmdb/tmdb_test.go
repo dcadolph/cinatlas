@@ -356,6 +356,37 @@ func TestSearchMulti(t *testing.T) {
 	}
 }
 
+// TestAdult checks the flag is read from a film or a series, and that a title
+// TMDB lacks is an error.
+func TestAdult(t *testing.T) {
+	t.Parallel()
+	c := newClient(t, newServer(t, map[string]string{
+		"/find/tt0477457": `{"movie_results":[{"id":13860,"adult":true}],"tv_results":[]}`,
+		"/find/tt0113277": `{"movie_results":[{"id":1,"adult":false}]}`,
+		"/find/tt0903747": `{"movie_results":[],"tv_results":[{"id":1396,"adult":true}]}`,
+		"/find/tt9999999": `{"movie_results":[]}`,
+	}))
+	tests := []struct {
+		IMDBID     string
+		WantResult bool
+		WantErr    error
+	}{{ // Test 0: A flagged film.
+		IMDBID: "tt0477457", WantResult: true,
+	}, { // Test 1: A film without the flag.
+		IMDBID: "tt0113277",
+	}, { // Test 2: A flagged series.
+		IMDBID: "tt0903747", WantResult: true,
+	}, { // Test 3: A title TMDB lacks.
+		IMDBID: "tt9999999", WantErr: ErrNotFound,
+	}}
+	for testNum, test := range tests {
+		got, err := c.Adult(t.Context(), test.IMDBID)
+		if got != test.WantResult || !errors.Is(err, test.WantErr) {
+			t.Errorf("test %d: Adult(%s) = %t, %v, want %t, %v", testNum, test.IMDBID, got, err, test.WantResult, test.WantErr)
+		}
+	}
+}
+
 // TestFindByIMDB checks IMDB id resolution to a movie with links set.
 func TestFindByIMDB(t *testing.T) {
 	t.Parallel()

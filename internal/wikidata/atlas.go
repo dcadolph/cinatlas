@@ -340,6 +340,12 @@ type Atlas struct {
 	// choices maps a lowercase place name to what it resolved to.
 	choices map[string]placeChoice
 
+	// adult tells whether a title new to the atlas is adult, nil to let every
+	// one in.
+	adult AdultFinder
+	// adultPath is the file of the verdicts adult gave, empty to keep none.
+	adultPath string
+
 	// mu guards data.
 	mu sync.RWMutex
 	// data is the loaded copy, nil until one loads.
@@ -879,6 +885,7 @@ func (a *Atlas) refresh(ctx context.Context) error {
 	log.Info("atlas pairs decided", "unconfirmed", len(data.Unconfirmed),
 		"dropped_wrong", dropped[DropWrong],
 		"dropped_animated", dropped[DropAnimated])
+	a.checkNew(ctx, data)
 	if err := a.markBare(ctx, data); err != nil {
 		log.Warn("atlas place descriptions failed: going on with the last ones", "err", err)
 	}

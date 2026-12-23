@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/shotin"
 	"github.com/dcadolph/cinatlas/internal/throttle"
+	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/web"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
@@ -133,6 +135,9 @@ const atlasFile = "atlas.json.gz"
 // backingFile names the saved article verdicts in the cache directory.
 const backingFile = "backing.json.gz"
 
+// adultFile names the saved adult verdicts in the cache directory.
+const adultFile = "adult.json"
+
 // newLocator returns the merged place-facts service over the shared HTTP
 // client and TMDB client, and the atlas that answers which films were shot at
 // a place. The atlas starts from its saved copy when there is one and asks
@@ -143,7 +148,7 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	// request may queue for a throttle slot, and the throttle bounds each
 	// attempt once it has one.
 	wp := wikipedia.New(wikipedia.WithHTTPClient(&http.Client{Transport: h.Transport}))
-	var backingPath string
+	var backingPath, adultPath string
 	opts := []wikidata.AtlasOption{
 		wikidata.WithWrongPairs(web.WrongPairs()), wikidata.WithConfirmedPairs(web.ConfirmedPairs()),
 		wikidata.WithIncludes(web.PlaceIncludes()), wikidata.WithShotIn(shotin.Embedded),
@@ -151,12 +156,16 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	if dir := cacheDir(); dir != "" {
 		opts = append(opts, wikidata.WithAtlasFile(filepath.Join(dir, atlasFile)))
 		backingPath = filepath.Join(dir, backingFile)
+		adultPath = filepath.Join(dir, adultFile)
 	}
 	backing := wikipedia.NewBacking(wikipedia.New(wikipedia.WithHTTPClient(direct)), backingPath)
 	if err := backing.Load(); err != nil {
 		logutil.New("info").Warn("article verdicts load failed", "err", err)
 	}
 	opts = append(opts, wikidata.WithBacker(atlasBacker(backing)))
+	if titles, ok := finder.(adultFlagger); ok {
+		opts = append(opts, wikidata.WithAdultFinder(atlasAdult(titles), adultPath))
+	}
 	atlas := wikidata.NewAtlas(wd, opts...)
 	return locate.New(wd, atlas, wd, wp, wp, wd, finder, locate.WithStoredPlaces(storedPlaces(shotin.Default(), web.ConfirmedPairs()))), atlas
 }
@@ -184,6 +193,27 @@ func storedPlaces(index *shotin.Index, pairs []wikidata.ConfirmedPair) locate.St
 		}
 		return out
 	}
+}
+
+// adultFlagger tells whether TMDB flags a title adult.
+type adultFlagger interface {
+	// Adult reports the flag, or tmdb.ErrNotFound for a title TMDB lacks.
+	Adult(ctx context.Context, imdbID string) (bool, error)
+}
+
+// The atlas checks new titles only when its finder is an adultFlagger.
+var _ adultFlagger = (*tmdb.HTTPClient)(nil)
+
+// atlasAdult answers the atlas's question about a new title from TMDB. A title
+// TMDB lacks is not flagged, and is not settled either.
+func atlasAdult(titles adultFlagger) wikidata.AdultFinder {
+	return wikidata.AdultFinderFunc(func(ctx context.Context, imdbID string) (adult, settled bool, err error) {
+		adult, err = titles.Adult(ctx, imdbID)
+		if errors.Is(err, tmdb.ErrNotFound) {
+			return false, false, nil
+		}
+		return adult, err == nil, err
+	})
 }
 
 // atlasBacker checks the atlas's doubtful places against articles through b.

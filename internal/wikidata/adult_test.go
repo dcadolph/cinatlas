@@ -1,6 +1,9 @@
 package wikidata
 
 import (
+	"context"
+	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -40,5 +43,58 @@ func TestIndexDropsAdult(t *testing.T) {
 	}
 	if d.uncounted["Q1"] != 0 {
 		t.Errorf("uncounted = %d, want 0", d.uncounted["Q1"])
+	}
+}
+
+// TestCheckNew checks a new title is asked about once, an adult one and one
+// that cannot be answered for stay out, the listed titles and malformed ids
+// are never asked about, and a run of failures ends the asking.
+func TestCheckNew(t *testing.T) {
+	t.Parallel()
+	const listed, malformed = "tt0944947", "tt13443470/episodes/?season=2"
+	if !wasChecked(listed) || wasChecked("tt99000001") {
+		t.Fatal("checked.bin does not tell a listed title from a new one")
+	}
+	const clean, adult, missing, broken = "tt99000001", "tt99000002", "tt99000003", "tt99000004"
+	asked := map[string]int{}
+	down := false
+	finder := AdultFinderFunc(func(_ context.Context, id string) (bool, bool, error) {
+		asked[id]++
+		if down || id == broken {
+			return false, false, errors.New("down")
+		}
+		return id == adult, id != missing, nil
+	})
+	a := NewAtlas(New(), WithAdultFinder(finder, filepath.Join(t.TempDir(), "adult.json")))
+	check := func(ids ...string) []string {
+		data := &atlasData{}
+		for _, id := range ids {
+			data.Films = append(data.Films, atlasFilm{IMDBID: id})
+		}
+		a.checkNew(t.Context(), data)
+		var kept []string
+		for _, f := range data.Films {
+			kept = append(kept, f.IMDBID)
+		}
+		return kept
+	}
+	for range 2 {
+		got := check(listed, malformed, clean, adult, missing, broken)
+		if diff := cmp.Diff([]string{listed, malformed, clean, missing}, got); diff != "" {
+			t.Errorf("kept titles mismatch (-want +got):\n%s", diff)
+		}
+	}
+	if diff := cmp.Diff(map[string]int{clean: 1, adult: 1, missing: 2, broken: 2}, asked); diff != "" {
+		t.Errorf("asked mismatch (-want +got):\n%s", diff)
+	}
+
+	down = true
+	clear(asked)
+	fresh := []string{clean, "tt99000011", "tt99000012", "tt99000013", "tt99000014", "tt99000015", "tt99000016"}
+	if diff := cmp.Diff([]string{clean}, check(fresh...)); diff != "" {
+		t.Errorf("kept titles while down mismatch (-want +got):\n%s", diff)
+	}
+	if len(asked) != adultFailures {
+		t.Errorf("asked %d times while down, want %d", len(asked), adultFailures)
 	}
 }
