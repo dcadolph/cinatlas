@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 )
 
 // waitRefreshes waits until server has no background refresh running.
@@ -101,5 +103,34 @@ func TestLocateTitleRefreshCompletes(t *testing.T) {
 	}
 	if got := calls.Load(); got != 2 {
 		t.Errorf("lookups = %d, want 2: the first and one refresh", got)
+	}
+}
+
+// TestLocateTitleStoredOnly checks a crawler's lookup is never remembered and
+// never sets off a refresh.
+func TestLocateTitleStoredOnly(t *testing.T) {
+	t.Parallel()
+	calls := new(atomic.Int32)
+	server := newTestServer(t)
+	server.locator = testAtlas{calls: calls, partial: true}
+	start := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
+	server.answers.now = func() time.Time { return start }
+	stored, _ := httpcache.StoredOnly(t.Context())
+	if _, err := server.locateTitle(stored, heatIMDB, nil); err != nil {
+		t.Fatalf("stored lookup: %v", err)
+	}
+	if _, ok := server.answers.Get(heatIMDB); ok {
+		t.Error("a lookup from stored data alone was remembered")
+	}
+	if _, err := server.locateTitle(t.Context(), heatIMDB, nil); err != nil {
+		t.Fatalf("live lookup: %v", err)
+	}
+	server.answers.now = func() time.Time { return start.Add(partialRefresh) }
+	if _, err := server.locateTitle(stored, heatIMDB, nil); err != nil {
+		t.Fatalf("stored lookup of an old answer: %v", err)
+	}
+	waitRefreshes(t, server)
+	if got := calls.Load(); got != 2 {
+		t.Errorf("lookups = %d, want 2: a stored one and a live one", got)
 	}
 }

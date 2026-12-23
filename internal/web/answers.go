@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -21,13 +22,15 @@ type placeAnswer struct {
 // without asking the sources, so a globe asked again costs no decoding or
 // mining, and while a source is jammed each title shows what the others
 // found. Once a short answer is partialRefresh old, one background lookup
-// asks the sources again, and readers keep the old answer until it ends.
+// asks the sources again, and readers keep the old answer until it ends. A
+// crawler's request never starts one.
 // The places the atlas left out of the title are taken away on every read,
 // so a remembered answer follows the atlas's latest copy. Genres are the
 // title's TMDB genres, which decide the animated and documentary rules.
 func (s *Server) locateTitle(ctx context.Context, imdbID string, genres []string) (*locate.Located, error) {
 	if answer, ok := s.answers.Get(imdbID); ok {
-		if answer.located.Partial && s.answers.now().Sub(answer.at) >= partialRefresh {
+		stale := s.answers.now().Sub(answer.at) >= partialRefresh
+		if answer.located.Partial && stale && !httpcache.IsStoredOnly(ctx) {
 			s.refreshTitle(imdbID)
 		}
 		return s.cleaned(imdbID, genres, answer.located), nil
@@ -81,12 +84,16 @@ func (s *Server) cleaned(imdbID string, genres []string, located *locate.Located
 }
 
 // lookupTitle asks the sources for imdbID's places and remembers the answer.
+// An answer made from stored data alone is not remembered, since a source
+// with nothing stored leaves it short.
 func (s *Server) lookupTitle(ctx context.Context, imdbID string) (*locate.Located, error) {
 	located, err := s.locator.Locate(ctx, imdbID)
 	if err != nil {
 		return nil, err
 	}
-	s.answers.Put(imdbID, placeAnswer{located: located, at: s.answers.now()})
+	if !httpcache.IsStoredOnly(ctx) {
+		s.answers.Put(imdbID, placeAnswer{located: located, at: s.answers.now()})
+	}
 	return located, nil
 }
 

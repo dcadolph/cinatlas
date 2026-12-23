@@ -7,6 +7,8 @@
 <meta name="description" content="{{if .Description}}{{.Description}}{{else}}Where movies were really filmed. Search a place for the films shot there, see which cities stand in for others, and map a career on a globe.{{end}}">
 {{with .Canonical}}<link rel="canonical" href="{{.}}">
 {{end -}}
+{{with .Facts}}<script type="application/ld+json">{{.}}</script>
+{{end -}}
 {{if .Movie}}
 <meta property="og:type" content="video.movie">
 <meta property="og:title" content="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}} · cinatlas">

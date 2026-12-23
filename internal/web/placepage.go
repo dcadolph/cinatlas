@@ -218,6 +218,9 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 		total = 0
 	}
 	data.Description = placeDescription(view.Name, total, famous)
+	if data.Canonical != "" {
+		data.Facts = s.factsJS(placeFacts(view.Name, data.Canonical, data.Description, result.Movies))
+	}
 	if regions, err := s.tmdb.WatchRegions(r.Context()); err != nil {
 		s.log.Error("watch regions fetch failed", "err", err)
 	} else {

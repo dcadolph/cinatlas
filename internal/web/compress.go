@@ -10,18 +10,22 @@ import (
 // carry no modtime, so without this header every page view refetches them.
 const staticMaxAge = "public, max-age=86400"
 
-// robotsTxt keeps crawlers out of the query-shaped endpoints, which are an
-// unbounded URL space, and the globe fan-out, which is the most expensive
-// page to serve. Movie and person pages stay crawlable.
+// robotsTxt keeps crawlers out of the search pages, whose addresses never
+// end, out of the globe, which is the most expensive page to serve, out of
+// After dark, and out of every address with a question mark. The pages with an
+// address of their own are open, and the sitemap lists them.
 const robotsTxt = `User-agent: *
+Allow: /static/
 Disallow: /search
 Disallow: /find
-Disallow: /sin
 Disallow: /fit
-Disallow: /globe
-Disallow: /place
-Disallow: /people
 Disallow: /watch
+Disallow: /sin
+Disallow: /globe
+Disallow: /people
+Disallow: /*?
+
+Sitemap: ` + siteURL + `/sitemap.xml
 `
 
 // handleRobots serves the crawl policy.

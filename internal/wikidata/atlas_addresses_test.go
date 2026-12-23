@@ -153,3 +153,44 @@ func TestAddressFor(t *testing.T) {
 		}
 	}
 }
+
+// TestCurrentAddresses checks states that no longer exist are left out, and
+// that the count of titles still sets the floor.
+func TestCurrentAddresses(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New())
+	if got := a.CurrentAddresses(1); len(got) != 0 {
+		t.Errorf("addresses before a copy loads = %v, want none", got)
+	}
+	data := &atlasData{
+		Spots: []atlasSpot{{Label: "Soviet Union", Within: []string{"Q15180"}}, {Label: "Paris", Within: []string{"Q90"}}},
+		Films: []atlasFilm{{Title: "A", IMDBID: "tt1", Spots: []int32{0, 1}}},
+	}
+	data.index()
+	a.swap(data)
+	if all := a.Addresses(1); len(all) != 2 {
+		t.Fatalf("Addresses(1) = %v, want both places", all)
+	}
+	got := a.CurrentAddresses(1)
+	if len(got) != 1 || got[0].Item != "Q90" {
+		t.Errorf("CurrentAddresses(1) = %v, want only Paris", got)
+	}
+}
+
+// TestFamousTitles checks titles come most famous first, once each, up to the
+// number asked for.
+func TestFamousTitles(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New())
+	if got := a.FamousTitles(5); len(got) != 0 {
+		t.Errorf("titles before a copy loads = %v, want none", got)
+	}
+	data := &atlasData{Films: []atlasFilm{{IMDBID: "tt3"}, {IMDBID: "tt1"}, {IMDBID: "tt3"}, {}, {IMDBID: "tt2"}}}
+	data.index()
+	a.swap(data)
+	for n, want := range map[int][]string{0: {}, 2: {"tt3", "tt1"}, 9: {"tt3", "tt1", "tt2"}} {
+		if diff := cmp.Diff(want, a.FamousTitles(n)); diff != "" {
+			t.Errorf("FamousTitles(%d) mismatch (-want +got):\n%s", n, diff)
+		}
+	}
+}

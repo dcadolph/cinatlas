@@ -20,6 +20,10 @@ import (
 // directory. Its extension keeps the response cache's sweep away from it.
 const promptHistoryFile = "prompts.history"
 
+// pagesFolder names the folder of pages saved for crawlers in the cache
+// directory. The response cache's sweep reads only the files beside it.
+const pagesFolder = "pages"
+
 // runServe starts the cinatlas website and opens it in the browser when
 // running locally. A PORT environment variable, the convention on hosting
 // platforms, switches the default to all interfaces and skips the browser.
@@ -78,13 +82,19 @@ func runServe(ctx context.Context, args []string) int {
 		if err := server.UsePromptHistory(filepath.Join(dir, promptHistoryFile)); err != nil {
 			log.Warn("prompt history load failed", "err", err)
 		}
+		if err := server.UsePageStore(filepath.Join(dir, pagesFolder)); err != nil {
+			log.Warn("saved pages load failed", "err", err)
+		}
 	}
 	go server.RunShelves(ctx)
 	if hosted {
 		go server.RunPrompts(ctx)
 		go server.Warm(ctx, cacheTTL()/2)
+		go server.FillPages(ctx, atlas, web.FillPause)
 	}
-	handler := web.RequireOrigin(secret, server.Routes())
+	// Behind the origin secret every request came through the edge proxy, so
+	// its word on the visitor's address holds.
+	handler := web.RequireOrigin(secret, web.LimitVisitors(secret != "", server.Routes()))
 	if err := http.Serve(listener, handler); err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas serve:", err)
 		return CodeError

@@ -59,9 +59,20 @@ func TestCompressAndCacheHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read robots: %v", err)
 	}
-	for _, want := range []string{"Disallow: /sin", "Disallow: /find", "Disallow: /globe"} {
+	for _, want := range []string{
+		"Disallow: /sin", "Disallow: /find", "Disallow: /globe", "Disallow: /*?",
+		"Sitemap: https://cinatlas.com/sitemap.xml",
+	} {
 		if !strings.Contains(string(robots), want) {
 			t.Errorf("robots.txt missing %q", want)
 		}
+	}
+	for _, path := range crawlerBarred {
+		if !strings.Contains(string(robots), "Disallow: "+path+"\n") {
+			t.Errorf("robots.txt does not name %s, which crawlers are refused", path)
+		}
+	}
+	if strings.Contains(string(robots), "Disallow: /place") {
+		t.Error("robots.txt still keeps crawlers out of the place pages")
 	}
 }

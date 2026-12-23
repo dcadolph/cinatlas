@@ -114,6 +114,8 @@ type Server struct {
 	addresses PlaceAddresses
 	// pinGaps holds the pin films their place pages no longer list.
 	pinGaps *pinGaps
+	// pages keeps whole pages for crawlers and the sitemap, nil to keep none.
+	pages *pageStore
 }
 
 // New returns a Server. It panics on nil required dependencies, which are
@@ -228,8 +230,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /watch/services", s.handleWatchServices)
 	mux.Handle("GET /static/", cacheStatic(s.assets, http.FileServerFS(siteFS)))
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
+	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
+	mux.HandleFunc("GET /sitemap/{file}", s.handleSitemapPart)
 	mux.HandleFunc("/", s.handleNotFound)
-	return compress(mux)
+	return compress(s.serveCrawlers(mux))
 }
 
 // handleNotFound renders a styled 404 for unknown paths.
@@ -280,6 +284,9 @@ type pageData struct {
 	Description string
 	// Canonical is the page's one full address, empty when it has none.
 	Canonical string
+	// Facts states what the page is about in the schema.org words search
+	// engines read, empty when it states nothing.
+	Facts template.JS
 	// PlaceName is the place the doubles page answers for.
 	PlaceName string
 	// Place is the place a place page lists, nil on other pages.
@@ -649,6 +656,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	data.Title = "Where was " + title.Title + " filmed?"
 	data.Description = titleDescription(title)
 	data.Canonical = siteURL + title.Path()
+	data.Facts = s.factsJS(titleFacts(title))
 	s.render(w, http.StatusOK, "index.html", data)
 }
 

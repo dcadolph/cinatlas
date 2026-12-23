@@ -228,3 +228,39 @@ func (a *Atlas) Addresses(atLeast int) []Address {
 	})
 	return slices.Clone(all[:n])
 }
+
+// formerStates are the states that no longer exist and hold enough titles, or
+// nearly, to be listed: Kingdom of Italy, Soviet Union, Yugoslavia, United
+// Arab Republic, Byelorussian SSR, and West Berlin. Their pages still answer.
+var formerStates = map[string]bool{
+	"Q172579": true, "Q15180": true, "Q36704": true,
+	"Q170468": true, "Q2895": true, "Q56036": true,
+}
+
+// CurrentAddresses is Addresses without the states that no longer exist.
+func (a *Atlas) CurrentAddresses(atLeast int) []Address {
+	return slices.DeleteFunc(a.Addresses(atLeast), func(addr Address) bool {
+		return formerStates[addr.Item]
+	})
+}
+
+// FamousTitles returns the IMDB ids of the first n titles, most famous first,
+// each once. It is empty until a copy loads.
+func (a *Atlas) FamousTitles(n int) []string {
+	data := a.loaded()
+	if data == nil {
+		return nil
+	}
+	seen := make(map[string]bool, n)
+	out := make([]string, 0, n)
+	for _, film := range data.Films {
+		if len(out) >= n {
+			break
+		}
+		if film.IMDBID != "" && !seen[film.IMDBID] {
+			seen[film.IMDBID] = true
+			out = append(out, film.IMDBID)
+		}
+	}
+	return out
+}

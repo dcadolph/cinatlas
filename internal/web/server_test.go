@@ -9,12 +9,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -122,6 +124,36 @@ func testStands(t *testing.T, data standins.Data) *standins.Set {
 // newTestServer returns a server backed by a fake TMDB and a fixed location
 // finder.
 func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	return newTestServerOver(t, func(base http.RoundTripper) http.RoundTripper { return base })
+}
+
+// newCachedTestServer is newTestServer with the response cache in place, as
+// the live site has it, and a count of the requests that got past it.
+func newCachedTestServer(t *testing.T) (*Server, *atomic.Int32) {
+	t.Helper()
+	asked := new(atomic.Int32)
+	server := newTestServerOver(t, func(base http.RoundTripper) http.RoundTripper {
+		counted := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			asked.Add(1)
+			return base.RoundTrip(r)
+		})
+		return httpcache.New(t.TempDir(), time.Hour, httpcache.WithBase(counted))
+	})
+	return server, asked
+}
+
+// roundTripFunc is an http.RoundTripper made of a function.
+type roundTripFunc func(r *http.Request) (*http.Response, error)
+
+// RoundTrip calls f.
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+// newTestServerOver is newTestServer with its client's transport passed
+// through wrap.
+func newTestServerOver(t *testing.T, wrap func(http.RoundTripper) http.RoundTripper) *Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/search/movie", func(w http.ResponseWriter, r *http.Request) {
@@ -258,7 +290,8 @@ func newTestServer(t *testing.T) *Server {
 	backend := httptest.NewServer(mux)
 	t.Cleanup(backend.Close)
 
-	client, err := tmdb.New("testkey", tmdb.WithBaseURL(backend.URL), tmdb.WithHTTPClient(backend.Client()))
+	client, err := tmdb.New("testkey", tmdb.WithBaseURL(backend.URL),
+		tmdb.WithHTTPClient(&http.Client{Transport: wrap(backend.Client().Transport)}))
 	if err != nil {
 		t.Fatalf("tmdb.New: %v", err)
 	}
