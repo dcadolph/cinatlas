@@ -125,7 +125,10 @@ func newAtlasWorld(t *testing.T, path string) *Atlas {
 	t.Cleanup(sparql.Close)
 	client := New(WithEndpoint(sparql.URL), WithEntityEndpoint(entity.URL),
 		WithCommonsEndpoint(entity.URL), WithHTTPClient(entity.Client()))
-	return NewAtlas(client, WithAtlasFile(path), WithAtlasPullClient(sparql.Client()))
+	atlas := NewAtlas(client, WithAtlasFile(path), WithAtlasPullClient(sparql.Client()))
+	// A failed pull is not asked again here. TestAtlasPullRetries does that.
+	atlas.pullWaits = nil
+	return atlas
 }
 
 // TestAtlasFilmsAt checks place answers from a pulled copy: titles within a

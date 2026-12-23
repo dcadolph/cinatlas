@@ -304,6 +304,9 @@ type Atlas struct {
 	// retryFirst, retryMax, and retryLoaded are the waits after a failed
 	// pull, fields so tests can shorten them.
 	retryFirst, retryMax, retryLoaded time.Duration
+	// pullWaits are the waits before each new try of one failed pull, a field
+	// so tests can shorten them.
+	pullWaits []time.Duration
 	// backer checks doubtful places against articles. Without one, a doubtful
 	// place with an article stays in.
 	backer Backer
@@ -392,6 +395,7 @@ func NewAtlas(client *HTTPClient, opts ...AtlasOption) *Atlas {
 		retryFirst:  atlasRetryFirst,
 		retryMax:    atlasRetryMax,
 		retryLoaded: atlasRetryLoaded,
+		pullWaits:   []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute},
 	}
 	for _, opt := range opts {
 		opt(a)
@@ -792,7 +796,7 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	p := newAtlasPulls()
 	log := logutil.FromContext(ctx)
 	for _, pull := range atlasPullList() {
-		err := a.stream(ctx, pull.query, func(row sparqlRow) { pull.add(p, row) })
+		err := pull.run(ctx, a, p, a.pullWaits)
 		switch {
 		case err != nil && pull.failed != nil:
 			log.Warn("atlas optional pull failed: going on without it", "pull", pull.name, "err", err)

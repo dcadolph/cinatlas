@@ -9,6 +9,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/dcadolph/cinatlas/internal/logutil"
 )
 
 // sparqlRow is one result row, mapping each bound variable to its value.
@@ -128,10 +131,45 @@ type atlasPull struct {
 	query string
 	// add folds one row into the pulls.
 	add func(p *atlasPulls, row sparqlRow)
-	// failed, set only for a pull the atlas can do without, takes back the
-	// rows a failed pull added and notes the failure. Nil for a pull the
-	// refresh cannot go on without.
+	// reset takes back the rows a cut-off answer added, so the next try
+	// starts clean. Nil when adding a row twice changes nothing.
+	reset func(p *atlasPulls)
+	// failed, set only for a pull the atlas can do without, notes that every
+	// try failed. Nil for a pull the refresh cannot go on without.
 	failed func(p *atlasPulls)
+}
+
+// run asks for the pull until a whole answer comes, waiting each of waits
+// between tries, and returns the last try's error when none does. An answer
+// that ends early or cannot be read counts as a failed try, and leaves none of
+// its rows behind.
+func (pull atlasPull) run(ctx context.Context, a *Atlas, p *atlasPulls, waits []time.Duration) error {
+	log := logutil.FromContext(ctx)
+	for try := 1; ; try++ {
+		err := a.stream(ctx, pull.query, func(row sparqlRow) { pull.add(p, row) })
+		if err == nil {
+			if try > 1 {
+				log.Info("atlas pull answered after a retry", "pull", pull.name, "tries", try)
+			}
+			return nil
+		}
+		if pull.reset != nil {
+			pull.reset(p)
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		if try > len(waits) {
+			return fmt.Errorf("gave up after %d tries: %w", try, err)
+		}
+		wait := waits[try-1]
+		log.Warn("atlas pull failed: asking again", "pull", pull.name, "tries", try, "retry_in", wait, "err", err)
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %w", ErrRequest, ctx.Err())
+		case <-time.After(wait):
+		}
+	}
 }
 
 // atlasPullList returns every atlas pull in the order they run.
@@ -141,13 +179,13 @@ func atlasPullList() []atlasPull {
 			links, _ := strconv.Atoi(row["links"].Value)
 			p.films = append(p.films, pulledFilm{film: p.item(row, "film"), spot: p.item(row, "spot"),
 				imdbID: row["imdb"].Value, links: links})
-		}},
+		}, reset: func(p *atlasPulls) { p.films = nil }},
 		{name: "film labels", query: atlasFilmLabelsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.filmLabels[p.item(row, "film")] = row["filmLabel"].Value
-		}},
+		}, reset: func(p *atlasPulls) { p.filmLabels = map[string]string{} }},
 		{name: "spot labels", query: atlasSpotLabelsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.spotLabels[p.item(row, "spot")] = row["spotLabel"].Value
-		}},
+		}, reset: func(p *atlasPulls) { p.spotLabels = map[string]string{} }},
 		{name: "spot points", query: atlasSpotPointsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			spot := p.item(row, "spot")
 			if _, ok := p.spotPoints[spot]; ok {
@@ -156,12 +194,12 @@ func atlasPullList() []atlasPull {
 			if lat, lon, ok := ParsePoint(row["coord"].Value); ok {
 				p.spotPoints[spot] = atlasPoint{lat, lon}
 			}
-		}, failed: func(p *atlasPulls) { p.spotPoints = map[string]atlasPoint{} }},
+		}, reset: func(p *atlasPulls) { p.spotPoints = map[string]atlasPoint{} }, failed: func(*atlasPulls) {}},
 		{name: "dates", query: atlasDatesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			if year := yearOf(row["date"].Value); year != 0 {
 				p.released[p.item(row, "film")] = year
 			}
-		}},
+		}, reset: func(p *atlasPulls) { p.released = map[string]int{} }},
 		{name: "series", query: atlasSeriesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			if row["seriesImdb"].Value == "" || row["seriesLabel"].Value == "" {
 				return
@@ -169,42 +207,42 @@ func atlasPullList() []atlasPull {
 			links, _ := strconv.Atoi(row["seriesLinks"].Value)
 			p.series[p.item(row, "film")] = pulledSeries{imdbID: row["seriesImdb"].Value,
 				label: row["seriesLabel"].Value, links: links, start: yearOf(row["seriesStart"].Value)}
-		}},
+		}, reset: func(p *atlasPulls) { p.series = map[string]pulledSeries{} }},
 		{name: "ancestry", query: atlasAncestryQuery, add: func(p *atlasPulls, row sparqlRow) {
 			spot := p.item(row, "spot")
 			p.ancestry[spot] = append(p.ancestry[spot], p.item(row, "anc"))
-		}},
+		}, reset: func(p *atlasPulls) { p.ancestry = map[string][]string{} }},
 		{name: "settings", query: atlasSettingsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			film := p.item(row, "film")
 			p.settings[film] = append(p.settings[film], p.item(row, "set"))
-		}},
+		}, reset: func(p *atlasPulls) { p.settings = map[string][]string{} }},
 		{name: "setting ancestry", query: atlasSettingAncestryQuery, add: func(p *atlasPulls, row sparqlRow) {
 			set := p.item(row, "set")
 			p.settingAncestry[set] = append(p.settingAncestry[set], p.item(row, "anc"))
-		}},
+		}, reset: func(p *atlasPulls) { p.settingAncestry = map[string][]string{} }},
 		{name: "articles", query: atlasArticlesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.articles[p.item(row, "film")] = pageTitle(row["article"].Value)
-		}},
+		}, reset: func(p *atlasPulls) { p.articles = map[string]string{} }},
 		{name: "spot articles", query: atlasSpotArticlesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.spotArticles[p.item(row, "spot")] = pageTitle(row["article"].Value)
-		}, failed: func(p *atlasPulls) { p.spotArticles = map[string]string{} }},
+		}, reset: func(p *atlasPulls) { p.spotArticles = map[string]string{} }, failed: func(*atlasPulls) {}},
 		{name: "animated", query: atlasAnimatedQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.animated[p.item(row, "film")] = true
-		}},
+		}, reset: func(p *atlasPulls) { p.animated = map[string]bool{} }},
 		{name: "mixed", query: atlasMixedQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.mixed[p.item(row, "film")] = true
-		}},
+		}, reset: func(p *atlasPulls) { p.mixed = map[string]bool{} }},
 		{name: "nonfiction", query: atlasNonfictionQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.nonfiction[p.item(row, "film")] = true
-		}},
+		}, reset: func(p *atlasPulls) { p.nonfiction = map[string]bool{} }},
 		{name: "own articles", query: atlasOwnArticlesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			if wiki, title, ok := wikipediaArticle(row["article"].Value); ok {
 				p.ownArticles = append(p.ownArticles, ownArticle{film: p.item(row, "film"), wiki: wiki, title: title})
 			}
-		}, failed: func(p *atlasPulls) { p.ownArticles, p.ownArticlesFailed = nil, true }},
+		}, reset: func(p *atlasPulls) { p.ownArticles = nil }, failed: func(p *atlasPulls) { p.ownArticlesFailed = true }},
 		{name: "origin spots", query: atlasOriginSpotsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.countryOnly[pairKey(p.item(row, "film"), p.item(row, "spot"))] = true
-		}, failed: func(p *atlasPulls) { p.countryOnly = map[string]bool{} }},
+		}, reset: func(p *atlasPulls) { p.countryOnly = map[string]bool{} }, failed: func(*atlasPulls) {}},
 		// Without the cited ones, no pair can be told to rest on nothing.
 		{name: "cited origins", query: atlasCitedOriginsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			delete(p.countryOnly, pairKey(p.item(row, "film"), p.item(row, "spot")))
