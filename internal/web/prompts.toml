@@ -187,6 +187,7 @@ title = [
 # filming places at or within the place out of every page. title is the IMDB id,
 # place the Wikidata item id. Kept by hand: `cinatlas prompts` carries it over.
 wrong_pairs = [
+  { title = "tt0086879", place = "Q39080410", reason = "Amadeus was shot in Prague, and this Praha is a steamship." },
   { title = "tt32223398", place = "Q902", reason = "Jaat's article lists only shoots in India, and only a category names Bangladesh." },
   { title = "tt0366548", place = "Q51", reason = "Happy Feet is animated, and only its story is set in Antarctica." },
   { title = "tt0475293", place = "Q34804", reason = "High School Musical is set in Albuquerque and was shot in Salt Lake City." },
