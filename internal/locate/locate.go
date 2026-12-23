@@ -35,6 +35,8 @@ type Located struct {
 	// Partial reports that a Wikipedia source failed, so the places may be
 	// missing some that a later lookup would find.
 	Partial bool
+	// Mixed reports that the title joins live action with animation.
+	Mixed bool
 	// Unconfirmed names the filming places no source confirms the title was
 	// shot at rather than only set in. The title's page lists them, and
 	// nothing shown unasked counts them.
@@ -365,7 +367,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if len(merged) > maxLocations {
 		merged = merged[:maxLocations]
 	}
-	return &Located{Filming: merged, SetIn: facts.SetIn, Partial: partial}, nil
+	return &Located{Filming: merged, SetIn: facts.SetIn, Partial: partial, Mixed: facts.Mixed}, nil
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such

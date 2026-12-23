@@ -173,7 +173,9 @@ func TestTitleDescription(t *testing.T) {
 	}
 	tests := []struct {
 		Year       int
+		Animated   bool
 		Locations  []model.Location
+		SetIn      []model.Location
 		WantResult string
 	}{{ // Test 0: Nothing on record.
 		Year: 2005, WantResult: "No filming place is on record yet for V (2005).",
@@ -188,9 +190,18 @@ func TestTitleDescription(t *testing.T) {
 	}, { // Test 4: Many over.
 		Locations:  at("A", "B", "C", "D", "E"),
 		WantResult: "Where V was filmed: A, B, C, and 2 more places. With a source for each place.",
+	}, { // Test 5: Animated, with a story place.
+		Animated: true, SetIn: at("Norway"),
+		WantResult: "V is animated, so it has no filming places. The story is set in Norway.",
+	}, { // Test 6: Animated, with nothing else known.
+		Animated: true, WantResult: "V is animated, so it has no filming places.",
+	}, { // Test 7: Animated, with a place its article confirms.
+		Animated: true, Locations: at("Berlin"),
+		WantResult: "Where V was filmed: Berlin. With a source for each place.",
 	}}
 	for testNum, test := range tests {
-		got := titleDescription(&model.Movie{Title: "V", Year: test.Year, Locations: test.Locations})
+		got := titleDescription(&model.Movie{Title: "V", Year: test.Year, Animated: test.Animated,
+			Locations: test.Locations, SetIn: test.SetIn})
 		if diff := cmp.Diff(test.WantResult, got); diff != "" {
 			t.Errorf("test %d: mismatch (-want +got):\n%s", testNum, diff)
 		}

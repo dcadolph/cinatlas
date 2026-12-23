@@ -17,12 +17,6 @@
 }
 .far .gpin { width: 8px; height: 8px; }
 .far .gpin-dot { box-shadow: 0 0 0 1px #05060a, 0 0 0 3px #f3c95c; }
-.gpin.gpin-coarse { width: 9px; height: 9px; }
-.gpin-coarse .gpin-dot {
-  opacity: 0.9;
-  background: radial-gradient(circle at 32% 30%, #e6d6b0, #b08a3a 60%, #6b4a14);
-  box-shadow: 0 0 0 1px #05060a, 0 0 0 2.5px rgba(243, 201, 92, 0.55);
-}
 .gpin.hot .gpin-dot {
   transform: scale(1.3);
   box-shadow: 0 0 0 1.5px #05060a, 0 0 0 3.5px #f3c95c, 0 0 18px 6px rgba(232, 177, 60, 0.8);
@@ -30,7 +24,6 @@
 /* A pile is a larger pin carrying how many pins it holds. */
 .gpin.gpin-stack { width: 22px; height: 22px; }
 .far .gpin.gpin-stack { width: 16px; height: 16px; }
-.gpin.gpin-stack.gpin-coarse { width: 16px; height: 16px; }
 .gpin-count {
   position: absolute; inset: 0;
   display: flex; align-items: center; justify-content: center;
@@ -39,8 +32,7 @@
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
-.far .gpin-count, .gpin-coarse .gpin-count { font-size: 9px; }
-.gpin-coarse .gpin-count { color: #f0efec; }
+.far .gpin-count { font-size: 9px; }
 /* A finger needs a little more room than the dot. */
 @media (hover: none) {
   .gpin::after { content: ""; position: absolute; inset: -6px; }
@@ -119,7 +111,6 @@ body > .flatmap { position: fixed; }
   box-shadow: 0 0 0 1.5px #05060a, 0 0 0 3px #f3c95c, 0 0 10px 3px rgba(232, 177, 60, 0.35);
 }
 .flat-pile { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
-.flat-wide { opacity: 0.75; }
 .flat-pin:hover, .flat-pin:focus, .flat-pin:focus-within, .flat-pin[open] { z-index: 3; opacity: 1; }
 .flat-pin:focus-visible, .flat-pin summary:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
 /* A finger needs more room than the dot. */

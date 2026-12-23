@@ -197,21 +197,13 @@ func titleCard(m *model.Movie) card.Card {
 	c := card.Card{Headline: "Where was " + m.Title + " filmed?"}
 	if places := filmedNames(m); len(places) > 0 {
 		c.Detail = []card.Run{{Text: listNames(firstNames(places)), Tone: card.Camera}}
+	} else if m.Animated {
+		c.Detail = []card.Run{{Text: "It is animated, so it has no filming places."}}
 	}
-	// A pin in the middle of a country says nothing beside an exact one.
-	var wide []card.Point
 	for _, l := range m.Locations {
-		at := card.Point{Lat: l.Latitude, Lon: l.Longitude}
-		switch {
-		case !l.Resolved, l.Source == "country":
-		case l.Wide:
-			wide = append(wide, at)
-		default:
-			c.Shot = append(c.Shot, at)
+		if l.Exact() {
+			c.Shot = append(c.Shot, card.Point{Lat: l.Latitude, Lon: l.Longitude})
 		}
-	}
-	if len(c.Shot) == 0 {
-		c.Shot = wide
 	}
 	return c
 }

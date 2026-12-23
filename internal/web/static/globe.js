@@ -66,8 +66,6 @@
   var arcPulseMs = 3200;
   // drawMs is how long the globe has to draw before the flat map stays.
   var drawMs = 4000;
-  // HIDE_COARSE_KEY remembers whether the reader hides country-wide pins.
-  var HIDE_COARSE_KEY = "cinatlas-globe-hide-coarse";
   // flatOnly is set once the flat map is staying up.
   var flatOnly = false;
 
@@ -555,14 +553,12 @@
     return ctl;
   }
 
-  // setupPerson fetches the person's pins and wires the filter box and the
-  // country-wide pin switch.
+  // setupPerson fetches the person's pins and wires the filter box.
   function setupPerson() {
     var person = mount.getAttribute("data-person");
     var scope = mount.getAttribute("data-scope") || "focused";
     var countEl = mount.querySelector(".globe-count");
     var filterEl = mount.querySelector(".globe-filter");
-    var coarseEl = mount.querySelector(".globe-hide-coarse");
     var entries = [];
     setupPanelToggle();
 
@@ -579,22 +575,10 @@
       .then(function (data) {
         entries = addPins(data.pins || [], true);
         var refresh = function () {
-          var hide = coarseEl ? coarseEl.checked : false;
-          applyFilter(entries, filterEl ? filterEl.value : "", hide, countEl, data);
+          applyFilter(entries, filterEl ? filterEl.value : "", countEl, data);
         };
         if (filterEl) {
           filterEl.addEventListener("input", refresh);
-        }
-        var anyCoarse = entries.some(function (entry) { return entry.coarse; });
-        if (coarseEl && anyCoarse) {
-          coarseEl.checked = storedHideCoarse();
-          coarseEl.closest(".coarse-toggle").hidden = false;
-          coarseEl.addEventListener("change", function () {
-            try {
-              localStorage.setItem(HIDE_COARSE_KEY, coarseEl.checked ? "1" : "0");
-            } catch (err) { /* Private browsing: the switch still works for this visit. */ }
-            refresh();
-          });
         }
         refresh();
         // The server answers after a few seconds with what it has, and keeps
@@ -624,12 +608,6 @@
           countEl.textContent = "Could not load filming locations.";
         }
       });
-  }
-
-  // coarsePin reports whether a pin stands for a whole region, a country or a
-  // state, rather than a spot that can be shown up close.
-  function coarsePin(pin) {
-    return pin.source === "country" || !!pin.wide;
   }
 
   // pinKey names a pin by its title, place, and spot, so a second answer's
@@ -1164,11 +1142,11 @@
     });
   }
 
-  // pinEntry returns a pin's filter entry: the pin, whether it stands for a
-  // whole region, and its lowercased search text.
+  // pinEntry returns a pin's filter entry: the pin and its lowercased search
+  // text.
   function pinEntry(pin) {
     var hay = ((pin.film || "") + " " + (pin.name || "") + " " + (pin.role || "")).toLowerCase();
-    return { pin: pin, hay: hay, coarse: coarsePin(pin), match: true };
+    return { pin: pin, hay: hay, match: true };
   }
 
   // placeMarkers drops a marker for every pin with a hover card made by build,
@@ -1184,7 +1162,7 @@
         .setLngLat([pin.lon, pin.lat])
         .setDOMContent(build(pin));
       var el = document.createElement("div");
-      el.className = "gpin" + (coarsePin(pin) ? " gpin-coarse" : "");
+      el.className = "gpin";
       var dot = document.createElement("div");
       dot.className = "gpin-dot";
       el.appendChild(dot);
@@ -1227,8 +1205,7 @@
   // pins, and clicking it zooms in until they come apart, or opens the list
   // when they share one spot. It folds again as the globe moves and when the
   // filter changes. Pins on the far side of the globe fold only with each
-  // other, since they never touch the near ones on screen. A pile of nothing
-  // but country-wide pins keeps their faded look.
+  // other, since they never touch the near ones on screen.
   function newStacks() {
     var entries = [];
     var piles = {};
@@ -1355,8 +1332,7 @@
     var spread = Math.max(bounds.getEast() - bounds.getWest(), bounds.getNorth() - bounds.getSouth());
     var apart = spread > stackSplitDeg;
     var el = document.createElement("div");
-    var coarse = group.every(function (entry) { return entry.coarse; });
-    el.className = "gpin gpin-stack" + (coarse ? " gpin-coarse" : "");
+    el.className = "gpin gpin-stack";
     var dot = document.createElement("div");
     dot.className = "gpin-dot";
     el.appendChild(dot);
@@ -1693,23 +1669,13 @@
     });
   }
 
-  // storedHideCoarse reports whether the reader last chose to hide country-wide
-  // pins.
-  function storedHideCoarse() {
-    try {
-      return localStorage.getItem(HIDE_COARSE_KEY) === "1";
-    } catch (err) {
-      return false;
-    }
-  }
-
-  // applyFilter shows only markers whose text contains the query, leaving out
-  // country-wide pins when hideCoarse is set, and updates the count line.
-  function applyFilter(entries, raw, hideCoarse, countEl, data) {
+  // applyFilter shows only markers whose text contains the query, and updates
+  // the count line.
+  function applyFilter(entries, raw, countEl, data) {
     var q = (raw || "").trim().toLowerCase();
     var shown = 0;
     entries.forEach(function (entry) {
-      entry.match = (q === "" || entry.hay.indexOf(q) !== -1) && !(hideCoarse && entry.coarse);
+      entry.match = q === "" || entry.hay.indexOf(q) !== -1;
       if (entry.match) {
         shown++;
       }
@@ -1745,7 +1711,7 @@
   function noPinsNote() {
     var note = document.createElement("div");
     note.className = "empty-note";
-    note.textContent = "No pinned coordinates for this film yet.";
+    note.textContent = "No exact filming place is on record for this one yet.";
     document.body.appendChild(note);
   }
 
@@ -1838,10 +1804,8 @@
           map.fitBounds(bounds, { padding: pad, maxZoom: 10, pitch: person ? 12 : 0, duration: ms, essential: true });
         }
       } else {
-        // A region lands wide enough to show itself, and a spot lands close
-        // enough to show the streets around it.
-        var zoom = coarsePin(pins[0]) ? 5.5 : 9;
-        map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: zoom, duration: ms, essential: true });
+        // Close enough to show the streets around the spot.
+        map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 9, duration: ms, essential: true });
       }
     };
     world.home = dive;

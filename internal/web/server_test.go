@@ -450,11 +450,10 @@ func TestPages(t *testing.T) {
 	}, { // Test 10i: A page past the end says so instead of showing nothing.
 		Path: "/person?id=5&page=9", WantStatus: http.StatusOK,
 		WantContains: []string{"There is no page 9."},
-	}, { // Test 10j: A person's globe offers the country-wide pin switch, hidden until pins
-		// load, and the panel fold button.
+	}, { // Test 10j: A person's globe offers its scopes and the panel fold button.
 		Path: "/globe?person=5", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Michael Mann", `class="coarse-toggle" hidden`, "Hide pins that only name a country",
+			"Michael Mann",
 			`class="panel-toggle" aria-expanded="true"`, "Best known 30", "Up to 80",
 			`class="site-nav"`, `class="globe-menu"`,
 		},

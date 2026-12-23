@@ -57,6 +57,9 @@ type Movie struct {
 	PosterURL string `json:"posterUrl,omitempty"`
 	// BackdropURL is the wide backdrop image, empty when none exists.
 	BackdropURL string `json:"backdropUrl,omitempty"`
+	// Animated reports that the title is drawn rather than shot, so it has no
+	// filming places beyond the ones its own article names.
+	Animated bool `json:"animated,omitempty"`
 	// Cast lists the billed people in order.
 	Cast []Person `json:"cast,omitempty"`
 	// Locations lists resolved filming locations.
@@ -282,6 +285,12 @@ type Location struct {
 	MapsURL string `json:"mapsUrl,omitempty"`
 	// EarthURL links the place on Google Earth.
 	EarthURL string `json:"earthUrl,omitempty"`
+}
+
+// Exact reports whether a map can pin the place: it has coordinates, and is
+// neither as large as a state nor only the country that made the title.
+func (l Location) Exact() bool {
+	return l.Resolved && !l.Wide && l.Source != "country"
 }
 
 // StandIn is one filming place that played a different place in the story,

@@ -236,7 +236,7 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 			var found []string
 			pinned := false
 			for _, loc := range located.Filming {
-				if loc.Resolved {
+				if loc.Exact() {
 					pinned = true
 					if loc.Item != "" {
 						found = append(found, loc.Item)

@@ -86,10 +86,20 @@
   </section>
   {{end}}
 
+  {{define "setIn"}}{{with .}}
+      <div class="alternates setin">
+        {{range .}}
+        <a class="alt-pill" href="{{.MapsURL}}"><span>{{.Name}}</span></a>
+        {{end}}
+      </div>
+  {{end}}{{end}}
+
+  {{define "placeSource"}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from, on {{if eq .Source "wikidata" "country"}}Wikidata{{else}}Wikipedia{{end}}">{{.Source}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}{{end}}
+
   {{define "placeGroup"}}
           <li{{if .Inside}} class="loc-group"{{end}}>
             <div class="loc-row">
-            <span class="loc-name">{{.Name}}{{if .SourceURL}} <a class="loc-src" href="{{.SourceURL}}" target="_blank" rel="noopener" title="See where this comes from, on {{if eq .Source "wikidata" "country"}}Wikidata{{else}}Wikipedia{{end}}">{{.Source}} ↗</a>{{if .CategoryURL}} <a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="Wikipedia lists it as shot here too">wikipedia category ↗</a>{{end}}{{else if .Source}} <em class="loc-src">{{.Source}}</em>{{end}}</span>
+            <span class="loc-name">{{.Name}}{{template "placeSource" .}}</span>
             <span class="loc-links">
               {{if .MapsURL}}<a href="{{.MapsURL}}">Maps ↗</a>{{end}}
               {{if .EarthURL}}<a href="{{.EarthURL}}">Earth ↗</a>{{end}}
@@ -286,7 +296,7 @@
             {{if .Director}}<p class="byline">Directed by <a href="/person?q={{.Director}}">{{.Director}}</a></p>{{end}}
             {{with .Series}}{{if .Creators}}<p class="byline">Created by {{range $i, $c := .Creators}}{{if $i}}, {{end}}<a href="/person?q={{$c}}">{{$c}}</a>{{end}}</p>{{end}}{{end}}
             <div class="hero-actions">
-              {{if .Locations}}<a class="btn-primary globe-btn" href="{{.GlobePath}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>See it on the globe</span></a>{{end}}
+              {{if $.MapPins}}<a class="btn-primary globe-btn" href="{{.GlobePath}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>See it on the globe</span></a>{{end}}
               {{if .Trailer}}
               <a class="btn-ghost trailer-btn" href="https://www.youtube.com/watch?v={{.Trailer}}" target="_blank" rel="noopener"
                  data-trailer="{{.Trailer}}" data-title="{{.Title}}"><svg class="play-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span>Watch the trailer</span></a>
@@ -304,17 +314,24 @@
 
     <div class="result-body">
       <h2>On location</h2>
-      {{if .Locations}}
-      {{with $.MapPins}}
+      {{if $.Places}}
+      {{if $.MapPins}}
       <div class="title-map" data-globe data-mode="title"><div id="map"></div></div>
-      <script type="application/json" id="movie-pins">{{.}}</script>
-      {{end}}
+      <script type="application/json" id="movie-pins">{{$.MapPins}}</script>
       <p class="map-more"><a href="{{.GlobePath}}">Open the globe</a>{{if .StandIns}}, with lines to where the story is set{{end}}</p>
+      {{end}}
       <ul class="locations">
         {{range $.Places}}{{template "placeGroup" .}}{{end}}
       </ul>
+      {{else if $.WideOnly}}
+      <p>{{$.WideOnly.Lead}} {{range $i, $l := $.WideOnly}}{{if $i}}, {{end}}<strong>{{$l.Name}}</strong>{{template "placeSource" $l}}{{end}}
+        {{if .IMDBLocationsURL}}<a href="{{.IMDBLocationsURL}}">IMDB may list more ↗</a>{{end}}
+      </p>
+      {{else if .Animated}}
+      <p>Animated, so there are no filming places.{{if .SetIn}} Where the story is set:{{end}}</p>
+      {{template "setIn" .SetIn}}
       {{else}}
-      <p class="muted">No pins on the map for this one yet.
+      <p class="muted">No filming places on record for this one yet.
         {{if .IMDBLocationsURL}}<a href="{{.IMDBLocationsURL}}">Check IMDB filming locations ↗</a>{{end}}
       </p>
       {{end}}
@@ -332,13 +349,9 @@
       <p class="muted"><a href="{{(index .StandIns 0).Article}}" target="_blank" rel="noopener">How we know ↗</a></p>
       {{end}}
 
-      {{if .SetIn}}
+      {{if and .SetIn (or .Locations (not .Animated))}}
       <h2>Set in</h2>
-      <div class="alternates setin">
-        {{range .SetIn}}
-        <a class="alt-pill" href="{{.MapsURL}}"><span>{{.Name}}</span></a>
-        {{end}}
-      </div>
+      {{template "setIn" .SetIn}}
       {{end}}
 
       {{if .Overview}}

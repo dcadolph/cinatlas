@@ -43,7 +43,7 @@ func TestResolve(t *testing.T) {
 			`"coord":{"value":"Point(-118.2437 34.0522)"},` +
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}},` +
 			`{"kind":{"value":"country"},"placeLabel":{"value":"United States"},` +
-			`"coord":{"value":"Point(-98.5 39.8)"},` +
+			`"mixed":{"value":"true"},"coord":{"value":"Point(-98.5 39.8)"},` +
 			`"article":{"value":"https://en.wikipedia.org/wiki/Heat_(1995_film)"}}]}}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -67,6 +67,7 @@ func TestResolve(t *testing.T) {
 		Countries: []model.Location{
 			model.ResolvedLocation("United States", "country", 39.8, -98.5),
 		},
+		Mixed:        true,
 		ArticleTitle: "Heat_(1995_film)",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -255,7 +256,7 @@ func TestPlaceQuerySelectsScale(t *testing.T) {
 	tests := []struct {
 		Want string
 	}{{ // Test 0: The scale variable is selected, or Wikidata leaves it out of every row.
-		Want: "?scale WHERE",
+		Want: "?scale ?mixed WHERE",
 	}, { // Test 1: The scale is bound from the wide place classes.
 		Want: `BIND("wide" AS ?scale)`,
 	}, { // Test 2: The place is selected, so its item id comes back.

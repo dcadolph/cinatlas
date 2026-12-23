@@ -266,9 +266,6 @@
       el.classList.add("flat-pile");
     }
     el.classList.add("flat-pin");
-    if (node.pins.every(function (pin) { return pin.wide || pin.source === "country"; })) {
-      el.classList.add("flat-wide");
-    }
     // Names and lists open toward the middle of the map, so none runs off it.
     el.classList.toggle("flat-left", node.x > w / 2);
     el.classList.toggle("flat-up", node.y > h / 2);

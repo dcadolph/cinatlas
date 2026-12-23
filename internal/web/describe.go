@@ -75,6 +75,17 @@ func titleDescription(m *model.Movie) string {
 		name = fmt.Sprintf("%s (%d)", name, m.Year)
 	}
 	places := filmedNames(m)
+	if len(places) == 0 && m.Animated {
+		line := name + " is animated, so it has no filming places."
+		var set []string
+		for _, l := range m.SetIn {
+			set = append(set, l.Name)
+		}
+		if len(set) > 0 {
+			line += " The story is set in " + listNames(firstNames(set)) + "."
+		}
+		return line
+	}
 	if len(places) == 0 {
 		return "No filming place is on record yet for " + name + "."
 	}

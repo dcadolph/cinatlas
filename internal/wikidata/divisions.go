@@ -42,6 +42,16 @@ var divisions = sync.OnceValue(func() map[string]division {
 	return out
 })
 
+// IsCountry reports whether a place is a country, by its Wikidata item, or by
+// its name when the item is unknown.
+func IsCountry(item, name string) bool {
+	if item == "" {
+		return isCountry(name)
+	}
+	d, ok := divisions()[item]
+	return ok && d.country == ""
+}
+
 // regionOf names the state or country people place a spot in, given the
 // places it lies within: "Texas" for Austin, "France" for Paris. It is empty
 // when the spot is in none of them or straddles two.

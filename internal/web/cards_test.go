@@ -177,15 +177,20 @@ func TestTitleCard(t *testing.T) {
 			Detail:   []card.Run{{Text: "Vancouver and Canada", Tone: card.Camera}},
 			Shot:     []card.Point{{Lat: 49.28, Lon: -123.12}},
 		},
-	}, { // Test 2: Only a country.
+	}, { // Test 2: Only a country, which gets no pin either.
 		Movie: model.Movie{Title: "Heat", Locations: []model.Location{canada}},
 		WantCard: card.Card{
 			Headline: "Where was Heat filmed?", Detail: []card.Run{{Text: "Canada", Tone: card.Camera}},
-			Shot: []card.Point{{Lat: 60, Lon: -110}},
 		},
 	}, { // Test 3: Nothing but the country that paid.
 		Movie:    model.Movie{Title: "Heat", Locations: []model.Location{paidFor}},
 		WantCard: card.Card{Headline: "Where was Heat filmed?"},
+	}, { // Test 4: Animated.
+		Movie: model.Movie{Title: "Heat", Animated: true},
+		WantCard: card.Card{
+			Headline: "Where was Heat filmed?",
+			Detail:   []card.Run{{Text: "It is animated, so it has no filming places."}},
+		},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

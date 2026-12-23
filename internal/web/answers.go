@@ -77,7 +77,7 @@ func (s *Server) cleaned(imdbID string, genres []string, located *locate.Located
 			located = &out
 		}
 	}
-	if animated(genres) && !nonfiction {
+	if animated(genres, located) {
 		located = locate.ArticleConfirmed(located)
 	}
 	return located

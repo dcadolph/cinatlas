@@ -311,8 +311,11 @@ type pageData struct {
 	Verdict verdict
 	// Places are the title's filming places, grouped by what holds them.
 	Places []*placeGroup
+	// WideOnly are the title's filming places when none is smaller than a
+	// state, named in one line in place of a list and a map.
+	WideOnly widePlaces
 	// MapPins is the title's filming places as a JSON array for the map,
-	// empty when none has coordinates.
+	// empty when none is a spot a map can pin.
 	MapPins template.JS
 	// Similar is the more-like-this row under a movie.
 	Similar []model.Movie
@@ -704,8 +707,10 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	data.Movie = title
 	title.Locations = leadFirst(title)
 	data.Verdict = titleVerdict(title)
-	data.Places = groupPlaces(title.Locations)
-	if pins := titlePins(title); len(pins) > 0 {
+	if data.WideOnly = wideOnly(title.Locations); len(data.WideOnly) == 0 && !onlyPaidFor(title.Locations) {
+		data.Places = groupPlaces(title.Locations)
+	}
+	if pins := moviePins(title); len(pins) > 0 {
 		data.MapPins = s.pinsJS(pins)
 	}
 	data.Title = "Where was " + title.Title + " filmed?"
@@ -729,6 +734,7 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 		return true
 	}
 	movie.SetIn = located.SetIn
+	movie.Animated = animated(movie.Genres, located)
 	movie.Locations = located.Filming
 	if len(located.Unconfirmed) > 0 {
 		movie.Locations = slices.Clone(located.Filming)
@@ -739,11 +745,12 @@ func (s *Server) attachPlaces(ctx context.Context, movie *model.Movie) bool {
 	return located.Partial
 }
 
-// animated reports whether a title's genres make it animated. Most of an
-// animated title is drawn, so a filming place counts only when its article
-// confirms it.
-func animated(genres []string) bool {
-	return slices.Contains(genres, "Animation")
+// animated reports whether a title is drawn rather than shot, going by its
+// genres, unless it is a documentary or its sources say it joins live action
+// with animation. A filming place of a drawn title counts only when its
+// article confirms it.
+func animated(genres []string, located *locate.Located) bool {
+	return slices.Contains(genres, "Animation") && !documentary(genres) && (located == nil || !located.Mixed)
 }
 
 // documentary reports whether a title's genres make it a documentary.
@@ -1219,8 +1226,6 @@ type globePin struct {
 	Name string `json:"name"`
 	// Source names where the fact came from.
 	Source string `json:"source"`
-	// Wide marks a place as large as a state or country, not a spot.
-	Wide bool `json:"wide,omitempty"`
 	// Lat is the decimal latitude.
 	Lat float64 `json:"lat"`
 	// Lon is the decimal longitude.
@@ -1305,7 +1310,7 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 		Year:     movie.YearSpan(),
 		IsTV:     movie.IsTV(),
 		MovieURL: movie.Path(),
-		Pins:     s.pinsJS(moviePins(movie, func(model.Location) bool { return true })),
+		Pins:     s.pinsJS(moviePins(movie)),
 		// Safe as trusted JS: json.Marshal output of typed data, with HTML
 		// characters escaped by encoding/json.
 		StandIns:    template.JS(rawStandIns),
@@ -1313,20 +1318,20 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// moviePins returns a pin for each of the title's located places that keep
-// accepts.
-func moviePins(m *model.Movie, keep func(model.Location) bool) []globePin {
+// moviePins returns a pin for each of the title's exact places. A country or
+// state gets none, since its middle is nowhere the title was shot.
+func moviePins(m *model.Movie) []globePin {
 	played := make(map[string][]string, len(m.StandIns))
 	for _, st := range m.StandIns {
 		played[st.Shot.Name] = append(played[st.Shot.Name], st.Played.Name)
 	}
 	pins := make([]globePin, 0, len(m.Locations))
 	for _, loc := range m.Locations {
-		if !loc.Resolved || !keep(loc) {
+		if !loc.Exact() {
 			continue
 		}
 		pins = append(pins, globePin{
-			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
+			Name: loc.Name, Source: loc.Source,
 			Lat: loc.Latitude, Lon: loc.Longitude,
 			Maps: loc.MapsURL, Earth: loc.EarthURL,
 			Played: strings.Join(played[loc.Name], ", "),
@@ -1551,9 +1556,9 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 	return tally
 }
 
-// titlePins resolves one film or series credit to its located filming pins,
+// titlePins resolves one film or series credit to its exact filming pins,
 // tagged with the title, year, page link, and the person's role. It returns
-// nil when the title has no IMDB id or no resolved coordinates, reports
+// nil when the title has no IMDB id or no exact place, reports
 // whether a failed source may have left the pins short, and reports false
 // when ctx ends while the title's place lookup is still running.
 func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, bool, bool) {
@@ -1571,11 +1576,11 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, boo
 	movieURL := c.Path()
 	pins := make([]globePin, 0, len(located.Filming))
 	for _, loc := range located.Filming {
-		if !loc.Resolved {
+		if !loc.Exact() {
 			continue
 		}
 		pins = append(pins, globePin{
-			Name: loc.Name, Source: loc.Source, Wide: loc.Wide,
+			Name: loc.Name, Source: loc.Source,
 			Lat: loc.Latitude, Lon: loc.Longitude,
 			Maps: loc.MapsURL, Earth: loc.EarthURL,
 			Film: c.Title, Year: c.Year, MovieURL: movieURL, Role: role,

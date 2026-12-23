@@ -225,18 +225,6 @@ func titleVerdict(m *model.Movie) verdict {
 	return verdict{Shot: listNames(firstNames(rankedNames(m.Locations, false)))}
 }
 
-// titlePins returns the pins for the map on a title's page. A state or
-// country that holds another of the places gets none.
-func titlePins(m *model.Movie) []globePin {
-	holds := map[string]bool{}
-	for _, l := range m.Locations {
-		for _, item := range l.Within {
-			holds[item] = true
-		}
-	}
-	return moviePins(m, func(l model.Location) bool { return !l.Wide || !holds[l.Item] })
-}
-
 // pinsJS returns pins as JSON for a script block.
 func (s *Server) pinsJS(pins []globePin) template.JS {
 	raw, err := json.Marshal(pins)

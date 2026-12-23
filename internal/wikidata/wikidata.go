@@ -72,6 +72,9 @@ type Result struct {
 	SetIn []model.Location
 	// Countries lists production countries, a coarse fallback.
 	Countries []model.Location
+	// Mixed reports that the title joins live action with animation, or
+	// traces it, so an animated genre does not mean it was never shot.
+	Mixed bool
 	// ArticleTitle is the English Wikipedia article title, empty when none.
 	ArticleTitle string
 }
@@ -384,8 +387,10 @@ const wideTypes = "wd:Q5107 wd:Q6256 wd:Q3624078 wd:Q3336843 wd:Q35657 wd:Q10864
 // English Wikipedia sitelink, coordinates where present, and a "wide" scale
 // for places as large as a state or country.
 func placeQuery(imdbID string) string {
-	return `SELECT ?film ?kind ?place ?placeLabel ?coord ?article ?scale WHERE {
+	return `SELECT ?film ?kind ?place ?placeLabel ?coord ?article ?scale ?mixed WHERE {
   ?film wdt:P345 "` + imdbID + `" .
+  BIND((EXISTS { ?film wdt:P31|wdt:P136 ` + MixedKind + ` } ||
+    EXISTS { ?film wdt:P2079 ` + Rotoscoping + ` }) AS ?mixed)
   OPTIONAL { ?article schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . }
   { ?film wdt:P915 ?place . BIND("filming" AS ?kind) }
   UNION { ?film wdt:P840 ?place . BIND("setting" AS ?kind) }
@@ -416,6 +421,7 @@ func (r sparqlResponse) result() *Result {
 		if out.ArticleTitle == "" {
 			out.ArticleTitle = articleTitle(row["article"].Value)
 		}
+		out.Mixed = out.Mixed || row["mixed"].Value == "true"
 		name := row["placeLabel"].Value
 		kind := row["kind"].Value
 		if name == "" || bareID(name) || seen[kind+"/"+name] {
