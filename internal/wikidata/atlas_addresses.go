@@ -55,6 +55,59 @@ type addressEntry struct {
 	rank int
 	// spot is the place's position in atlasData.Spots.
 	spot int32
+	// within lists the items that hold the place.
+	within []string
+	// owner marks the place its name's plain address leads to.
+	owner bool
+}
+
+const (
+	// countryMargin is how many times a country's titles another place needs
+	// to take the country's plain name.
+	countryMargin = 10
+	// cityShare is the part of the titles of a wider place, as one over it,
+	// that a city inside needs to take the name they share.
+	cityShare = 2
+)
+
+// nameOwner returns the position in group of the place that owns its plain
+// name. The group holds every place of one name, in the order of
+// compareOwners, and its first owns the name with two exceptions. A country
+// gives way only to a place with countryMargin times its titles. A state or
+// borough gives way to the city inside it that has cityShare of its titles.
+func nameOwner(group []addressEntry) int {
+	first := group[0]
+	if at := slices.IndexFunc(group, func(e addressEntry) bool { return e.kind == "country" }); at >= 0 {
+		if first.Films < countryMargin*group[at].Films {
+			return at
+		}
+		return 0
+	}
+	if first.kind == "city" {
+		return 0
+	}
+	at := slices.IndexFunc(group, func(e addressEntry) bool {
+		return (e.kind == "city" || e.kind == "town") && slices.Contains(e.within, first.Item) &&
+			cityShare*e.Films >= first.Films
+	})
+	return max(at, 0)
+}
+
+// markOwners marks the owner of each name and puts it ahead of the places that
+// share the name. The entries come in the order of compareOwners.
+func markOwners(entries []addressEntry) {
+	groups := map[string][]int{}
+	for i, e := range entries {
+		groups[e.plain] = append(groups[e.plain], i)
+	}
+	for _, at := range groups {
+		group := make([]addressEntry, len(at))
+		for i, j := range at {
+			group[i] = entries[j]
+		}
+		entries[at[nameOwner(group)]].owner = true
+	}
+	slices.SortStableFunc(entries, func(a, b addressEntry) int { return compareBool(b.owner, a.owner) })
 }
 
 // compareOwners orders the places of one name by their claim to its plain
@@ -78,8 +131,7 @@ func compareBool(a, b bool) int {
 }
 
 // newAddressBook gives an address to every spot with a name and films. The
-// plain address of a name leads to the place compareOwners puts first. Another
-// place whose address would be that plain name gets one that says what it is,
+// plain address of a name leads to the place nameOwner picks. Another place whose address would be that plain name gets one that says what it is,
 // such as "berlin-ship". Two places that would still share an address are told
 // apart by item id.
 func newAddressBook(d *atlasData) addressBook {
@@ -97,10 +149,11 @@ func newAddressBook(d *atlasData) addressBook {
 		}
 		entries = append(entries, addressEntry{
 			Address: Address{Item: item, Name: name, Slug: slug, Films: films},
-			plain:   fold.Slug(spot.Label), kind: spot.Kind, rank: rank, spot: int32(si),
+			plain:   fold.Slug(spot.Label), kind: spot.Kind, rank: rank, spot: int32(si), within: spot.Within[1:],
 		})
 	}
 	slices.SortFunc(entries, compareOwners)
+	markOwners(entries)
 	owned := make(map[string]bool, len(entries))
 	for i := range entries {
 		e := &entries[i]

@@ -2,6 +2,7 @@ package wikidata
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -213,8 +214,12 @@ func TestPlainAddresses(t *testing.T) {
 		{Label: "Rhodes", Within: []string{"Q9000001"}},
 		{Label: "Rhodes", Within: []string{"Q43048", "Q41"}, Kind: "city"},
 	}}
-	// The ship has more titles than the city, and the state more than the country.
-	for i, spots := range [][]int32{{0, 2, 4, 7, 8}, {0, 3, 4, 8}, {1, 3, 5}, {6}} {
+	// The ship has more titles than the city, and the state ten times the country's.
+	shot := [][]int32{{0, 2, 4, 7, 8}, {0, 3, 4, 8}, {1, 3, 5}, {6}}
+	for range 8 {
+		shot = append(shot, []int32{3})
+	}
+	for i, spots := range shot {
 		d.Films = append(d.Films, atlasFilm{Title: fmt.Sprint(i), IMDBID: fmt.Sprintf("tt%d", i), Spots: spots})
 	}
 	d.index()
@@ -227,7 +232,7 @@ func TestPlainAddresses(t *testing.T) {
 	}{
 		{Slug: "berlin", WantSlug: "berlin-germany", WantName: "Berlin, Germany"},                                           // Test 0: The city, with fewer titles.
 		{Slug: "berlin-ship", WantSlug: "berlin-ship", WantName: "Berlin (ship)"},                                           // Test 1: The ship says what it is.
-		{Slug: "georgia", WantSlug: "georgia-united-states", WantName: "Georgia, United States"},                            // Test 2: The most titles.
+		{Slug: "georgia", WantSlug: "georgia-united-states", WantName: "Georgia, United States"},                            // Test 2: Ten times the country's titles.
 		{Slug: "georgia-country", WantSlug: "georgia-country", WantName: "Georgia"},                                         // Test 3: The country gives way.
 		{Slug: "ireland", WantSlug: "ireland", WantName: "Ireland"},                                                         // Test 4: The owner's own address.
 		{Slug: "ireland-island", WantSlug: "ireland-island", WantName: "Ireland (island)"},                                  // Test 5: The other.
@@ -255,5 +260,54 @@ func TestPlainAddresses(t *testing.T) {
 	}
 	if got := d.hubsFor("Q64"); len(got) != 1 {
 		t.Errorf("the city takes in %v, want its airport", got)
+	}
+}
+
+// TestNameOwner checks which place of a shared name owns the plain name, with
+// the title counts the places had on the site.
+func TestNameOwner(t *testing.T) {
+	t.Parallel()
+	place := func(item, kind string, films int, within ...string) addressEntry {
+		return addressEntry{Address: Address{Item: item, Films: films}, plain: "name", kind: kind, within: within}
+	}
+	tests := []struct {
+		Name       string
+		Places     []addressEntry
+		WantResult string
+	}{
+		{Name: "Georgia", WantResult: "Q1428",
+			Places: []addressEntry{place("Q230", "country", 54), place("Q1428", "region", 818, "Q30")}},
+		{Name: "San Marino", WantResult: "Q238",
+			Places: []addressEntry{place("Q238", "country", 3), place("Q982525", "city", 6, "Q30")}},
+		{Name: "Luxembourg", WantResult: "Q32",
+			Places: []addressEntry{place("Q32", "country", 50), place("Q1842", "city", 40, "Q32")}},
+		{Name: "Berlin", WantResult: "Q64",
+			Places: []addressEntry{place("Q821224", "ship", 900), place("Q64", "city", 454, "Q183")}},
+		{Name: "Rio de Janeiro", WantResult: "Q8678",
+			Places: []addressEntry{place("Q41428", "region", 197, "Q155"), place("Q8678", "city", 176, "Q41428", "Q155")}},
+		{Name: "São Paulo", WantResult: "Q174",
+			Places: []addressEntry{place("Q175", "region", 148, "Q155"), place("Q174", "city", 93, "Q175", "Q155")}},
+		{Name: "Tallinn", WantResult: "Q1770",
+			Places: []addressEntry{place("Q4450503", "region", 31, "Q191"), place("Q1770", "city", 18, "Q4450503", "Q191")}},
+		{Name: "half", WantResult: "Q2",
+			Places: []addressEntry{place("Q1", "", 6), place("Q2", "town", 3, "Q1")}},
+		{Name: "Leeds", WantResult: "Q774015",
+			Places: []addressEntry{place("Q774015", "", 30, "Q145"), place("Q39121", "city", 5, "Q774015", "Q145")}},
+		{Name: "Tokyo, a city whose wards are recorded as one too", WantResult: "Q1490",
+			Places: []addressEntry{place("Q1490", "city", 202, "Q17"), place("Q7473516", "city", 166, "Q1490", "Q17")}},
+		{Name: "Córdoba, neither inside the other", WantResult: "Q44210",
+			Places: []addressEntry{place("Q5818", "city", 4, "Q29"), place("Q44210", "city", 10, "Q414")}},
+		{Name: "Wiltshire, a district inside a county", WantResult: "Q23183",
+			Places: []addressEntry{place("Q23183", "region", 20, "Q21"), place("Q21694746", "region", 12, "Q23183", "Q21")}},
+	}
+	for _, test := range tests {
+		t.Run(test.Name, func(t *testing.T) {
+			t.Parallel()
+			slices.SortFunc(test.Places, compareOwners)
+			markOwners(test.Places)
+			if got := test.Places[0].Item; got != test.WantResult {
+				t.Errorf("owner = %s, want %s", got, test.WantResult)
+			}
+		})
 	}
 }
