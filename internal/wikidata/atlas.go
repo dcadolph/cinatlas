@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/logutil"
+	"github.com/dcadolph/cinatlas/internal/sameplace"
 )
 
 // AtlasRefreshEvery is how often the atlas pulls a fresh copy of every
@@ -527,10 +528,12 @@ type atlasHit struct {
 	spot int32
 }
 
-// index leaves out the adult titles, then builds the place index and the
-// per-spot title counts from the films and spots.
+// index leaves out the adult titles and joins the places recorded twice, then
+// builds the place index and the per-spot title counts from the films and
+// spots.
 func (d *atlasData) index() {
 	d.dropAdult()
+	d.mergeSame(sameplace.All())
 	d.places = map[string][]atlasHit{}
 	d.spotFilms = make([]int, len(d.Spots))
 	for fi, film := range d.Films {
@@ -593,6 +596,7 @@ func (d *atlasData) index() {
 		}
 	}
 	d.addresses = newAddressBook(d)
+	d.addresses.addSame(sameplace.All())
 	d.Owners = d.addresses.owners(true)
 }
 

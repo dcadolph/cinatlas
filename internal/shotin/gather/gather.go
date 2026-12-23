@@ -169,8 +169,8 @@ type entry struct {
 	backed map[string]bool
 	// renamed marks those of backed an article has only by another name.
 	renamed map[string]bool
-	// then holds the earlier names of the categories' places.
-	then map[string]string
+	// also holds the other names of the categories' places.
+	also map[string]string
 }
 
 // assemble joins the stages into the data. Two articles with one IMDB id are
@@ -198,7 +198,7 @@ func assemble(names []string, categories map[string]category, places map[string]
 			e := entries[t.IMDBID]
 			if e == nil {
 				e = &entry{title: shotin.Title{IMDBID: t.IMDBID}, backed: map[string]bool{},
-					renamed: map[string]bool{}, then: map[string]string{}}
+					renamed: map[string]bool{}, also: map[string]string{}}
 				entries[t.IMDBID] = e
 			}
 			if e.title.Name == "" || t.Links > e.title.Links {
@@ -213,8 +213,8 @@ func assemble(names []string, categories map[string]category, places map[string]
 			if said.renamed[[2]string{m.Page, name}] {
 				e.renamed[name] = true
 			}
-			if then := said.then[[2]string{m.Page, name}]; then != "" {
-				e.then[name] = then
+			if also := said.also[[2]string{m.Page, name}]; also != "" {
+				e.also[name] = also
 			}
 		}
 	}
@@ -238,11 +238,11 @@ func assemble(names []string, categories map[string]category, places map[string]
 		slices.Sort(e.categories)
 		backings := backingsOf(e.categories, e.backed, e.renamed, categories, places)
 		for _, name := range e.categories {
-			if then := e.then[name]; then != "" {
-				if e.title.Then == nil {
-					e.title.Then = map[int]string{}
+			if also := e.also[name]; also != "" {
+				if e.title.Also == nil {
+					e.title.Also = map[int]string{}
 				}
-				e.title.Then[len(e.title.Sources)] = then
+				e.title.Also[len(e.title.Sources)] = also
 			}
 			e.title.Sources = append(e.title.Sources, at[name])
 		}

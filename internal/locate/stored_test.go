@@ -41,17 +41,17 @@ func TestAddStored(t *testing.T) {
 	}
 }
 
-// TestAddStoredThen checks an earlier name stands beside today's, also when the
-// article links the place by the earlier one.
-func TestAddStoredThen(t *testing.T) {
+// TestAddStoredAlso checks another name stands beside today's, also when the
+// article links the place by the other one.
+func TestAddStoredAlso(t *testing.T) {
 	t.Parallel()
 	stored := model.ResolvedLocation("Disney Studios Australia", CategorySource, -33.9, 151.2)
-	stored.Item, stored.Then = "Q919514", "Fox Studios Australia"
+	stored.Item, stored.Also = "Q919514", "Fox Studios Australia"
 	mined := model.ResolvedLocation("Fox Studios Australia", "wikipedia", -33.9, 151.2)
 	mined.Item = "Q919514"
 	for testNum, known := range [][]model.Location{nil, {mined}} { // Test 0: New. Test 1: Already listed.
 		got := addStored(known, []model.Location{stored})
-		if len(got) != 1 || got[0].Name != "Disney Studios Australia" || got[0].Then != "Fox Studios Australia" {
+		if len(got) != 1 || got[0].Name != "Disney Studios Australia" || got[0].Also != "Fox Studios Australia" {
 			t.Errorf("test %d: addStored = %+v, want one place with both names", testNum, got)
 		}
 	}
@@ -161,3 +161,40 @@ type noFinder struct{}
 
 // FindByIMDB finds nothing.
 func (noFinder) FindByIMDB(context.Context, string) (*model.Movie, error) { return nil, nil }
+
+// TestLocateOnePlace checks a place recorded twice is listed once, under the
+// record that stays, whichever sources name it.
+func TestLocateOnePlace(t *testing.T) {
+	t.Parallel()
+	place := func(name, source, item string) model.Location {
+		loc := model.ResolvedLocation(name, source, 33.4738, -84.5152)
+		loc.Item = item
+		return loc
+	}
+	old := place("Pinewood Atlanta Studios", "wikidata", "Q24075247")
+	svc := New(
+		fixedResolver(&wikidata.Result{ArticleTitle: "A", SetIn: []model.Location{old},
+			Filming: []model.Location{old, place("Trilith Studios", "wikidata", "Q101546977"), place("Atlanta", "wikidata", "Q23556")}}),
+		fixedPlaces(nil), fixedDoubles(nil),
+		fixedSections([]model.Location{place("Pinewood Atlanta Studios", "wikipedia", "Q24075247")}, nil),
+		fixedShotIn(nil, nil), fixedCompanies(nil, nil), mapFinder{},
+		WithStoredPlaces(func(string) []model.Location {
+			return []model.Location{place("Trilith Studios", CategorySource, "Q101546977")}
+		}),
+	)
+	got, err := svc.Locate(t.Context(), "tt1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, loc := range append(got.Filming, got.SetIn...) {
+		names = append(names, loc.Name+" "+loc.Item)
+	}
+	want := []string{"Trilith Studios Q101546977", "Atlanta Q23556", "Trilith Studios Q101546977"}
+	if diff := cmp.Diff(want, names); diff != "" {
+		t.Errorf("places mismatch (-want +got):\n%s", diff)
+	}
+	if got.Filming[0].Latitude != 33.472408 {
+		t.Errorf("pin at %v, want the record that stays", got.Filming[0].Latitude)
+	}
+}

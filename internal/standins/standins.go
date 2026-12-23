@@ -16,6 +16,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/fold"
 	"github.com/dcadolph/cinatlas/internal/jsonutil"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/sameplace"
 )
 
 //go:embed standins.json
@@ -128,6 +129,7 @@ func Parse(raw []byte) (*Set, error) {
 
 // New indexes data, with the checks Parse makes.
 func New(data Data) (*Set, error) {
+	data = onePlace(data)
 	s := &Set{
 		pairs: make([]Pair, 0, len(data.Entries)), places: make(map[string]Place, len(data.Places)),
 		byTitle: map[string][]int{}, names: map[string][]string{}, aliases: map[string][]string{},
@@ -162,6 +164,38 @@ func New(data Data) (*Set, error) {
 		s.byTitle[p.IMDBID] = append(s.byTitle[p.IMDBID], i)
 	}
 	return s, nil
+}
+
+// onePlace returns data with each second record of one place folded into the
+// record that stays, whose aliases then take in the other's names.
+func onePlace(data Data) Data {
+	places := make([]Place, 0, len(data.Places))
+	for _, p := range data.Places {
+		if pair, ok := sameplace.Find(p.Item); ok {
+			names := append([]string{p.Name}, p.Aliases...)
+			if at := slices.IndexFunc(data.Places, func(o Place) bool { return o.Item == pair.Stays }); at >= 0 {
+				continue
+			}
+			p.Item, p.Name, p.Lat, p.Lon, p.Aliases = pair.Stays, pair.Name, pair.Lat, pair.Lon, names
+		}
+		for _, pair := range sameplace.All() {
+			at := slices.IndexFunc(data.Places, func(o Place) bool { return o.Item == pair.Goes })
+			if p.Item == pair.Stays && at >= 0 && !slices.Contains(p.Aliases, data.Places[at].Name) {
+				p.Aliases = slices.Concat(p.Aliases, []string{data.Places[at].Name}, data.Places[at].Aliases)
+			}
+		}
+		places = append(places, p)
+	}
+	entries := make([]Entry, 0, len(data.Entries))
+	for _, e := range data.Entries {
+		e.Shot, e.Story = sameplace.Of(e.Shot), sameplace.Of(e.Story)
+		if !slices.ContainsFunc(entries, func(o Entry) bool {
+			return o.IMDBID == e.IMDBID && o.Shot == e.Shot && o.Story == e.Story && o.IMDBID != "" && o.StoryName == e.StoryName
+		}) {
+			entries = append(entries, e)
+		}
+	}
+	return Data{Places: places, Entries: entries}
 }
 
 // Encode writes data as a stand-in file, sorted so that a rebuild changes

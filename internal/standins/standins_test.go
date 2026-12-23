@@ -202,3 +202,29 @@ func TestDefaultLeads(t *testing.T) {
 		}
 	}
 }
+
+// TestOnePlace checks a stand-in filed under the second record of a place
+// moves to the record that stays, which answers to both names.
+func TestOnePlace(t *testing.T) {
+	t.Parallel()
+	gone := Place{Item: "Q24075247", Name: "Pinewood Atlanta Studios", Lat: 33.47, Lon: -84.51}
+	stays := Place{Item: "Q101546977", Name: "Trilith Studios", Lat: 33.47, Lon: -84.51}
+	for testNum, places := range [][]Place{{gone, stays}, {gone}} { // Test 0: Both records. Test 1: Only the one that goes.
+		data := testData()
+		data.Places = append(data.Places, places...)
+		data.Entries = []Entry{{IMDBID: "tt3", TMDBID: 3, Title: "Moved", Shot: "Q24075247", Story: "Q60", Article: "c"}}
+		if len(places) == 2 {
+			data.Entries = append(data.Entries, Entry{IMDBID: "tt3", TMDBID: 3, Title: "Moved", Shot: "Q101546977", Story: "Q60", Article: "c"})
+		}
+		set, err := New(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Trilith Studios", "Pinewood Atlanta Studios"} {
+			pairs := set.ShotAt(set.Find(name)...)
+			if len(pairs) != 1 || pairs[0].ShotPlace.Name != "Trilith Studios" {
+				t.Errorf("test %d: %s lists %+v, want one stand-in at Trilith Studios", testNum, name, pairs)
+			}
+		}
+	}
+}

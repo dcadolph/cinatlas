@@ -99,7 +99,7 @@
   {{define "placeGroup"}}
           <li{{if .Inside}} class="loc-group"{{end}}>
             <div class="loc-row">
-            <span class="loc-name">{{.Name}}{{with .Then}} (then {{.}}){{end}}{{template "placeSource" .}}</span>
+            <span class="loc-name">{{.Name}}{{with .Also}}, also known as {{.}}{{end}}{{template "placeSource" .}}</span>
             <span class="loc-links">
               {{if .MapsURL}}<a href="{{.MapsURL}}">Maps ↗</a>{{end}}
               {{if .EarthURL}}<a href="{{.EarthURL}}">Earth ↗</a>{{end}}

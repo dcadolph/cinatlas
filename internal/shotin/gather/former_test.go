@@ -27,6 +27,7 @@ func TestLoadStudioNames(t *testing.T) {
 		if !strings.Contains(query, "wdt:P915") {
 			_, _ = w.Write([]byte(rows("x=Q1 n=Disney_Studios_Australia g=en\nx=Q1 n=Fox_Studios_Australia g=en\n" +
 				"x=Q1 n=福斯影城 g=zh\nx=Q2 n=Pinewood g=es\nx=Q2 n=Harbor_Studios g=en\n" +
+				"x=Q101546977 n=Trilith_Studios g=en\n" +
 				"x=Q3 n=Victorine_studios g=en\nx=Q3 n=Atlanta_Stages g=fr\nx=Q3 n=VSN g=en")))
 			return
 		}
@@ -40,18 +41,20 @@ func TestLoadStudioNames(t *testing.T) {
 		Client: host.Client(), Wikidata: host.URL, Wikipedia: host.URL, Progress: func(string) {},
 		Sleep: func(context.Context, time.Duration) error { return nil }}}
 	places := map[string]place{"Q1": {Label: "Disney Studios Australia"}, "Q2": {Label: "Pinewood Studios"},
-		"Q3": {Label: "Studios de la Victorine"}, "Q4": {Label: "Harbor Studios"}}
-	got, err := g.loadStudioNames(t.Context(), []string{"Q1", "Q2", "Q3", "Q4"}, places)
+		"Q3": {Label: "Studios de la Victorine"}, "Q4": {Label: "Harbor Studios"},
+		"Q101546977": {Label: "Trilith Studios"}}
+	got, err := g.loadStudioNames(t.Context(), []string{"Q1", "Q2", "Q3", "Q4", "Q101546977"}, places)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string][]string{"Q1": {"Fox Studios Australia"}, "Q3": {"Victorine Studios"}}
+	want := map[string][]string{"Q1": {"Fox Studios Australia"}, "Q3": {"Victorine Studios"},
+		"Q101546977": {"Pinewood Atlanta Studios"}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("names mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// TestWeighStudios checks an earlier name backs a studio, and is kept for the
+// TestWeighStudios checks another name backs a studio, and is kept for the
 // page only when it says something today's name does not.
 func TestWeighStudios(t *testing.T) {
 	t.Parallel()
@@ -62,18 +65,18 @@ func TestWeighStudios(t *testing.T) {
 	studios := map[string][]string{"Q1": {"Fox Studios Australia"}, "Q2": {"Leavesden Studios"},
 		"Q3": {"Studios Riviera", "Victorine Studios"}}
 	tests := []struct {
-		Category, Text, WantThen string
+		Category, Text, WantAlso string
 		WantBacked               bool
-	}{{ // Test 0: An earlier name.
+	}{{ // Test 0: Another name.
 		Category: fox, Text: "Filming took place at Fox Studios Australia in Sydney.",
-		WantBacked: true, WantThen: "Fox Studios Australia",
+		WantBacked: true, WantAlso: "Fox Studios Australia",
 	}, { // Test 1: Today's name.
 		Category: fox, Text: "Filming took place at Disney Studios Australia.", WantBacked: true,
 	}, { // Test 2: Today's name cut short.
 		Category: leavesden, Text: "Some footage was filmed at Leavesden Studios.", WantBacked: true,
 	}, { // Test 3: The other name is the later one.
 		Category: riviera, Text: "It was shot at Victorine Studios (now known as Studios Riviera).", WantBacked: true,
-	}, { // Test 4: Only part of the earlier name.
+	}, { // Test 4: Only part of the other name.
 		Category: fox, Text: "Filming took place at Fox Studios in Los Angeles.",
 	}}
 	for testNum, test := range tests {
@@ -89,8 +92,8 @@ func TestWeighStudios(t *testing.T) {
 				t.Fatal(err)
 			}
 			key := [2]string{"A Film", test.Category}
-			if got.backed[key] != test.WantBacked || got.then[key] != test.WantThen {
-				t.Errorf("backed %v then %q, want %v and %q", got.backed[key], got.then[key], test.WantBacked, test.WantThen)
+			if got.backed[key] != test.WantBacked || got.also[key] != test.WantAlso {
+				t.Errorf("backed %v then %q, want %v and %q", got.backed[key], got.also[key], test.WantBacked, test.WantAlso)
 			}
 		})
 	}

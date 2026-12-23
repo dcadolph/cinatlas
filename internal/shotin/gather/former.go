@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/fold"
+	"github.com/dcadolph/cinatlas/internal/sameplace"
 	"github.com/dcadolph/cinatlas/internal/wikibulk"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
 )
@@ -39,7 +40,8 @@ var plainWords = strings.Fields("ab and as atelier ateliers centro complex de de
 
 // loadStudioNames returns the other names of each of the places that is a film
 // studio, as an article may write them. A name that is only part of
-// today's name is left out, and so is one another place has.
+// today's name is left out, and so is one another place has, unless the hand
+// list says that place is the same one.
 func (g *gatherer) loadStudioNames(ctx context.Context, items []string,
 	places map[string]place) (map[string][]string, error) {
 	recorded, err := load(ctx, g, studioNamesFile, "studio names", placeBatch, items, g.askStudioNames)
@@ -60,6 +62,11 @@ func (g *gatherer) loadStudioNames(ctx context.Context, items []string,
 	for item, names := range recorded {
 		for _, name := range names {
 			bear(name, item)
+		}
+	}
+	for _, p := range sameplace.All() {
+		if names := recorded[p.Stays]; len(names) > 0 && !slices.Contains(names, p.Names[0]) {
+			recorded[p.Stays] = append(slices.Clone(names), p.Names[0])
 		}
 	}
 	out := map[string][]string{}
@@ -85,12 +92,12 @@ func partOf(name, label string) bool {
 	return short != long && strings.Contains(" "+long+" ", " "+short+" ")
 }
 
-// thenName returns the name a page shows beside today's, given the other names
+// alsoName returns the name a page shows beside today's, given the other names
 // an article uses, or "" for none. Wikidata does not say which name came first,
 // so a name counts only when it has a word of its own: Leavesden Studios may be
 // today's name cut short, where Fox Studios Australia is not. An article that
 // also uses one without such a word needs none beside it.
-func thenName(names []string, label string) string {
+func alsoName(names []string, label string) string {
 	today := strings.Fields(fold.Name(label))
 	for _, name := range names {
 		if !slices.ContainsFunc(strings.Fields(fold.Name(name)), func(word string) bool {

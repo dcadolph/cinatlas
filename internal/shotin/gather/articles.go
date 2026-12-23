@@ -118,9 +118,9 @@ type evidence struct {
 	// renamed marks those of backed whose text has the place only by another of
 	// its names.
 	renamed map[[2]string]bool
-	// then holds the earlier name a page shows for those of renamed that have
+	// also holds the other name a page shows for those of renamed that have
 	// one.
-	then map[[2]string]string
+	also map[[2]string]string
 }
 
 // weigh reads every article once against the categories it is in. studios holds
@@ -128,7 +128,7 @@ type evidence struct {
 func weigh(names []string, categories map[string]category, places map[string]place,
 	members map[string][]member, articles map[string]article, studios map[string][]string) (evidence, error) {
 	out := evidence{several: map[string]bool{}, backed: map[[2]string]bool{},
-		renamed: map[[2]string]bool{}, then: map[[2]string]string{}}
+		renamed: map[[2]string]bool{}, also: map[[2]string]string{}}
 	in := map[string][]string{}
 	for _, name := range names {
 		for _, m := range members[name] {
@@ -155,8 +155,8 @@ func weigh(names []string, categories map[string]category, places map[string]pla
 			}
 			if used := usedNames(text, studios[item]); len(used) > 0 {
 				out.backed[key], out.renamed[key] = true, true
-				if then := thenName(used, label); then != "" {
-					out.then[key] = then
+				if also := alsoName(used, label); also != "" {
+					out.also[key] = also
 				}
 			}
 		}

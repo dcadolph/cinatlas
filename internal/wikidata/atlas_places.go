@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/fold"
+	"github.com/dcadolph/cinatlas/internal/sameplace"
 )
 
 // maxPlaceChoices caps the remembered place choices. Past it the memory
@@ -143,7 +144,10 @@ func (d *atlasData) hubsFor(item string) []string {
 // mainPlace returns the place a name means and its namesakes.
 func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([]string, []Namesake, error) {
 	if itemIDPattern.MatchString(place) {
-		return []string{place}, nil, nil
+		return []string{sameplace.Of(place)}, nil, nil
+	}
+	if item := sameplace.Named(place); data.addresses.hasPage(item) {
+		return []string{item}, nil, nil
 	}
 	head, qualifier, qualified := cutQualifier(place)
 	if qualified || strings.HasSuffix(place, ")") {
@@ -155,6 +159,9 @@ func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([
 	ids, exact, err := a.client.searchPlace(ctx, place)
 	if err != nil {
 		return nil, nil, err
+	}
+	for i, id := range ids {
+		ids[i] = sameplace.Of(id)
 	}
 	if !exact && qualified {
 		picked, err := a.qualifiedPlace(ctx, head, qualifier)

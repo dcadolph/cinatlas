@@ -175,7 +175,7 @@ func storedPlaces(index *shotin.Index, pairs []wikidata.ConfirmedPair) locate.St
 		for i, hit := range hits {
 			loc := model.ResolvedLocation(hit.Place.Name, locate.CategorySource, hit.Place.Lat, hit.Place.Lon)
 			loc.Item, loc.Wide, loc.SourceURL = hit.Place.Item, hit.Place.Wide, hit.Source.Link()
-			loc.Then = hit.Then
+			loc.Also = hit.Also
 			loc.CategoryOnly = hit.Backing != shotin.Backed &&
 				!slices.ContainsFunc(confirmed[imdbID], func(place string) bool {
 					return place == hit.Place.Item || slices.Contains(hit.Place.Within, place)

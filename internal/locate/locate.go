@@ -18,6 +18,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/sameplace"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 	"github.com/dcadolph/cinatlas/internal/wikipedia"
@@ -390,11 +391,11 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if err != nil {
 		return nil, err
 	}
-	merged := facts.Filming
+	merged := onePlace(facts.Filming)
 	partial := false
 	var stored []model.Location
 	if s.stored != nil {
-		stored = s.stored(imdbID)
+		stored = onePlace(s.stored(imdbID))
 	}
 	if facts.ArticleTitle != "" {
 		log := logutil.FromContext(ctx)
@@ -415,7 +416,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		if minedErr != nil {
 			log.Error("wikipedia mining failed", "article", facts.ArticleTitle, "err", minedErr)
 		} else {
-			merged = mergeLocations(merged, s.dropCompanies(ctx, mined))
+			merged = mergeLocations(merged, onePlace(s.dropCompanies(ctx, mined)))
 		}
 		merged = addStored(merged, stored)
 		if shotErr != nil {
@@ -433,7 +434,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	if len(merged) > maxLocations {
 		merged = merged[:maxLocations]
 	}
-	return &Located{Item: facts.Item, Filming: merged, SetIn: facts.SetIn, Partial: partial, Mixed: facts.Mixed}, nil
+	return &Located{Item: facts.Item, Filming: merged, SetIn: onePlace(facts.SetIn), Partial: partial, Mixed: facts.Mixed}, nil
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such
@@ -491,9 +492,9 @@ func addStored(known, stored []model.Location) []model.Location {
 		case at < 0:
 			fresh = append(fresh, loc)
 		case known[at].Resolved:
-			known[at].CategoryURL, known[at].Then = loc.SourceURL, loc.Then
-			if loc.Then != "" {
-				// The article may link the place by the earlier name.
+			known[at].CategoryURL, known[at].Also = loc.SourceURL, loc.Also
+			if loc.Also != "" {
+				// The article may link the place by the other name.
 				known[at].Name = loc.Name
 			}
 		default:
@@ -501,6 +502,30 @@ func addStored(known, stored []model.Location) []model.Location {
 		}
 	}
 	return addShotIn(known, fresh)
+}
+
+// onePlace returns locs with each second record of one place given as the
+// record that stays, and listed once.
+func onePlace(locs []model.Location) []model.Location {
+	if !slices.ContainsFunc(locs, func(l model.Location) bool { return sameplace.Of(l.Item) != l.Item }) {
+		return locs
+	}
+	out := make([]model.Location, 0, len(locs))
+	for _, loc := range locs {
+		if p, ok := sameplace.Find(loc.Item); ok {
+			stays := model.ResolvedLocation(p.Name, loc.Source, p.Lat, p.Lon)
+			stays.Item, stays.SourceURL, stays.CategoryURL, stays.CategoryOnly = p.Stays, loc.SourceURL, loc.CategoryURL, loc.CategoryOnly
+			loc = stays
+		}
+		at := slices.IndexFunc(out, func(o model.Location) bool { return o.Item != "" && o.Item == loc.Item })
+		switch {
+		case at < 0:
+			out = append(out, loc)
+		case out[at].CategoryOnly && !loc.CategoryOnly:
+			out[at] = loc
+		}
+	}
+	return out
 }
 
 // btoi returns one for true and zero for false.

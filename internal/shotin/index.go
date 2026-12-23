@@ -22,9 +22,9 @@ type Hit struct {
 	Source Source
 	// Backing says what the title's article makes of it.
 	Backing Backing
-	// Then is the earlier name the title's article gives the place, empty when
+	// Also is the other name the title's article gives the place, empty when
 	// it uses today's.
-	Then string
+	Also string
 }
 
 // Index answers which places a title's categories name. It holds a few bytes
@@ -41,12 +41,12 @@ type Index struct {
 	// at lists the titles' sources, one title after another, each with its
 	// backing above sourceBits.
 	at []uint16
-	// then holds the few earlier names, by title and source.
-	then map[thenKey]string
+	// also holds the few other names, by title and source.
+	also map[alsoKey]string
 }
 
-// thenKey names one source of one title.
-type thenKey struct {
+// alsoKey names one source of one title.
+type alsoKey struct {
 	// id is the title's IMDB number.
 	id uint32
 	// source indexes the index's sources.
@@ -65,7 +65,7 @@ var Default = sync.OnceValue(func() *Index {
 
 // NewIndex reads a data file into an index.
 func NewIndex(r io.Reader) (*Index, error) {
-	x := &Index{then: map[thenKey]string{}}
+	x := &Index{also: map[alsoKey]string{}}
 	type row struct {
 		// id is the title's IMDB number.
 		id uint32
@@ -89,8 +89,8 @@ func NewIndex(r io.Reader) (*Index, error) {
 		for i, s := range t.Sources {
 			at = append(at, uint16(s)|uint16(t.BackingOf(i))<<sourceBits) //nolint:gosec // Bounded by the checks in Read.
 		}
-		for i, then := range t.Then {
-			x.then[thenKey{id, uint16(t.Sources[i])}] = then //nolint:gosec // Bounded by the checks in Read.
+		for i, also := range t.Also {
+			x.also[alsoKey{id, uint16(t.Sources[i])}] = also //nolint:gosec // Bounded by the checks in Read.
 		}
 		rows = append(rows, row{id: id, from: from, to: uint32(len(at))}) //nolint:gosec // Far below the limit.
 		return nil
@@ -136,7 +136,7 @@ func (x *Index) For(imdbID string) []Hit {
 		n := s & (1<<sourceBits - 1)
 		source := x.sources[n]
 		out[i] = Hit{Place: x.places[source.Place], Source: source, Backing: Backing(s >> sourceBits),
-			Then: x.then[thenKey{id, n}]}
+			Also: x.also[alsoKey{id, n}]}
 	}
 	return out
 }
