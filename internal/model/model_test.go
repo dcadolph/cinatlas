@@ -296,6 +296,8 @@ func TestCreditPath(t *testing.T) {
 		In: Credit{Kind: "movie"}, WantResult: "",
 	}, { // Test 3: Unknown medium.
 		In: Credit{TMDBID: 3}, WantResult: "",
+	}, { // Test 4: An accent keeps its letter.
+		In: Credit{TMDBID: 2, Kind: "movie", Title: "Něžné vlny"}, WantResult: "/movie/2-nezne-vlny",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

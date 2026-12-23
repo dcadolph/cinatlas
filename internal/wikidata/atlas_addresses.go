@@ -102,6 +102,20 @@ func (e addressEntry) inside(outer addressEntry) bool {
 	return slices.Contains(e.within, outer.Item)
 }
 
+// unsaidName returns the place's name without any words that tell it apart.
+func (e addressEntry) unsaidName() string {
+	if e.Region == "" {
+		return e.Label
+	}
+	return e.Label + ", " + e.Region
+}
+
+// unreadable reports whether a name's address has none of its letters, as for
+// a name in another script.
+func unreadable(slug, name string) bool {
+	return !spelledPlain(name) && !strings.ContainsFunc(slug, func(r rune) bool { return r >= 'a' && r <= 'z' })
+}
+
 const (
 	// countryKind is the word for a country.
 	countryKind = "country"
@@ -265,12 +279,17 @@ func newAddressBook(d *atlasData) addressBook {
 			addr.Name += ", " + addr.Region
 		}
 		addr.Slug = fold.Slug(addr.Name)
+		plain := fold.Slug(spot.Label)
+		if unreadable(plain, spot.Label) || len(addr.Slug) == 1 {
+			addr.Slug = strings.ToLower(addr.Item)
+			plain = addr.Slug
+		}
 		addr.Films = len(d.places[addr.Item]) - d.uncounted[addr.Item]
 		if addr.Slug == "" || addr.Films == 0 {
 			continue
 		}
 		entries = append(entries, addressEntry{
-			Address: addr, plain: fold.Slug(spot.Label), unsaid: addr.Slug, rank: rank, spot: int32(si), within: spot.Within[1:], bare: spot.Bare,
+			Address: addr, plain: plain, unsaid: addr.Slug, rank: rank, spot: int32(si), within: spot.Within[1:], bare: spot.Bare,
 		})
 	}
 	slices.SortFunc(entries, compareOwners)
@@ -319,6 +338,14 @@ func newAddressBook(d *atlasData) addressBook {
 		for _, slug := range []string{e.plain, e.unsaid} {
 			if _, ok := book.bySlug[slug]; !ok {
 				book.bySlug[slug] = at
+			}
+		}
+	}
+	for _, e := range entries {
+		for _, name := range []string{e.Name, e.unsaidName(), e.Label} {
+			slug := fold.FirstSlug(name)
+			if _, ok := book.bySlug[slug]; !ok && slug != "" {
+				book.bySlug[slug] = book.byItem[e.Item]
 			}
 		}
 	}

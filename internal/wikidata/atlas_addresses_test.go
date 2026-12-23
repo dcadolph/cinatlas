@@ -608,3 +608,38 @@ func TestMovedSpot(t *testing.T) {
 		t.Errorf("Valencia lists %+v in %d spots, want both titles in one", got, len(data.Spots))
 	}
 }
+
+// TestAddressLetters checks accented names keep every letter in their
+// addresses, their first addresses still lead there, and a name with no plain
+// letter lives at its item id.
+func TestAddressLetters(t *testing.T) {
+	t.Parallel()
+	d := &atlasData{Spots: []atlasSpot{
+		{Label: "Gdańsk", Within: []string{"Q1792", "Q36"}, Kind: "city"},
+		{Label: "Poznań", Within: []string{"Q268", "Q36"}, Kind: "city"},
+		{Label: "Plzeň", Within: []string{"Q43453", "Q213"}, Kind: "city"},
+		{Label: "Český Krumlov", Within: []string{"Q189884", "Q213"}, Kind: "town"},
+		{Label: "Đà Nẵng", Within: []string{"Q25282", "Q881"}, Kind: "city"},
+		{Label: "Diyarbakır", Within: []string{"Q83387", "Q43"}, Kind: "city"},
+		{Label: "ברודקאסט", Within: []string{"Q6722280", "Q801"}},
+		{Label: "Tel", Within: []string{"Q5", "Q213"}, Kind: "town"},
+		{Label: "Telč", Within: []string{"Q6", "Q213"}, Kind: "town"},
+	}}
+	for i := range d.Spots {
+		d.Films = append(d.Films, atlasFilm{Title: fmt.Sprint(i), IMDBID: fmt.Sprintf("tt%d", i), Spots: []int32{int32(i)}})
+	}
+	d.index()
+	a := NewAtlas(New())
+	a.swap(d)
+	for slug, want := range map[string]string{
+		"gdansk-poland": "gdansk-poland", "gda-sk-poland": "gdansk-poland", "gdansk": "gdansk-poland", "gda-sk": "gdansk-poland",
+		"pozna-poland": "poznan-poland", "plze-czech-republic": "plzen-czech-republic",
+		"esky-krumlov-czech-republic": "cesky-krumlov-czech-republic", "da-nang": "da-nang-vietnam",
+		"diyarbak-r-turkey": "diyarbakir-turkey", "q6722280": "q6722280", "israel-q6722280": "q6722280",
+		"tel-czech-republic": "tel-czech-republic", "telc-czech-republic": "telc-czech-republic",
+	} {
+		if got, ok, _ := a.AddressBySlug(slug); !ok || got.Slug != want {
+			t.Errorf("%s leads to %q, want %q", slug, got.Slug, want)
+		}
+	}
+}
