@@ -34,7 +34,7 @@
 
   // walk holds the progress of the current pass through the place's titles.
   // gen rises with every restart, so an answer from an older pass is dropped.
-  var walk = { gen: 0, offset: 0, total: Number(root.dataset.total) || 0, checked: 0, found: 0 };
+  var walk = { gen: 0, offset: 0, total: Number(root.dataset.total) || 0, checked: 0, found: 0, noted: false };
   var typing = 0;
 
   // region returns the country to ask about: the picker's value when there
@@ -177,6 +177,15 @@
     return cell;
   }
 
+  // contradictedNote builds the heading over the last titles, whose articles
+  // name other places.
+  function contradictedNote() {
+    var head = document.createElement("h2");
+    head.className = "shelf-note";
+    head.textContent = root.dataset.contradictedNote;
+    return head;
+  }
+
   // films returns "1 film" or "N films".
   function films(n) {
     return n.toLocaleString("en-US") + (n === 1 ? " film" : " films");
@@ -233,6 +242,10 @@
         page.forEach(function (film) {
           var found = prefs.mine(byKey[film.key] || []);
           if (found.length) {
+            if (film.contradicted && !walk.noted) {
+              shelf.appendChild(contradictedNote());
+              walk.noted = true;
+            }
             shelf.appendChild(card(film, found));
             walk.found++;
           }
@@ -260,6 +273,7 @@
     walk.offset = 0;
     walk.checked = 0;
     walk.found = 0;
+    walk.noted = false;
     walk.total = Number(root.dataset.total) || 0;
     shelf.innerHTML = "";
     more.hidden = true;

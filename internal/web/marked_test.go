@@ -2,11 +2,15 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
@@ -47,14 +51,84 @@ func TestMarkedTitle(t *testing.T) {
 	}
 }
 
-// TestPlaceCoverageUnread checks the titles left out of a place's number are
-// said to be there.
-func TestPlaceCoverageUnread(t *testing.T) {
+// townAtlas is fakeAtlas with one place of numbered titles, the contradicted
+// ones last.
+type townAtlas struct {
+	fakeAtlas
+	// counted is how many titles count toward the place.
+	counted int
+	// contradicted is how many more have articles that name other places.
+	contradicted int
+}
+
+// At returns one page of the town's titles.
+func (a townAtlas) At(_ context.Context, _ string, query locate.AtQuery) (*locate.AtResult, error) {
+	result := &locate.AtResult{Total: a.counted + a.contradicted, Counted: a.counted}
+	for i := query.Offset; i < min(result.Total, query.Offset+query.Limit); i++ {
+		result.Movies = append(result.Movies, model.Movie{TMDBID: i + 1, Title: fmt.Sprintf("Film %d", i)})
+	}
+	return result, nil
+}
+
+// TestContradictedHeading checks the heading over a place's contradicted
+// titles stands once on each page that shows any, right above the first, and
+// that the films answer marks the same titles.
+func TestContradictedHeading(t *testing.T) {
 	t.Parallel()
-	want := "80 movies and series with recorded filming places here. 7 more, listed last, wait for a check: " +
-		"a Wikipedia category puts them here and their articles name other places."
-	if got := placeCoverage(80, 7, 0).Line; got != want {
-		t.Errorf("line = %q, want %q", got, want)
+	tests := []struct {
+		Town       townAtlas
+		Page       int
+		WantBefore int
+		WantAfter  int
+	}{{ // Test 0: Both kinds on one page.
+		Town: townAtlas{counted: 9, contradicted: 3}, Page: 1, WantBefore: 9, WantAfter: 3,
+	}, { // Test 1: The contradicted ones start on a later page.
+		Town: townAtlas{counted: 26, contradicted: 3}, Page: 1, WantBefore: 24,
+	}, { // Test 2: That later page.
+		Town: townAtlas{counted: 26, contradicted: 3}, Page: 2, WantBefore: 2, WantAfter: 3,
+	}, { // Test 3: They start a page.
+		Town: townAtlas{counted: 24, contradicted: 3}, Page: 2, WantAfter: 3,
+	}, { // Test 4: They started on an earlier page.
+		Town: townAtlas{counted: 9, contradicted: 20}, Page: 2, WantAfter: 5,
+	}, { // Test 5: There are none.
+		Town: townAtlas{counted: 9}, Page: 1, WantBefore: 9,
+	}, { // Test 6: There are no others.
+		Town: townAtlas{contradicted: 1}, Page: 1, WantAfter: 1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			s := newTestServer(t)
+			s.locator = test.Town
+			site := httptest.NewServer(s.Routes())
+			t.Cleanup(site.Close)
+			_, body := fetch(t, site, fmt.Sprintf("/place?q=Town&page=%d", test.Page))
+			before, after, _ := strings.Cut(body, `<h2 class="shelf-note">`)
+			got := []int{strings.Count(before, `class="shelf-card"`), strings.Count(after, `class="shelf-card"`)}
+			want := []int{test.WantBefore, test.WantAfter}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("titles before and after mismatch (-want +got):\n%s", diff)
+			}
+			_, body = fetch(t, site, fmt.Sprintf("/place/films?q=Town&offset=%d", (test.Page-1)*maxPlaceMovies))
+			marked := strings.Count(body, `"contradicted":true`)
+			got = []int{strings.Count(body, `"title":`) - marked, marked}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("films answer mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestContradictedNote checks the heading's words for none, one, and more.
+func TestContradictedNote(t *testing.T) {
+	t.Parallel()
+	want := []string{"",
+		"Not confirmed: Wikipedia lists this one here, but its article names other places.",
+		"Not confirmed: Wikipedia lists these here, but their articles name other places."}
+	for titles, note := range want {
+		if got := contradictedNote(titles); got != note {
+			t.Errorf("note for %d = %q, want %q", titles, got, note)
+		}
 	}
 }
 

@@ -597,7 +597,8 @@
       </div>
       {{end}}
       <div class="place-stream" data-place-stream data-q="{{.Place.Key}}" data-sort="{{.Sort}}"
-           data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}">
+           data-decade="{{if .Decade}}{{.Decade}}{{end}}" data-total="{{.PlaceTotal}}"
+           data-contradicted-note="{{.ContradictedNote}}">
         <form class="place-filters" action="{{.Place.Path}}" method="get">
           {{with .Place.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
           <input type="hidden" name="mine" value="1" data-mine-field disabled>
@@ -659,7 +660,8 @@
       <div data-place-list>
       {{if .PlaceMovies}}
       <div class="shelf">
-        {{range .PlaceMovies}}
+        {{range $i, $m := .PlaceMovies}}
+        {{if and $.ContradictedNote (eq $i $.ContradictedFrom)}}<h2 class="shelf-note">{{$.ContradictedNote}}</h2>{{end}}
         {{if .CategoryURL}}<div class="shelf-cell">{{end}}
         {{if .TMDBID}}
         <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">

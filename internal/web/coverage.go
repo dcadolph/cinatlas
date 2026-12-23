@@ -21,37 +21,39 @@ type coverage struct {
 	Thin bool
 }
 
-// placeCoverage says how many titles a place page lists. A decade above zero
+// placeCoverage says how many titles a place page counts. A decade above zero
 // counts only that decade's titles, which say nothing of the whole place.
-// Unread is how many more are listed last and left out of the number, since
-// their articles name other places.
-func placeCoverage(total, unread, decade int) coverage {
-	out := placeCount(total, decade)
-	if unread > 0 {
-		out.Line += fmt.Sprintf(" %s more, listed last, wait for a check: "+
-			"a Wikipedia category puts them here and their articles name other places.", model.FormatCount(unread))
-	}
-	return out
-}
-
-// placeCount is placeCoverage for the titles its number counts.
-func placeCount(total, decade int) coverage {
+func placeCoverage(total, decade int) coverage {
 	titles := "movies and series"
 	if total == 1 {
 		titles = "movie or series"
 	}
 	switch {
 	case decade != 0:
-		return coverage{Line: fmt.Sprintf("%s %s from the %ds with a filming place recorded here.",
-			model.FormatCount(total), titles, decade)}
+		return coverage{Line: fmt.Sprintf("%s %s from the %ds shot here.", model.FormatCount(total), titles, decade)}
 	case placeMeetsFloor(total):
-		return coverage{Line: model.FormatCount(total) + " " + titles + " with recorded filming places here."}
+		return coverage{Line: model.FormatCount(total) + " " + titles + " shot here."}
+	case total == 0:
+		return coverage{Thin: true, Line: "No movie or series is confirmed as shot here yet. " +
+			"Records come from Wikidata and Wikipedia and are thin for this place."}
 	case total == 1:
 		return coverage{Thin: true, Line: "Only 1 movie or series has a filming place recorded here so far. " +
 			"Records come from Wikidata and Wikipedia and are thin for this place."}
 	}
 	return coverage{Thin: true, Line: fmt.Sprintf("Only %d movies and series have filming places recorded here so far. "+
 		"Records come from Wikidata and Wikipedia and are thin for this place.", total)}
+}
+
+// contradictedNote heads the titles listed last at a place, whose articles
+// name other places. It is empty when there are none.
+func contradictedNote(titles int) string {
+	switch titles {
+	case 0:
+		return ""
+	case 1:
+		return "Not confirmed: Wikipedia lists this one here, but its article names other places."
+	}
+	return "Not confirmed: Wikipedia lists these here, but their articles name other places."
 }
 
 // titleCoverage says how many filming places a title page lists. It says

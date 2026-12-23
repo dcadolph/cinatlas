@@ -30,6 +30,8 @@ type placeFilm struct {
 	// Category links the Wikipedia category that alone records the title here,
 	// empty when more than a category does.
 	Category string `json:"category,omitempty"`
+	// Contradicted reports a title whose article names other places.
+	Contradicted bool `json:"contradicted,omitempty"`
 }
 
 // placeFilmsAnswer is one page of a place's titles, most famous first unless
@@ -74,8 +76,10 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := placeFilmsAnswer{Total: result.Total, Films: make([]placeFilm, 0, len(result.Movies))}
-	for _, m := range result.Movies {
-		answer.Films = append(answer.Films, toPlaceFilm(m))
+	for i, m := range result.Movies {
+		film := toPlaceFilm(m)
+		film.Contradicted = offset+i >= result.Counted
+		answer.Films = append(answer.Films, film)
 	}
 	w.Header().Set("Cache-Control", placeFilmsMaxAge)
 	w.Header().Set("X-Robots-Tag", "noindex")

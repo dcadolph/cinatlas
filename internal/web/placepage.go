@@ -215,7 +215,9 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
 	data.CountryOnly = result.CountryOnly
-	data.Coverage = placeCoverage(result.Counted, result.Total-result.Counted, decade)
+	data.Coverage = placeCoverage(result.Counted, decade)
+	data.ContradictedNote = contradictedNote(result.Total - result.Counted)
+	data.ContradictedFrom = max(0, result.Counted-(page-1)*maxPlaceMovies)
 	if result.Total == 0 && len(result.CountryOnly) > 0 {
 		data.Coverage = coverage{Thin: true, Line: "No title has a filming place recorded inside " + withThe(view.Name) + " yet."}
 	}

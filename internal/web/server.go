@@ -365,6 +365,12 @@ type pageData struct {
 	Reverse bool
 	// PlaceMovies are one page of films shot at the searched place.
 	PlaceMovies []model.Movie
+	// ContradictedNote heads the place's last titles, whose articles name other
+	// places. It is empty when there are none.
+	ContradictedNote string
+	// ContradictedFrom is where in PlaceMovies those titles start, past its end
+	// when they start on a later page.
+	ContradictedFrom int
 	// CountryOnly are the films whose only record at a country is the country
 	// itself, listed apart from the rest.
 	CountryOnly []model.Movie
