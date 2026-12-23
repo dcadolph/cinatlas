@@ -21,7 +21,7 @@ func TestDoublesPage(t *testing.T) {
 		WantNone   []string
 	}{{ // Test 0: The bare page offers the form and seeds some places to try.
 		Name: "empty form", Path: "/doubles", WantStatus: http.StatusOK,
-		Want:     []string{"Stand-ins", "Filmed here, set elsewhere", "/doubles?q=Berlin"},
+		Want:     []string{"The great fakes", "Toronto</a> as <a", "Heat", "km apart", "Filmed here, set elsewhere", "/doubles?q=Berlin"},
 		WantNone: []string{`class="doubles-head"`, `class="doubles-count"`},
 	}, { // Test 1: A proven pair leads and the rest are folded below it.
 		Name: "forward", Path: "/doubles?q=Toronto", WantStatus: http.StatusOK,

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cinatlas · stand-ins</title>
+<title>{{if .Query}}Stand-ins{{else}}The great fakes{{end}} · cinatlas</title>
 <meta name="description" content="Films often shoot in one place and set the story in another. See which, and how far apart.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="cinatlas · stand-ins">
+<meta property="og:title" content="The great fakes">
 <meta property="og:description" content="Films often shoot in one place and set the story in another.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,8 +21,29 @@
 
 <main class="wrap">
 
+  {{if not .Query}}
+  <section class="place-index">
+    <h1 class="find-head">The great fakes</h1>
+    <p class="find-sub">The film says one place. The camera was in another. Each of these is backed by a source.</p>
+    <div class="fakes">
+      {{range .Doubles}}
+      <article class="fake">
+        <div class="fake-posters">
+          {{range $i, $t := .Titles}}{{if and (lt $i 3) .Poster}}<img src="{{.Poster}}" alt="" loading="lazy">{{end}}{{end}}
+        </div>
+        <div class="fake-text">
+        <h3 class="fake-pair"><a href="/doubles?q={{.Shot.Name}}">{{.Shot.Name}}</a> as <a href="/doubles?q={{.Story.Name}}&amp;reverse=1">{{.Story.Name}}</a></h3>
+        <p class="fake-titles">{{range $i, $t := .Titles}}{{if lt $i 3}}{{if $i}}, {{end}}<a href="/{{if .Media}}tv{{else}}movie{{end}}?imdb={{.IMDBID}}">{{.Title}}</a>{{end}}{{end}}</p>
+        <p class="stand-meta">{{km .KM}} apart</p>
+        </div>
+      </article>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+
   <section class="find-panel">
-    <h1 class="find-head">Stand-ins</h1>
+    {{if .Query}}<h1 class="find-head">Stand-ins</h1>{{else}}<h2 class="find-head">Find a stand-in</h2>{{end}}
     <p class="find-sub">
       Films often shoot in one place and set the story in another. Name a place to see
       where the films shot there are set, or where the films set there were shot.
@@ -32,7 +53,7 @@
         <label><input type="radio" name="reverse" value="" {{if not .Reverse}}checked{{end}}>Filmed here, set elsewhere</label>
         <label><input type="radio" name="reverse" value="1" {{if .Reverse}}checked{{end}}>Set here, filmed elsewhere</label>
       </div>
-      <input class="find-input" name="q" value="{{.Query}}" autofocus required
+      <input class="find-input" name="q" value="{{.Query}}" required
         placeholder="Vancouver, Malta, Toronto, Almería" aria-label="Place name">
       <button class="btn-primary" type="submit">Show</button>
     </form>

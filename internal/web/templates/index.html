@@ -674,48 +674,18 @@
     {{end}}
   </section>
 
-  {{if .SurpriseLeads}}{{template "surprise-shelf" .}}{{end}}
-
-  {{if .Trending}}
-  <section class="trending">
-    <h2>Now trending</h2>
-    <div class="shelf">
-      {{range .Trending}}
-      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
-        <div class="shelf-art">
-          {{if .PosterURL}}
-          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
-          {{else}}
-          <div class="art-empty art-title">{{.Title}}</div>
-          {{end}}
-          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
-        </div>
-        <span class="shelf-title">{{.Title}}</span>
-      </a>
-      {{end}}
-    </div>
-  </section>
+  {{if .PlayToday}}
+  <a class="game-card" href="/play">
+    <span class="game-card-text">
+      <span class="eyebrow">Today's game</span>
+      <span class="game-card-title">Where was the camera?</span>
+      <span class="game-card-sub">Five films. We show the still and the place on screen. You drop a pin where it was really shot.</span>
+    </span>
+    <span class="btn-primary">Play today's five</span>
+  </a>
   {{end}}
 
-  {{if .NowPlaying}}
-  <section class="trending">
-    <h2>In theaters</h2>
-    <div class="shelf">
-      {{range .NowPlaying}}
-      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
-        <div class="shelf-art">
-          {{if .PosterURL}}
-          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
-          {{else}}
-          <div class="art-empty art-title">{{.Title}}</div>
-          {{end}}
-        </div>
-        <span class="shelf-title">{{.Title}}</span>
-      </a>
-      {{end}}
-    </div>
-  </section>
-  {{end}}
+  {{if .Surprise}}{{template "surprise-shelf" .}}{{end}}
 
   {{if .PopularPeople}}
   <section class="trending">
@@ -738,7 +708,27 @@
   </section>
   {{end}}
 
-  {{if and .Surprise (not .SurpriseLeads)}}{{template "surprise-shelf" .}}{{end}}
+  {{if .Current}}
+  <section class="trending">
+    <h2>Trending and in theaters</h2>
+    <div class="rail current-rail" tabindex="0" role="region" aria-label="Trending and in theaters">
+      {{range .Current}}
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        <div class="shelf-art">
+          {{if .PosterURL}}
+          <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
+          {{else}}
+          <div class="art-empty art-title">{{.Title}}</div>
+          {{end}}
+          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+        </div>
+        <span class="shelf-title">{{.Title}}</span>
+        {{if .InTheaters}}<span class="shelf-sub">In theaters</span>{{end}}
+      </a>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
   {{end}}
 
 </main>

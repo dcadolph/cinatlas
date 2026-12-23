@@ -22,9 +22,6 @@ const (
 	shelfCheckPause = 200 * time.Millisecond
 	// shelfRegion is the region the in-theaters feed is pinned to.
 	shelfRegion = "US"
-	// surpriseLead is how many cards the surprise shelf needs to come first
-	// on the home page. With fewer it follows the people shelf.
-	surpriseLead = 8
 	// surprisePool is how many of the best known proven films the surprise
 	// shelf draws from.
 	surprisePool = 120
@@ -76,9 +73,42 @@ func (h *homeShelves) subjectsChecked() {
 func (h *homeShelves) fill(data *pageData) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	data.Trending, data.NowPlaying = h.trending, h.nowPlaying
+	data.Current = currentTitles(h.trending, h.nowPlaying)
 	data.PopularPeople, data.Surprise = h.people, h.surprise
-	data.SurpriseLeads = len(h.surprise) >= surpriseLead
+}
+
+// currentTitle is one card of the home page's row of current titles.
+type currentTitle struct {
+	model.Movie
+	// InTheaters reports that the title is in theaters now.
+	InTheaters bool
+}
+
+// currentTitles merges the trending titles and those in theaters into one
+// row, taking from each in turn, with a title in both shown once.
+func currentTitles(trending, nowPlaying []model.Movie) []currentTitle {
+	type key struct {
+		tv bool
+		id int
+	}
+	playing, seen := map[key]bool{}, map[key]bool{}
+	for _, m := range nowPlaying {
+		playing[key{m.IsTV(), m.TMDBID}] = true
+	}
+	var out []currentTitle
+	for i := range max(len(trending), len(nowPlaying)) {
+		for _, list := range [][]model.Movie{trending, nowPlaying} {
+			if i >= len(list) {
+				continue
+			}
+			k := key{list[i].IsTV(), list[i].TMDBID}
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, currentTitle{Movie: list[i], InTheaters: playing[k]})
+			}
+		}
+	}
+	return out
 }
 
 // surpriseDue reports whether the surprise shelf should be picked again for

@@ -8,9 +8,10 @@ import (
 )
 
 // divisionsTSV lists every country, and the states, provinces, and
-// territories people name a town by: item, name, and, for a division, the
-// country it is part of. It is fixed so that a place's address never moves
-// when a source answers differently.
+// territories people name a town by: item, name, for a division the country
+// it is part of, and the continent, which a division gives only when it is not
+// its country's. It is fixed so that a place's address never moves when a
+// source answers differently.
 //
 //go:embed divisions.tsv
 var divisionsTSV string
@@ -22,6 +23,9 @@ type division struct {
 	// country is the item of the country a division is part of, empty for a
 	// country.
 	country string
+	// continent is the continent's name, empty for a division on its
+	// country's.
+	continent string
 }
 
 // divisions returns the embedded table by item. It panics on a malformed
@@ -30,10 +34,10 @@ var divisions = sync.OnceValue(func() map[string]division {
 	out := map[string]division{}
 	for line := range strings.Lines(divisionsTSV) {
 		fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
-		if len(fields) != 3 || !itemIDPattern.MatchString(fields[0]) || fields[1] == "" {
+		if len(fields) != 4 || !itemIDPattern.MatchString(fields[0]) || fields[1] == "" {
 			panic(fmt.Sprintf("wikidata: malformed division %q", line))
 		}
-		out[fields[0]] = division{name: fields[1], country: fields[2]}
+		out[fields[0]] = division{name: fields[1], country: fields[2], continent: fields[3]}
 	}
 	return out
 })
@@ -63,4 +67,31 @@ func regionOf(within []string) string {
 		return country
 	}
 	return ""
+}
+
+// countryOf returns the item of the country a place is in and the name of its
+// continent, given the places it lies within, itself included. Both are empty
+// when the place is in no country or straddles two.
+func countryOf(within []string) (country, continent string) {
+	for _, item := range within {
+		d, ok := divisions()[item]
+		if !ok {
+			continue
+		}
+		in := d.country
+		if in == "" {
+			in = item
+		}
+		if country != "" && country != in {
+			return "", ""
+		}
+		country = in
+		if d.country != "" && d.continent != "" {
+			continent = d.continent
+		}
+	}
+	if continent == "" {
+		continent = divisions()[country].continent
+	}
+	return country, continent
 }

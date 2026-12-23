@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/game"
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -199,7 +200,7 @@ func TestHomeShelves(t *testing.T) {
 	t.Cleanup(site.Close)
 	_, body := fetch(t, site, "/")
 	for _, want := range []string{
-		"Shot somewhere you would not guess", "Heat", "Now trending", "Trending Now",
+		"Shot somewhere you would not guess", "Heat", "Trending and in theaters", "Trending Now",
 		"Popular people", `href="/globe?person=5"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -207,7 +208,7 @@ func TestHomeShelves(t *testing.T) {
 		}
 	}
 	if strings.Contains(body, "In theaters") {
-		t.Error("home page shows an empty in-theaters shelf")
+		t.Error("home page marks a title that is not in theaters")
 	}
 }
 
@@ -247,45 +248,63 @@ func TestFlooredTitles(t *testing.T) {
 	}
 }
 
-// TestSurpriseShelf checks the surprise shelf comes first only when full
-// enough, and otherwise follows the people shelf.
-func TestSurpriseShelf(t *testing.T) {
+// TestHomeOrder checks the home page leads with the day's game, then the
+// surprise shelf, the people, and last the titles every movie site has, and
+// that an empty part is left out.
+func TestHomeOrder(t *testing.T) {
 	t.Parallel()
-	const surprise, trending, people = "Shot somewhere you would not guess", "Now trending", "Popular people"
+	const play, surprise, people, current = "Play today's five", "Shot somewhere you would not guess",
+		"<h2>Popular people", "<h2>Trending and in theaters"
 	tests := []struct {
-		Cards     int
+		Now       time.Time
+		Surprise  []model.Movie
 		WantOrder []string
-	}{{ // Test 0: Enough cards lead the page.
-		Cards: surpriseLead, WantOrder: []string{surprise, trending, people},
-	}, { // Test 1: One short follows the people.
-		Cards: surpriseLead - 1, WantOrder: []string{trending, people, surprise},
-	}, { // Test 2: No cards, no shelf.
-		WantOrder: []string{trending, people},
+	}{{ // Test 0: Everything is there on a day with a game.
+		Now: game.Launch().Add(36 * time.Hour), Surprise: []model.Movie{{TMDBID: 10, Title: "Heat"}},
+		WantOrder: []string{play, surprise, people, current},
+	}, { // Test 1: Before the first game, with no surprises.
+		Now: game.Launch().Add(-36 * time.Hour), WantOrder: []string{people, current},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			s := newTestServer(t)
+			s.now = func() time.Time { return test.Now }
 			s.shelves.trending = []model.Movie{{TMDBID: 3, Title: "Trending Now"}}
 			s.shelves.people = []model.Person{{TMDBID: 5, Name: "Michael Mann"}}
-			for i := range test.Cards {
-				s.shelves.surprise = append(s.shelves.surprise, model.Movie{TMDBID: i + 10, Title: "Heat"})
-			}
+			s.shelves.surprise = test.Surprise
 			site := httptest.NewServer(s.Routes())
 			t.Cleanup(site.Close)
 			_, body := fetch(t, site, "/")
 			var got []string
 			for _, line := range strings.Split(body, "\n") {
-				for _, name := range []string{surprise, trending, people} {
-					if strings.Contains(line, "<h2>"+name+"</h2>") {
+				for _, name := range []string{play, surprise, people, current} {
+					if strings.Contains(line, name) {
 						got = append(got, name)
 					}
 				}
 			}
 			if diff := cmp.Diff(test.WantOrder, got); diff != "" {
-				t.Errorf("shelf order mismatch (-want +got):\n%s", diff)
+				t.Errorf("order mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestCurrentTitles checks the two feeds take turns in one row and a title in
+// both shows once, marked as in theaters.
+func TestCurrentTitles(t *testing.T) {
+	t.Parallel()
+	movie := func(id int) model.Movie { return model.Movie{TMDBID: id} }
+	got := currentTitles([]model.Movie{movie(1), movie(2), movie(3)}, []model.Movie{movie(2), movie(4)})
+	want := []currentTitle{
+		{Movie: movie(1)}, {Movie: movie(2), InTheaters: true}, {Movie: movie(4), InTheaters: true}, {Movie: movie(3)},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+	if got := currentTitles(nil, nil); len(got) != 0 {
+		t.Errorf("empty feeds gave %v", got)
 	}
 }
 

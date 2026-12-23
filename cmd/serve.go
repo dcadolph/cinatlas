@@ -84,6 +84,7 @@ func runServe(ctx context.Context, args []string) int {
 	server.UsePlaceAudit(atlas)
 	server.UseNamesakes(atlas)
 	server.UsePlaceAddresses(atlas)
+	server.UsePlaceDirectory(atlas)
 	if dir := cacheDir(); dir != "" {
 		if err := server.UsePromptHistory(filepath.Join(dir, promptHistoryFile)); err != nil {
 			log.Warn("prompt history load failed", "err", err)
@@ -96,6 +97,7 @@ func runServe(ctx context.Context, args []string) int {
 		}
 	}
 	go server.RunShelves(ctx)
+	go server.RunPlaceCards(ctx)
 	if hosted {
 		go server.RunPrompts(ctx)
 		go server.Warm(ctx, cacheTTL()/2)

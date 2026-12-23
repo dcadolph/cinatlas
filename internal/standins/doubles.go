@@ -44,9 +44,56 @@ func (s *Set) Count(name string, reverse bool) int {
 // what has pretended to be it. The double with the most voted title comes
 // first.
 func (s *Set) Doubles(name string, reverse bool) []Double {
+	return grouped(s.at(name, reverse))
+}
+
+// greatPerPlace is the most of the great stand-ins one place shows up in on
+// either side.
+const greatPerPlace = 2
+
+// greatKM is how far apart the two places of a great stand-in are at least.
+const greatKM = 100
+
+// weight ranks a stand-in by fame: its titles' votes, counted again for each
+// title, so a place that made the same swap twice leads one that did it once.
+func (d Double) weight() int {
+	votes := 0
+	for _, t := range d.Titles {
+		votes += t.Votes
+	}
+	return votes * len(d.Titles)
+}
+
+// Great returns up to n stand-ins from every place at least greatKM apart,
+// the best known first, with no place on more than greatPerPlace of them and no
+// title leading two.
+func (s *Set) Great(n int) []Double {
+	var out []Double
+	shot, story, led := map[string]int{}, map[string]int{}, map[string]bool{}
+	all := grouped(s.pairs)
+	slices.SortStableFunc(all, func(a, b Double) int { return cmp.Compare(b.weight(), a.weight()) })
+	for _, d := range all {
+		if len(out) == n {
+			break
+		}
+		lead := d.Titles[0].IMDBID
+		if d.KM < greatKM || shot[d.Shot.Item] == greatPerPlace || story[d.Story.Item] == greatPerPlace || led[lead] {
+			continue
+		}
+		shot[d.Shot.Item]++
+		story[d.Story.Item]++
+		led[lead] = true
+		out = append(out, d)
+	}
+	return out
+}
+
+// grouped joins the pairs of the same two places, in the order each first
+// comes.
+func grouped(pairs []Pair) []Double {
 	var out []Double
 	index := map[[2]string]int{}
-	for _, p := range s.at(name, reverse) {
+	for _, p := range pairs {
 		key := [2]string{p.Shot, p.Story}
 		i, ok := index[key]
 		if !ok {

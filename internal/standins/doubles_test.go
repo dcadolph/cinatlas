@@ -49,6 +49,28 @@ func TestDoubles(t *testing.T) {
 	}
 }
 
+// TestGreat checks the best known stand-ins come first and no place or lead
+// title crowds the list.
+func TestGreat(t *testing.T) {
+	t.Parallel()
+	got := Default().Great(12)
+	if len(got) != 12 {
+		t.Fatalf("got %d stand-ins, want 12", len(got))
+	}
+	shot, story, led := map[string]int{}, map[string]int{}, map[string]int{}
+	for i, d := range got {
+		shot[d.Shot.Item]++
+		story[d.Story.Item]++
+		led[d.Titles[0].IMDBID]++
+		if shot[d.Shot.Item] > greatPerPlace || story[d.Story.Item] > greatPerPlace || led[d.Titles[0].IMDBID] > 1 {
+			t.Errorf("%s as %s crowds the list", d.Shot.Name, d.Story.Name)
+		}
+		if i > 0 && d.weight() > got[i-1].weight() {
+			t.Errorf("%s as %s is out of order", d.Shot.Name, d.Story.Name)
+		}
+	}
+}
+
 // TestUnproven checks a recorded film leaves only when its proven pair says
 // the same thing.
 func TestUnproven(t *testing.T) {

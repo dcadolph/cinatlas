@@ -114,6 +114,10 @@ type Server struct {
 	namesakes Namesaker
 	// addresses gives places their own addresses, nil to give none.
 	addresses PlaceAddresses
+	// directory lists the places the Places page shows, nil to list none.
+	directory PlaceDirectory
+	// placeCards holds the Places page's cards the background build left.
+	placeCards *placeCards
 	// pinGaps holds the pin films their place pages no longer list.
 	pinGaps *pinGaps
 	// pages keeps whole pages for crawlers and the sitemap, nil to keep none.
@@ -200,6 +204,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		stands:       stands,
 		pinGaps:      &pinGaps{},
 		shelves:      newHomeShelves(),
+		placeCards:   &placeCards{},
 		cards:        newCardMaker(painter),
 		game:         game.Default(),
 		now:          time.Now,
@@ -291,19 +296,17 @@ type pageData struct {
 	MoreCast bool
 	// FullCreditsURL links the IMDB full cast page when the shelf truncates.
 	FullCreditsURL string
-	// Trending is the home-page trending wall.
-	Trending []model.Movie
-	// NowPlaying is the home-page in-theaters shelf.
-	NowPlaying []model.Movie
+	// PlayToday reports that the daily game has a day to play.
+	PlayToday bool
+	// Current is the home-page row of titles that are trending, in theaters,
+	// or both, each once.
+	Current []currentTitle
 	// PopularPeople is the home-page people shelf: people whose globes meet
 	// the person floor.
 	PopularPeople []model.Person
 	// Surprise is the home-page shelf of titles shot somewhere other than
 	// where they are set.
 	Surprise []model.Movie
-	// SurpriseLeads puts the surprise shelf first instead of after the
-	// people shelf.
-	SurpriseLeads bool
 	// Verdict answers where the title was filmed in one line.
 	Verdict verdict
 	// Places are the title's filming places, grouped by what holds them.
@@ -583,8 +586,8 @@ func (s *Server) fuzzyPeople(ctx context.Context, query string) []model.Person {
 	return matches
 }
 
-// handleHome renders the search page with the globe of famous filming
-// places over the shelves the background build left. Nothing unreleased is
+// handleHome renders the search page: the globe of famous filming places, the
+// day's game, and the shelves the background build left. Nothing unreleased is
 // shown, and no title is checked while the visitor waits.
 func (s *Server) handleHome(w http.ResponseWriter, _ *http.Request) {
 	pins, err := homePinsJS(time.Now(), s.pinGaps)
@@ -592,6 +595,7 @@ func (s *Server) handleHome(w http.ResponseWriter, _ *http.Request) {
 		s.log.Error("home pins failed", "err", err)
 	}
 	data := pageData{HomePins: pins, HomePrompts: s.prompts.today(time.Now())}
+	_, data.PlayToday = s.openDay(game.DayAt(s.now().UTC()))
 	s.shelves.fill(&data)
 	s.render(w, http.StatusOK, "index.html", data)
 }

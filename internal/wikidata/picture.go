@@ -54,6 +54,15 @@ type Picture struct {
 	Subject string
 }
 
+// thumbSize matches the width in the address of a scaled Commons image.
+var thumbSize = regexp.MustCompile(`/\d+px-`)
+
+// Thumb returns the photo's address at card size, one of the widths Commons
+// keeps ready. A photo served at its own size stays as it is.
+func (p Picture) Thumb() string {
+	return thumbSize.ReplaceAllString(p.URL, "/500px-")
+}
+
 // PlacePicturer finds a photo that shows a named place.
 type PlacePicturer interface {
 	Picture(ctx context.Context, place string) (*Picture, error)

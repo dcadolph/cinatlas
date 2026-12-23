@@ -90,7 +90,7 @@ func placeParams(r *http.Request) url.Values {
 func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	query := placeName(r.URL.Query().Get("q"))
 	if query == "" {
-		s.render(w, http.StatusOK, "places.html", pageData{})
+		s.handlePlaces(w)
 		return
 	}
 	if s.addresses != nil {

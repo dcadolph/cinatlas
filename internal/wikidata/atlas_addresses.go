@@ -32,6 +32,8 @@ func (a Address) Path() string {
 type addressBook struct {
 	// all lists every address, most filmed first.
 	all []Address
+	// spots gives the position in atlasData.Spots of each address's place.
+	spots []int32
 	// bySlug and byItem index all.
 	bySlug, byItem map[string]int32
 	// byLabel indexes the places of one folded name, most filmed first.
@@ -49,9 +51,11 @@ func newAddressBook(d *atlasData) addressBook {
 		label string
 		// rank orders claims to one address, lowest first.
 		rank int
+		// spot is the place's position in atlasData.Spots.
+		spot int32
 	}
 	var entries []entry
-	for _, spot := range d.Spots {
+	for si, spot := range d.Spots {
 		if spot.Label == "" || len(spot.Within) == 0 {
 			continue
 		}
@@ -64,7 +68,7 @@ func newAddressBook(d *atlasData) addressBook {
 		}
 		entries = append(entries, entry{
 			Address: Address{Item: item, Name: name, Slug: slug, Films: films},
-			label:   fold.Name(spot.Label), rank: rank,
+			label:   fold.Name(spot.Label), rank: rank, spot: int32(si),
 		})
 	}
 	slices.SortFunc(entries, func(a, b entry) int {
@@ -81,13 +85,14 @@ func newAddressBook(d *atlasData) addressBook {
 	slices.SortStableFunc(entries, func(a, b entry) int { return cmp.Compare(b.Films, a.Films) })
 
 	book := addressBook{
-		all:    make([]Address, len(entries)),
+		all: make([]Address, len(entries)), spots: make([]int32, len(entries)),
 		bySlug: make(map[string]int32, len(entries)), byItem: make(map[string]int32, len(entries)),
 		byLabel: map[string][]int32{},
 	}
 	for i, e := range entries {
 		at := int32(i)
 		book.all[i] = e.Address
+		book.spots[i] = e.spot
 		book.bySlug[e.Slug] = at
 		book.byItem[e.Item] = at
 		book.byLabel[e.label] = append(book.byLabel[e.label], at)

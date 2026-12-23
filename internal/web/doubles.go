@@ -9,6 +9,9 @@ import (
 // pairings, one page shows.
 const maxDoublesPairs = 24
 
+// greatFakes is how many stand-ins open the page before a place is named.
+const greatFakes = 12
+
 // handleDoubles answers the stand-ins page: what a named place has pretended
 // to be, or with reverse set, what has pretended to be it. The proven pairs
 // come from the built-in data. The pairings Wikidata records and no article
@@ -19,6 +22,7 @@ func (s *Server) handleDoubles(w http.ResponseWriter, r *http.Request) {
 	reverse := r.URL.Query().Get("reverse") != ""
 	data := pageData{Query: query, Reverse: reverse}
 	if query == "" {
+		data.Doubles = s.stands.Great(greatFakes)
 		s.render(w, http.StatusOK, "doubles.html", data)
 		return
 	}

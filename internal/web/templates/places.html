@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cinatlas · places</title>
+<title>Filming places around the world · cinatlas</title>
+<link rel="canonical" href="{{.Canonical}}">
 <meta name="description" content="Name a city, region, or country and see the films shot there.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="cinatlas · places">
+<meta property="og:title" content="Filming places around the world">
 <meta property="og:description" content="Name a city, region, or country and see the films shot there.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,19 +25,70 @@
     <h1 class="find-head">Places</h1>
     <p class="find-sub">Name a city, region, or country and see the films shot there.</p>
     <form class="find-form" action="/place" method="get">
-      <input class="find-input" name="q" autofocus required placeholder="Paris, Tokyo, Iceland"
+      <input class="find-input" name="q" required placeholder="Paris, Tokyo, Iceland"
         aria-label="Place name">
       <button class="btn-primary" type="submit">Show the films</button>
     </form>
+    {{if not .Cards}}
     <p class="find-sub places-seed">
       Try
       <a href="/place?q=Paris">Paris</a>,
       <a href="/place?q=Tokyo">Tokyo</a>,
-      <a href="/place?q=Iceland">Iceland</a>,
-      <a href="/place?q=New+York+City">New York City</a>, or
+      <a href="/place?q=Iceland">Iceland</a>, or
       <a href="/place?q=Morocco">Morocco</a>.
     </p>
+    {{end}}
   </section>
+
+  {{if .Cards}}
+  <section class="place-index">
+    <h2>Start with one of these</h2>
+    <div class="place-cards">
+      {{range .Cards}}
+      <a class="place-card" href="{{.Path}}">
+        <span class="place-card-art">{{with .Picture}}<img src="{{.Thumb}}" alt="" loading="lazy">{{end}}</span>
+        <span class="place-card-name">{{.Name}}</span>
+        <span class="place-card-sub">{{count .Films}} titles{{with .Title}}, one of them {{.}}{{end}}</span>
+      </a>
+      {{end}}
+    </div>
+    <details class="place-credits">
+      <summary>Photo credits</summary>
+      <ul>
+        {{range .Cards}}{{$name := .Name}}{{with .Picture}}
+        <li><a href="{{.Page}}" target="_blank" rel="noopener">{{with .Subject}}{{.}}, {{end}}{{$name}}</a>{{if .Artist}} by {{.Artist}}{{end}}{{if .License}}, {{.License}}{{end}}</li>
+        {{end}}{{end}}
+      </ul>
+      <p>All from Wikimedia Commons.</p>
+    </details>
+  </section>
+  {{end}}
+
+  {{if .Continents}}
+  <section class="place-index">
+    <h2>Every place, by country</h2>
+    <p class="find-sub">Places with five or more titles. The number is how many we have there.</p>
+    {{range .Continents}}
+    <h3>{{if .Name}}{{.Name}}{{else}}Across borders{{end}}</h3>
+    <div class="countries">
+    {{range .Countries}}
+    {{if .Places}}
+    <details class="country"{{if not .Name}} open{{end}}>
+      <summary>{{if .Name}}{{.Name}}{{else}}Places in no one country{{end}}{{if .Country.Films}} <span class="count">{{count .Country.Films}}</span>{{end}}</summary>
+      <ul class="country-places">
+        {{if .Country.Slug}}<li><a href="{{.Country.Path}}">All of {{.Name}}</a></li>{{end}}
+        {{range .Places}}<li><a href="{{.Path}}">{{.Name}}</a> <span class="count">{{count .Films}}</span></li>
+        {{end}}
+      </ul>
+    </details>
+    {{else}}
+    <p class="country"><a href="{{.Country.Path}}">{{.Name}}</a> <span class="count">{{count .Country.Films}}</span></p>
+    {{end}}
+    {{end}}
+    </div>
+    {{end}}
+  </section>
+  {{end}}
 </main>
 </body>
 </html>
