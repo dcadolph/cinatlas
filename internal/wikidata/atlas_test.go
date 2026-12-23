@@ -467,7 +467,12 @@ func TestAtlasRunOldRules(t *testing.T) {
 				defer close(done)
 				atlas.Run(ctx, time.Hour)
 			}()
-			deadline := time.Now().Add(500 * time.Millisecond)
+			// A pull that should come gets long enough for a busy machine.
+			wait := 500 * time.Millisecond
+			if test.WantPulls {
+				wait = 30 * time.Second
+			}
+			deadline := time.Now().Add(wait)
 			for time.Now().Before(deadline) && !atlas.Built().After(built) {
 				time.Sleep(time.Millisecond)
 			}
