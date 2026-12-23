@@ -2,9 +2,13 @@ package wikidata
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -370,8 +374,8 @@ func TestHeadings(t *testing.T) {
 		{Slug: "leeds-england-q774015", WantSlug: "leeds-borough-england", WantName: "Leeds (borough), England", WantAlso: "Leeds, the city"},                 // Test 2: An old address.
 		{Slug: "vienne", WantSlug: "vienne-france", WantName: "Vienne, France", WantAlso: "Vienne, the municipality"},                                         // Test 3: Neither holds the other.
 		{Slug: "vienne-france-q26849", WantSlug: "vienne-municipality-france", WantName: "Vienne (municipality), France", WantAlso: "Vienne, the department"}, // Test 4: The lesser one.
-		{Slug: "tokyo", WantSlug: "tokyo-japan", WantName: "Tokyo, Japan", WantAlso: "Tokyo, Japan"},                                                          // Test 5: No word tells them apart.
-		{Slug: "tokyo-japan-q7473516", WantSlug: "tokyo-japan-q7473516", WantName: "Tokyo, Japan", WantAlso: "Tokyo, Japan"},                                  // Test 6: The item id does.
+		{Slug: "tokyo", WantSlug: "tokyo-japan", WantName: "Tokyo, Japan", WantAlso: "Tokyo (the 23 wards), Japan"},                                           // Test 5: No word for a kind tells them apart.
+		{Slug: "tokyo-japan-q7473516", WantSlug: "tokyo-the-23-wards-japan", WantName: "Tokyo (the 23 wards), Japan", WantAlso: "Tokyo, Japan"},               // Test 6: The hand list does.
 		{Slug: "georgia", WantSlug: "georgia-united-states", WantName: "Georgia, United States", WantAlso: "Georgia, the country"},                            // Test 7: A country is called one.
 	}
 	for testNum, test := range tests {
@@ -435,5 +439,172 @@ func TestOwnersKept(t *testing.T) {
 	}
 	if got, _, _ := a.AddressBySlug("dover"); got.Item != "Q1" {
 		t.Errorf("dover leads to %s after a restart, want Q1", got.Item)
+	}
+}
+
+// TestHeadingPlaces checks places apart from one another say where they are,
+// that single things all do, and that a kind still serves where no place does.
+func TestHeadingPlaces(t *testing.T) {
+	t.Parallel()
+	d := &atlasData{Spots: []atlasSpot{
+		{Label: "Vienne", Within: []string{"Q12804", "Q142"}, Kind: "department"},
+		{Label: "Vienne", Within: []string{"Q26849", "Q142", "Q18338206", "Q12745"}, Kind: "municipality"},
+		{Label: "Isère", Within: []string{"Q12745", "Q142", "Q18338206"}, Kind: "department"},
+		{Label: "Auvergne-Rhône-Alpes", Within: []string{"Q18338206", "Q142"}, Kind: "region"},
+		{Label: "rue de la Paix", Within: []string{"Q3141845", "Q142", "Q90"}, Kind: "street"},
+		{Label: "rue de la Paix", Within: []string{"Q23296993", "Q142", "Q647"}, Kind: "street"},
+		{Label: "Paris", Within: []string{"Q90", "Q142"}, Kind: "city"},
+		{Label: "Rennes", Within: []string{"Q647", "Q142"}, Kind: "municipality"},
+		{Label: "Pont Neuf", Within: []string{"Q335277", "Q142", "Q90"}, Kind: "bridge"},
+		{Label: "Pont Neuf", Within: []string{"Q1458421", "Q142", "Q90"}, Kind: "station"},
+		{Label: "Elstree Studios", Within: []string{"Q22001022", "Q21", "Q1"}, Kind: "studio"},
+		{Label: "Elstree Studios", Within: []string{"Q3501089", "Q21"}, Kind: "studio"},
+		{Label: "Borehamwood", Within: []string{"Q1", "Q21"}, Kind: "town"},
+		{Label: "Wernigerode", Within: []string{"Q15982", "Q183"}, Kind: "city"},
+		{Label: "Wernigerode", Within: []string{"Q32753806", "Q183", "Q15982"}, Bare: true},
+		{Label: "Valencia", Within: []string{"Q1319893", "Q30", "Q99"}, Kind: "town"},
+		{Label: "Bonn", Within: []string{"Q110954979", "Q39"}, Kind: "town", Bare: true},
+	}}
+	for i := range d.Spots {
+		d.Films = append(d.Films, atlasFilm{Title: fmt.Sprint(i), IMDBID: fmt.Sprintf("tt%d", i), Spots: []int32{int32(i)}})
+	}
+	d.Films = append(d.Films, atlasFilm{Title: "More", IMDBID: "tt99", Spots: []int32{0, 4, 8, 10}})
+	d.index()
+	a := NewAtlas(New())
+	a.swap(d)
+	tests := []struct {
+		Slug     string
+		WantSlug string
+		WantName string
+	}{
+		{Slug: "vienne", WantSlug: "vienne-france", WantName: "Vienne, France"},                                                          // Test 0: The owner stays plain.
+		{Slug: "vienne-france-q26849", WantSlug: "vienne-isere-france", WantName: "Vienne (Isère), France"},                              // Test 1: The smallest area.
+		{Slug: "rue-de-la-paix", WantSlug: "rue-de-la-paix-paris-france", WantName: "rue de la Paix (Paris), France"},                    // Test 2: A street, owner or not.
+		{Slug: "rue-de-la-paix-france-q23296993", WantSlug: "rue-de-la-paix-rennes-france", WantName: "rue de la Paix (Rennes), France"}, // Test 3: The other.
+		{Slug: "pont-neuf", WantSlug: "pont-neuf-france", WantName: "Pont Neuf, France"},                                                 // Test 4: Both in one town.
+		{Slug: "pont-neuf-station-france", WantSlug: "pont-neuf-station-france", WantName: "Pont Neuf (station), France"},                // Test 5: So the kind.
+		{Slug: "elstree-studios", WantSlug: "elstree-studios-england", WantName: "Elstree Studios, England"},                             // Test 6: Plain by hand.
+		{Slug: "elstree-studios-england-q3501089", WantSlug: "elstree-studios-all-eight-studios-england",
+			WantName: "Elstree Studios (all eight studios), England"}, // Test 7: Words by hand.
+		{Slug: "wernigerode-germany-q32753806", WantSlug: "wernigerode-germany", WantName: "Wernigerode, Germany"}, // Test 8: No page of its own.
+		{Slug: "valencia-california-q7018101", WantSlug: "valencia-california", WantName: "Valencia, California"},  // Test 9: A spot moved.
+		{Slug: "bonn", WantSlug: "bonn-switzerland", WantName: "Bonn, Switzerland"},                                // Test 10: Not described, but the only one.
+		{Slug: "vienne-rennes-france", WantSlug: "vienne-france", WantName: "Vienne, France"},                      // Test 11: The words changed since.
+		{Slug: "vienne-nowhere-france"}, // Test 12: Never an address.
+		{Slug: "rue-de-la-paix-france", WantSlug: "rue-de-la-paix-paris-france", WantName: "rue de la Paix (Paris), France"}, // Test 13: From before the towns.
+	}
+	for testNum, test := range tests {
+		got, found, _ := a.AddressBySlug(test.Slug)
+		if got.Slug != test.WantSlug || got.Name != test.WantName || found != (test.WantSlug != "") {
+			t.Errorf("test %d: %s leads to %q, %q, want %q, %q", testNum, test.Slug, got.Slug, got.Name, test.WantSlug, test.WantName)
+		}
+	}
+	if got := a.AlsoNamed("Q15982"); len(got) != 0 {
+		t.Errorf("Wernigerode also names %v, want nothing", got)
+	}
+	if diff := cmp.Diff([]string{"Q32753806"}, d.insideNamesake()); diff != "" {
+		t.Errorf("inside a namesake mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestSpelledPlain checks an unaccented name goes to the place spelled so,
+// however few its titles and whoever had it, and an accented one to its own.
+func TestSpelledPlain(t *testing.T) {
+	t.Parallel()
+	place := func(item, label, kind string, films int) addressEntry {
+		return addressEntry{Address: Address{Item: item, Label: label, Kind: kind, Films: films}, plain: "name"}
+	}
+	tests := []struct {
+		Name       string
+		Places     []addressEntry
+		WantResult string
+	}{
+		{Name: "accent", Places: []addressEntry{place("Q1", "Mâcon", "town", 90), place("Q2", "Macon", "city", 3)}, WantResult: "Q2"},
+		{Name: "ship", Places: []addressEntry{place("Q1", "Málaga", "city", 9), place("Q2", "Malaga", "ship", 1)}, WantResult: "Q1"},
+		{Name: "all accented", Places: []addressEntry{place("Q1", "Córdoba", "city", 4), place("Q2", "Córdoba", "city", 10)}, WantResult: "Q2"},
+	}
+	for _, test := range tests {
+		slices.SortFunc(test.Places, compareOwners)
+		markOwners(test.Places, map[string]string{"name": "Q1"})
+		if got := test.Places[0].Item; got != test.WantResult {
+			t.Errorf("%s: owner = %s, want %s", test.Name, got, test.WantResult)
+		}
+	}
+	d := &atlasData{Spots: []atlasSpot{
+		{Label: "Macon", Within: []string{"Q1", "Q30"}, Kind: "city"}, {Label: "Mâcon", Within: []string{"Q2", "Q142"}, Kind: "town"},
+	}, Films: []atlasFilm{{Title: "A", IMDBID: "tt1", Spots: []int32{0, 1}}}}
+	d.index()
+	for name, want := range map[string]string{"Macon": "Q1", "macon": "Q1", "Mâcon": "Q2", "mâcon": "Q2", "Máçon": "Q1", "Lyon": ""} {
+		if got := d.addresses.owner(name); got != want {
+			t.Errorf("%s means %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestMarkBare checks only a spot inside its namesake that has no description
+// is marked, and that a failed lookup keeps the last marks.
+func TestMarkBare(t *testing.T) {
+	t.Parallel()
+	world := func() *atlasData {
+		return &atlasData{Spots: []atlasSpot{
+			{Label: "Leeds", Within: []string{"Q1"}}, {Label: "Leeds", Within: []string{"Q2", "Q1"}},
+			{Label: "Leeds", Within: []string{"Q3", "Q1"}}, {Label: "Dover", Within: []string{"Q4"}},
+		}}
+	}
+	marks := func(d *atlasData) []string {
+		var out []string
+		for _, s := range d.Spots {
+			if s.Bare {
+				out = append(out, s.Within[0])
+			}
+		}
+		return out
+	}
+	status, asked := http.StatusOK, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.FormValue("query")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"results":{"bindings":[{"item":{"value":"http://www.wikidata.org/entity/Q3"}}]}}`))
+	}))
+	defer srv.Close()
+	a := NewAtlas(New(WithEndpoint(srv.URL)))
+	first := world()
+	if err := a.markBare(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"Q3"}, marks(first)); diff != "" {
+		t.Errorf("marks mismatch (-want +got):\n%s", diff)
+	}
+	if !strings.Contains(asked, "wd:Q2 wd:Q3 }") {
+		t.Errorf("asked %q, want the two places inside another", asked)
+	}
+	a.swap(first)
+	status = http.StatusInternalServerError
+	second := world()
+	if err := a.markBare(t.Context(), second); err == nil {
+		t.Error("a failed lookup gives no error")
+	}
+	if diff := cmp.Diff([]string{"Q3"}, marks(second)); diff != "" {
+		t.Errorf("marks after a failure mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestMovedSpot checks a title recorded at a spot by mistake counts at the
+// place it was shot at, and that nothing else moves.
+func TestMovedSpot(t *testing.T) {
+	t.Parallel()
+	p := newAtlasPulls()
+	feed(t, p, "films",
+		map[string]string{"film": "Q1", "imdb": "tt11252248", "links": "5", "spot": "Q7018101"},
+		map[string]string{"film": "Q2", "imdb": "tt0379786", "links": "9", "spot": "Q1319893"},
+	)
+	feed(t, p, "film labels",
+		map[string]string{"film": "Q1", "filmLabel": "Dog"}, map[string]string{"film": "Q2", "filmLabel": "Serenity"})
+	feed(t, p, "spot labels",
+		map[string]string{"spot": "Q7018101", "spotLabel": "Valencia"}, map[string]string{"spot": "Q1319893", "spotLabel": "Valencia"})
+	data := assembleAtlas(time.Unix(0, 0), p, nil, nil, nil)
+	data.index()
+	if got := data.filmsAt([]string{"Q1319893"}); len(got) != 2 || len(data.Spots) != 1 {
+		t.Errorf("Valencia lists %+v in %d spots, want both titles in one", got, len(data.Spots))
 	}
 }

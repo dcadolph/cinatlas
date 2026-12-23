@@ -177,6 +177,10 @@ func (a *Atlas) mainPlace(ctx context.Context, data *atlasData, place string) ([
 	if len(filmed) == 0 {
 		return ids, nil, nil
 	}
+	// A place with no page of its own does not take a name from one that has.
+	if slices.ContainsFunc(filmed, data.addresses.hasPage) {
+		filmed = slices.DeleteFunc(filmed, func(id string) bool { return !data.addresses.hasPage(id) })
+	}
 	if len(filmed) == 1 {
 		return filmed, nil, nil
 	}

@@ -501,6 +501,9 @@ type atlasSpot struct {
 	// Kind is the plain word for what the spot is, such as "city" or "ship",
 	// empty when unknown.
 	Kind string `json:"k,omitempty"`
+	// Bare marks a spot inside another of its name that Wikidata does not
+	// describe in English.
+	Bare bool `json:"b,omitempty"`
 }
 
 // atlasPoint is a latitude and a longitude in decimal degrees.
@@ -842,6 +845,9 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 	log.Info("atlas pairs decided", "unconfirmed", len(data.Unconfirmed),
 		"dropped_wrong", dropped[DropWrong],
 		"dropped_animated", dropped[DropAnimated])
+	if err := a.markBare(ctx, data); err != nil {
+		log.Warn("atlas place descriptions failed: going on with the last ones", "err", err)
+	}
 	if last := a.loaded(); last != nil {
 		data.Owners = last.addresses.owners(false)
 	}
@@ -981,6 +987,9 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 		why := cmp.Or(drops[pairKey(film, spot)], row.doubt)
 		if p.countryOnly[pairKey(film, spot)] && (why == "" || why == DropSet) {
 			why = DropCountry
+		}
+		if to := movedSpots[spot]; p.spotLabels[to] != "" {
+			spot = to
 		}
 		switch {
 		case placeIn(spot, p.ancestry[spot], wrong[imdbID]):
