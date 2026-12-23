@@ -24,15 +24,15 @@ func TestHandlePlaceFilms(t *testing.T) {
 		{ // Test 0: The first page keys a film by id and a series with "tv".
 			Path: "/place/films?q=los+angeles", WantStatus: http.StatusOK,
 			WantResult: placeFilmsAnswer{Total: 30, Films: []placeFilm{
-				{Key: "1", Link: "/movie?id=1", Title: "Heat", Year: 1995,
+				{Key: "1", Link: "/movie/1-heat", Title: "Heat", Year: 1995,
 					Poster: "https://image.tmdb.org/t/p/w342/heat.jpg"},
-				{Key: "tv77", Link: "/tv?id=77", Title: "Night Shift", Year: 2010},
+				{Key: "tv77", Link: "/tv/77-night-shift", Title: "Night Shift", Year: 2010},
 			}},
 		},
 		{ // Test 1: A later page.
 			Path: "/place/films?q=los+angeles&offset=24", WantStatus: http.StatusOK,
 			WantResult: placeFilmsAnswer{Total: 30, Films: []placeFilm{
-				{Key: "2", Link: "/movie?id=2", Title: "Deep Cut", Year: 1962},
+				{Key: "2", Link: "/movie/2-deep-cut", Title: "Deep Cut", Year: 1962},
 			}},
 		},
 		{ // Test 2: A place with nothing filmed answers an empty page.
@@ -45,7 +45,7 @@ func TestHandlePlaceFilms(t *testing.T) {
 		{ // Test 4: An offset deep into a long list is accepted.
 			Path: "/place/films?q=los+angeles&offset=1200", WantStatus: http.StatusOK,
 			WantResult: placeFilmsAnswer{Total: 30, Films: []placeFilm{
-				{Key: "2", Link: "/movie?id=2", Title: "Deep Cut", Year: 1962},
+				{Key: "2", Link: "/movie/2-deep-cut", Title: "Deep Cut", Year: 1962},
 			}},
 		},
 		{ // Test 5: A negative offset.

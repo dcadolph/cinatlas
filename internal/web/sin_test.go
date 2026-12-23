@@ -119,7 +119,7 @@ func TestSinLeaveClears(t *testing.T) {
 	for _, page := range []struct {
 		Site *httptest.Server
 		Path string
-	}{{Site: site, Path: "/"}, {Site: site, Path: "/movie?id=1"}, {Site: site, Path: "/globe?id=1"}, {Site: sinSite, Path: "/sin"}} {
+	}{{Site: site, Path: "/"}, {Site: site, Path: "/movie/1-heat"}, {Site: site, Path: "/globe?id=1"}, {Site: sinSite, Path: "/sin"}} {
 		_, body := fetch(t, page.Site, page.Path)
 		for _, want := range []string{`sessionStorage.removeItem("cinatlas.sin")`, `localStorage.removeItem("cinatlas.sin18")`} {
 			if !strings.Contains(body, want) {

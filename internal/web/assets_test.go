@@ -94,7 +94,7 @@ func TestPagesUseVersionedAssets(t *testing.T) {
 		Site *httptest.Server
 		Path string
 	}{
-		{Site: site, Path: "/"}, {Site: site, Path: "/movie?id=1"}, {Site: site, Path: "/find"},
+		{Site: site, Path: "/"}, {Site: site, Path: "/movie/1-heat"}, {Site: site, Path: "/find"},
 		{Site: site, Path: "/fit"}, {Site: site, Path: "/globe?id=1"}, {Site: site, Path: "/doubles"},
 		{Site: sinSite, Path: "/sin"},
 	}

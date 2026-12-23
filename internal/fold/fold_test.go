@@ -2,6 +2,7 @@ package fold
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -36,5 +37,24 @@ func TestName(t *testing.T) {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestSlug checks names become short plain addresses.
+func TestSlug(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In, WantResult string
+	}{
+		{In: "V for Vendetta", WantResult: "v-for-vendetta"},                                                // Test 0: Plain words.
+		{In: "Amélie: Montmartre's", WantResult: "amelie-montmartres"},                                      // Test 1: Accents and marks.
+		{In: "千と千尋の神隠し"},                                                                                    // Test 2: No plain letters.
+		{In: "北京 2008", WantResult: "2008"},                                                                 // Test 3: Some plain letters.
+		{In: strings.Repeat("word ", 40), WantResult: strings.TrimSuffix(strings.Repeat("word-", 16), "-")}, // Test 4: Long.
+	}
+	for testNum, test := range tests {
+		if got := Slug(test.In); got != test.WantResult {
+			t.Errorf("test %d: Slug(%q) = %q, want %q", testNum, test.In, got, test.WantResult)
+		}
 	}
 }

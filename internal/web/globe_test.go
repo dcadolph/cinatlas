@@ -283,7 +283,7 @@ func TestMoviePageSkipsCacheWhenPartial(t *testing.T) {
 			server := newTestServer(t)
 			server.locator = testAtlas{calls: new(atomic.Int32), partial: test.Partial}
 			rec := httptest.NewRecorder()
-			server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/movie?id=1", nil))
+			server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/movie/1-heat", nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 			}

@@ -257,7 +257,7 @@
     {{if .Results}}
     <div class="shelf">
       {{range .Results}}
-      <a class="shelf-card" href="/movie?id={{.Movie.TMDBID}}">
+      <a class="shelf-card" href="{{.Movie.Path}}">
         <span class="shelf-art">{{if .Movie.PosterURL}}<img src="{{.Movie.PosterURL}}" alt="" loading="lazy">{{else}}<span class="art-empty"></span>{{end}}</span>
         <span class="shelf-title">{{.Movie.Title}}</span>
         <span class="shelf-sub">{{if .Movie.Year}}{{.Movie.Year}}{{end}}

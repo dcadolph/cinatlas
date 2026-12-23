@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/dcadolph/cinatlas/internal/fold"
 )
 
 // MediaTV marks a title as a television series. Films leave Media empty.
@@ -109,9 +111,19 @@ func (m Movie) IsTV() bool {
 // Path returns the site path of the title's page.
 func (m Movie) Path() string {
 	if m.IsTV() {
-		return "/tv?id=" + strconv.Itoa(m.TMDBID)
+		return titlePath("/tv/", m.TMDBID, m.Title)
 	}
-	return "/movie?id=" + strconv.Itoa(m.TMDBID)
+	return titlePath("/movie/", m.TMDBID, m.Title)
+}
+
+// titlePath returns the address of a title's page under dir: its id, then
+// its name for people to read. The id alone finds the page.
+func titlePath(dir string, id int, name string) string {
+	path := dir + strconv.Itoa(id)
+	if slug := fold.Slug(name); slug != "" {
+		path += "-" + slug
+	}
+	return path
 }
 
 // GlobePath returns the site path of the title's globe.
@@ -225,9 +237,9 @@ func (c Credit) Path() string {
 	}
 	switch c.Kind {
 	case "movie":
-		return "/movie?id=" + strconv.Itoa(c.TMDBID)
+		return titlePath("/movie/", c.TMDBID, c.Title)
 	case MediaTV:
-		return "/tv?id=" + strconv.Itoa(c.TMDBID)
+		return titlePath("/tv/", c.TMDBID, c.Title)
 	default:
 		return ""
 	}

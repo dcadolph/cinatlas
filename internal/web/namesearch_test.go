@@ -167,11 +167,11 @@ func TestSearchShowsPersonFilms(t *testing.T) {
 	}{{ // Test 0: A name search shows the person's film row.
 		Path: "/search?q=michael+mann",
 		WantPresent: []string{
-			`class="search-section person-hit"`, `class="rail"`, `href="/movie?id=1"`,
+			`class="search-section person-hit"`, `class="rail"`, `href="/movie/1-heat"`,
 			"All Michael Mann films", `data-section="Titles with Michael Mann"`,
 		},
 		WantAbsent: []string{`data-section="people"`, "’s films"},
-		WantRowIn:  []string{"/movie?id=1", "/tv?id=77"},
+		WantRowIn:  []string{"/movie/1-heat", "/tv/77-night-shift"},
 	}, { // Test 1: A title search keeps the plain shelves.
 		Path:        "/search?q=heat",
 		WantPresent: []string{`data-section="Movies"`, `data-section="people"`},

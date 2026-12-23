@@ -232,9 +232,9 @@ func TestTitlePaths(t *testing.T) {
 		WantPath  string
 		WantGlobe string
 	}{{ // Test 0: A film.
-		In: Movie{TMDBID: 949}, WantPath: "/movie?id=949", WantGlobe: "/globe?id=949",
+		In: Movie{TMDBID: 949, Title: "Heat"}, WantPath: "/movie/949-heat", WantGlobe: "/globe?id=949",
 	}, { // Test 1: A series.
-		In: Movie{TMDBID: 1396, Media: MediaTV}, WantPath: "/tv?id=1396", WantGlobe: "/globe?tv=1396",
+		In: Movie{TMDBID: 1396, Media: MediaTV}, WantPath: "/tv/1396", WantGlobe: "/globe?tv=1396",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -289,9 +289,9 @@ func TestCreditPath(t *testing.T) {
 		In         Credit
 		WantResult string
 	}{{ // Test 0: A film credit.
-		In: Credit{TMDBID: 1, Kind: "movie"}, WantResult: "/movie?id=1",
+		In: Credit{TMDBID: 1, Kind: "movie", Title: "Heat"}, WantResult: "/movie/1-heat",
 	}, { // Test 1: A series credit.
-		In: Credit{TMDBID: 2, Kind: MediaTV}, WantResult: "/tv?id=2",
+		In: Credit{TMDBID: 2, Kind: MediaTV}, WantResult: "/tv/2",
 	}, { // Test 2: No id.
 		In: Credit{Kind: "movie"}, WantResult: "",
 	}, { // Test 3: Unknown medium.

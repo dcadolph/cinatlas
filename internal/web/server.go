@@ -206,7 +206,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /movie", s.handleMovie)
+	mux.HandleFunc("GET /movie/{title}", s.handleMovie)
 	mux.HandleFunc("GET /tv", s.handleShow)
+	mux.HandleFunc("GET /tv/{title}", s.handleShow)
 	mux.HandleFunc("GET /person", s.handlePerson)
 	mux.HandleFunc("GET /place", s.handlePlace)
 	mux.HandleFunc("GET /place/films", s.handlePlaceFilms)
@@ -636,17 +638,11 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	var ok bool
 	if imdbID := strings.TrimSpace(r.URL.Query().Get("imdb")); media == "" && imdbID != "" {
 		// An IMDB id is what Wikidata records, so links from the doubles page
-		// carry one. It can name a series as well as a film, and a series id
-		// fetched as a movie would load an unrelated film, so a series is sent
-		// to its own page. The redirect is temporary because TMDB can remap ids.
-		var found *model.Movie
-		found, ok = s.findIMDB(ctx, imdbID, &data)
-		if ok && found.IsTV() {
+		// carry one. It can name a series as well as a film. The redirect is
+		// temporary because TMDB can remap ids.
+		if found, ok := s.findIMDB(ctx, imdbID, &data); ok {
 			http.Redirect(w, r, found.Path(), http.StatusFound)
 			return
-		}
-		if ok {
-			id = found.TMDBID
 		}
 	} else {
 		id, ok = resolve(ctx, r, &data)
@@ -665,6 +661,12 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 		s.log.Error("title fetch failed", "media", media, "id", id, "err", err)
 		data.Error = "That title could not be loaded. Try again."
 		s.render(w, http.StatusBadGateway, "index.html", data)
+		return
+	}
+	// A search that landed here keeps its address, so its other matches show.
+	if path := title.Path(); titleID(r) != "" && r.URL.Path != path {
+		w.Header().Set("Cache-Control", staticMaxAge)
+		http.Redirect(w, r, path, http.StatusMovedPermanently)
 		return
 	}
 	partial := s.attachPlaces(ctx, title)
@@ -724,10 +726,20 @@ func documentary(genres []string) bool {
 	return slices.Contains(genres, "Documentary")
 }
 
-// resolveShowID picks the series id from the id parameter or the top search
+// titleID returns the title id a request names, in its path ahead of the
+// title's name or in the older id parameter, or "" when it names none.
+func titleID(r *http.Request) string {
+	if title := r.PathValue("title"); title != "" {
+		id, _, _ := strings.Cut(title, "-")
+		return id
+	}
+	return r.URL.Query().Get("id")
+}
+
+// resolveShowID picks the series id from the address or the top search
 // match, filling alternates and the error message as it goes.
 func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
-	if idStr := r.URL.Query().Get("id"); idStr != "" {
+	if idStr := titleID(r); idStr != "" {
 		id, err := strconv.Atoi(idStr)
 		if err != nil || id <= 0 {
 			data.Error = "That link looks malformed."
@@ -768,12 +780,12 @@ func (s *Server) findIMDB(ctx context.Context, imdbID string, data *pageData) (*
 	return found, true
 }
 
-// resolveMovieID picks the movie id from the id parameter or the top search
+// resolveMovieID picks the movie id from the address or the top search
 // match, filling alternates and the error message as it goes.
 func (s *Server) resolveMovieID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
-	if idStr := r.URL.Query().Get("id"); idStr != "" {
+	if idStr := titleID(r); idStr != "" {
 		id, err := strconv.Atoi(idStr)
-		if err != nil {
+		if err != nil || id <= 0 {
 			data.Error = "That link looks malformed."
 			return 0, false
 		}

@@ -155,7 +155,7 @@
       <div class="shelf">
         {{range .Results}}
         <div class="sin-card">
-          <a class="shelf-card" href="/movie?id={{.Movie.TMDBID}}" title="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}}">
+          <a class="shelf-card" href="{{.Movie.Path}}" title="{{.Movie.Title}}{{if .Movie.Year}} ({{.Movie.Year}}){{end}}">
             <div class="shelf-art">
               {{if .Movie.PosterURL}}
               <img src="{{.Movie.PosterURL}}" alt="{{.Movie.Title}}" loading="lazy">

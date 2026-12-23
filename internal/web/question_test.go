@@ -92,7 +92,7 @@ func TestSearchAnswersQuestions(t *testing.T) {
 	}, { // Test 2: A career question goes to the person's globe.
 		In: "where has Michael Mann filmed", WantLocation: "/globe?q=Michael+Mann",
 	}, { // Test 3: A title question lands on the film itself.
-		In: "where was Heat filmed", WantLocation: "/movie?id=1",
+		In: "where was Heat filmed", WantLocation: "/movie/1-heat",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

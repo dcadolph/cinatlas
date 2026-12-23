@@ -321,7 +321,7 @@ func TestPages(t *testing.T) {
 			"https://watch.example/us", "/static/prefs.js",
 		},
 	}, { // Test 2: Movie page by id skips search.
-		Path: "/movie?id=1", WantStatus: http.StatusOK,
+		Path: "/movie/1-heat", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"Heat", "Al Pacino", "<h2>Stand-ins</h2>", "On screen this is <strong>Chicago</strong>. The camera was really here:",
 			"Toronto <em>701 km away</em>", "with lines to where the story is set", "See it on the globe", "/globe?id=1",
@@ -331,7 +331,7 @@ func TestPages(t *testing.T) {
 		// links and sort and decade controls.
 		Path: "/person?q=mann", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Michael Mann", "Directing", "Heat", "/movie?id=1", "Director",
+			"Michael Mann", "Directing", "Heat", "/movie/1-heat", "Director",
 			"image.tmdb.org/t/p/w342/heat.jpg", "year-badge",
 			"Most famous", "All decades", "1990s",
 		},
@@ -348,15 +348,15 @@ func TestPages(t *testing.T) {
 		Path: "/globe?id=1", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"maplibre-gl", "Los Angeles", "Venice Beach",
-			"back to the film", "/movie?id=1",
+			"back to the film", "/movie/1-heat",
 			`"played":"Chicago"`, `id="movie-standins"`, `"km":701`,
 			"Where the camera was", "Where the story is set",
 		},
 	}, { // Test 8: Place page renders the shelf, pagination, and controls.
 		Path: "/place?q=los+angeles", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Filmed here", "los angeles", "Heat", "/movie?id=1",
-			"Night Shift", "/tv?id=77", "30 films", "Page 1 of 2", "page=2", "Next",
+			"Filmed here", "los angeles", "Heat", "/movie/1-heat",
+			"Night Shift", "/tv/77-night-shift", "30 films", "Page 1 of 2", "page=2", "Next",
 			"https://upload.wikimedia.org/la.jpg", "Photo by A Photographer, CC BY-SA 4.0",
 			"https://commons.wikimedia.org/wiki/File:LA.jpg", "Only what I can stream",
 			"Most famous", "Title A to Z", "1990s", "1960s",
@@ -381,36 +381,36 @@ func TestPages(t *testing.T) {
 	}, { // Test 10: Unified search renders movies, people, and the place shelf.
 		Path: "/search?q=heat", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Movies", "Heat", "/movie?id=1",
+			"Movies", "Heat", "/movie/1-heat",
 			"People", "Michael Mann", "/person?id=5",
 			"Filmed at", "filmed-here page",
 		},
 	}, { // Test 10b: Unified search lists series in their own shelf, linked
 		// to series pages.
 		Path: "/search?q=heat", WantStatus: http.StatusOK,
-		WantContains: []string{"Series", "Night Shift", `href="/tv?id=77"`},
+		WantContains: []string{"Series", "Night Shift", `href="/tv/77-night-shift"`},
 	}, { // Test 10c: A series page renders the run, counts, network,
 		// creators, cast, availability, similar series, and its globe.
-		Path: "/tv?id=77", WantStatus: http.StatusOK,
+		Path: "/tv/77-night-shift", WantStatus: http.StatusOK,
 		WantContains: []string{
 			"Night Shift", "2010–2014", "The full run", "4 seasons", "40 episodes", "FX",
 			"Created by", "Ann Writer", "Lead Actor", "The Lead",
 			`data-media="tv"`, `data-provider="Hulu"`, "https://watch.example/tv",
-			"Day Shift", `href="/tv?id=78"`, "/globe?tv=77",
+			"Day Shift", `href="/tv/78-day-shift"`, "/globe?tv=77",
 			"Find the trailer on YouTube", "search_query=Night%20Shift+2010+series+trailer",
 		},
 	}, { // Test 10d: A series search resolves the top match and offers others.
 		Path: "/tv?q=night+shift", WantStatus: http.StatusOK,
-		WantContains: []string{"Night Shift", "Not the one?", `href="/tv?id=79"`},
+		WantContains: []string{"Night Shift", "Not the one?", `href="/tv/79-night-shift-again"`},
 	}, { // Test 10e: A series missing upstream is a 404, not a gateway error.
 		Path: "/tv?id=404", WantStatus: http.StatusNotFound,
 		WantContains: []string{"That title is not in the database."},
 	}, { // Test 10f: A person's series credit links to the series page.
 		Path: "/person?id=5", WantStatus: http.StatusOK,
-		WantContains: []string{`href="/tv?id=77"`, "Night Shift"},
+		WantContains: []string{`href="/tv/77-night-shift"`, "Night Shift"},
 	}, { // Test 10g: A series globe links back to the series.
 		Path: "/globe?tv=77", WantStatus: http.StatusOK,
-		WantContains: []string{"Night Shift", "back to the series", "/tv?id=77"},
+		WantContains: []string{"Night Shift", "back to the series", "/tv/77-night-shift"},
 	}, { // Test 10h: Filters that match nothing say so and offer a way back.
 		Path: "/person?id=5&decade=1950&sort=newest", WantStatus: http.StatusOK,
 		WantContains: []string{"The work", "Nothing in Michael Mann", `href="/person?id=5&amp;sort=newest"`},
@@ -484,10 +484,10 @@ func TestMovieByIMDB(t *testing.T) {
 		WantStatus   int
 		WantLocation string
 		WantContains string
-	}{{ // Test 0: A film id renders the film.
-		IMDB: "tt0113277", WantStatus: http.StatusOK, WantContains: "A heist crew and a detective collide.",
+	}{{ // Test 0: A film id redirects to the film's page.
+		IMDB: "tt0113277", WantStatus: http.StatusFound, WantLocation: "/movie/1-heat",
 	}, { // Test 1: A series id redirects to the series page.
-		IMDB: "tt7777777", WantStatus: http.StatusFound, WantLocation: "/tv?id=77",
+		IMDB: "tt7777777", WantStatus: http.StatusFound, WantLocation: "/tv/77-night-shift",
 	}, { // Test 2: An unknown id says so.
 		IMDB: "tt0000001", WantStatus: http.StatusNotFound, WantContains: "not in the database under that id",
 	}}
@@ -504,6 +504,37 @@ func TestMovieByIMDB(t *testing.T) {
 			}
 			if !strings.Contains(rec.Body.String(), test.WantContains) {
 				t.Errorf("body lacks %q", test.WantContains)
+			}
+		})
+	}
+}
+
+// TestTitleRedirects checks every older or misspelled address of a title
+// leads to the one it has now.
+func TestTitleRedirects(t *testing.T) {
+	t.Parallel()
+	routes := newTestServer(t).Routes()
+	tests := []struct {
+		Path         string
+		WantStatus   int
+		WantLocation string
+	}{
+		{Path: "/movie/1-heat", WantStatus: http.StatusOK},                                               // Test 0: The address.
+		{Path: "/movie?id=1", WantStatus: http.StatusMovedPermanently, WantLocation: "/movie/1-heat"},    // Test 1: The older form.
+		{Path: "/movie/1", WantStatus: http.StatusMovedPermanently, WantLocation: "/movie/1-heat"},       // Test 2: No name.
+		{Path: "/movie/1-cold", WantStatus: http.StatusMovedPermanently, WantLocation: "/movie/1-heat"},  // Test 3: Another name.
+		{Path: "/tv?id=77", WantStatus: http.StatusMovedPermanently, WantLocation: "/tv/77-night-shift"}, // Test 4: A series.
+		{Path: "/movie?q=heat", WantStatus: http.StatusOK},                                               // Test 5: A search stays.
+		{Path: "/movie/heat", WantStatus: http.StatusNotFound},                                           // Test 6: No id.
+		{Path: "/tv/-5", WantStatus: http.StatusNotFound},                                                // Test 7: An empty id.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, test.Path, nil))
+			if got := rec.Header().Get("Location"); rec.Code != test.WantStatus || got != test.WantLocation {
+				t.Errorf("GET %s = %d to %q, want %d to %q", test.Path, rec.Code, got, test.WantStatus, test.WantLocation)
 			}
 		})
 	}
@@ -731,7 +762,7 @@ func TestTitlePageProvenOnly(t *testing.T) {
 	s.stands = testStands(t, standins.Data{})
 	site := httptest.NewServer(s.Routes())
 	t.Cleanup(site.Close)
-	_, body := fetch(t, site, "/movie?id=1")
+	_, body := fetch(t, site, "/movie/1-heat")
 	for _, none := range []string{"Stand-ins</h2>", "really here", "with lines to where"} {
 		if strings.Contains(body, none) {
 			t.Errorf("title page says %q with nothing proven", none)

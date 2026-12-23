@@ -104,15 +104,15 @@ func TestSearchShowAndRecommendations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchShow: %v", err)
 	}
-	if len(found) != 1 || found[0].Path() != "/tv?id=1396" || found[0].Year != 2008 {
-		t.Errorf("SearchShow = %+v, want one series at /tv?id=1396 from 2008", found)
+	if len(found) != 1 || found[0].Path() != "/tv/1396-breaking-bad" || found[0].Year != 2008 {
+		t.Errorf("SearchShow = %+v, want one series at /tv/1396-breaking-bad from 2008", found)
 	}
 	recs, err := c.ShowRecommendations(context.Background(), 1396)
 	if err != nil {
 		t.Fatalf("ShowRecommendations: %v", err)
 	}
-	if len(recs) != 1 || recs[0].Path() != "/tv?id=60059" {
-		t.Errorf("ShowRecommendations = %+v, want one series at /tv?id=60059", recs)
+	if len(recs) != 1 || recs[0].Path() != "/tv/60059-better-call-saul" {
+		t.Errorf("ShowRecommendations = %+v, want one series at /tv/60059-better-call-saul", recs)
 	}
 }
 
