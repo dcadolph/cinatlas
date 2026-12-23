@@ -312,6 +312,12 @@ type Atlas struct {
 	// pullWaits are the waits before each new try of one failed pull, a field
 	// so tests can shorten them.
 	pullWaits []time.Duration
+	// spareMemory returns the machine's spare memory in bytes, and false when
+	// unknown, a field so tests can replace it.
+	spareMemory func() (int64, bool)
+	// memoryEvery is how often a refresh reads spareMemory, a field so tests
+	// can shorten it.
+	memoryEvery time.Duration
 	// backer checks doubtful places against articles. Without one, a doubtful
 	// place with an article stays in.
 	backer Backer
@@ -401,6 +407,9 @@ func NewAtlas(client *HTTPClient, opts ...AtlasOption) *Atlas {
 		retryMax:    atlasRetryMax,
 		retryLoaded: atlasRetryLoaded,
 		pullWaits:   []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute},
+
+		spareMemory: machineSpare,
+		memoryEvery: memoryEvery,
 	}
 	for _, opt := range opts {
 		opt(a)
@@ -805,9 +814,24 @@ func (a *Atlas) swap(data *atlasData) {
 }
 
 // Refresh pulls a fresh copy, installs it, and saves it. On any failure the
-// copy already loaded stays in use. The pulls run one after another: run
-// together they slowed each other toward Wikidata's time limit.
+// copy already loaded stays in use, and with one loaded a machine short of
+// memory is a failure.
 func (a *Atlas) Refresh(ctx context.Context) error {
+	if a.loaded() == nil {
+		return a.refresh(ctx)
+	}
+	ctx, stop := a.watchMemory(ctx)
+	defer stop()
+	err := a.refresh(ctx)
+	if cause := context.Cause(ctx); err != nil && errors.Is(cause, ErrLowMemory) {
+		return cause
+	}
+	return err
+}
+
+// refresh does the work of Refresh. The pulls run one after another: run
+// together they slowed each other toward Wikidata's time limit.
+func (a *Atlas) refresh(ctx context.Context) error {
 	p := newAtlasPulls()
 	log := logutil.FromContext(ctx)
 	for _, pull := range atlasPullList() {
@@ -828,6 +852,10 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		p.spotKinds = a.lastKinds()
 	}
 	drops := a.decideDrops(ctx, p)
+	// Articles left unread at the end of ctx would let doubtful places in.
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("atlas article check: %w", err)
+	}
 	shot, err := a.addShotIn(p, drops)
 	if err != nil {
 		return fmt.Errorf("atlas: %w", err)
@@ -852,6 +880,9 @@ func (a *Atlas) Refresh(ctx context.Context) error {
 		data.Owners = last.addresses.owners(false)
 	}
 	data.index()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("atlas: %w", err)
+	}
 	a.swap(data)
 	return a.save(data)
 }

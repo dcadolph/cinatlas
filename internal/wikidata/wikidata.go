@@ -21,6 +21,10 @@ import (
 // ErrRequest reports a failed or non-success query.
 var ErrRequest = errors.New("wikidata: request failed")
 
+// ErrLowMemory indicates a refresh stopped because the machine had too little
+// memory left.
+var ErrLowMemory = errors.New("wikidata: low on memory")
+
 // defaultEndpoint is the Wikidata SPARQL query service.
 const defaultEndpoint = "https://query.wikidata.org/sparql"
 
