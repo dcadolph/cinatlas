@@ -239,10 +239,9 @@ func TestGlobePinsCacheControl(t *testing.T) {
 func TestResolveCreditPinsSharesLookups(t *testing.T) {
 	t.Parallel()
 	atlas := testAtlas{release: make(chan struct{}), calls: new(atomic.Int32)}
-	t.Cleanup(func() { close(atlas.release) })
 	server := newTestServer(t)
 	server.locator = atlas
-	server.pinsBudget = 50 * time.Millisecond
+	server.pinsBudget = 30 * time.Second
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Add(1)
@@ -251,6 +250,12 @@ func TestResolveCreditPinsSharesLookups(t *testing.T) {
 			server.resolveCreditPins(t.Context(), testGlobeCredits())
 		}()
 	}
+	// The first lookup is held open while the other globes ask for the title.
+	for start := time.Now(); atlas.calls.Load() == 0 && time.Since(start) < 20*time.Second; {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(atlas.release)
 	wg.Wait()
 	// The fake TMDB gives both test titles one IMDB id, so three globes at
 	// once share a single lookup, where each used to start its own.
