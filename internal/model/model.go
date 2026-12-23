@@ -310,6 +310,9 @@ type StandIn struct {
 	KM float64 `json:"km"`
 	// Article links the article that says so.
 	Article string `json:"article,omitempty"`
+	// Leads marks a stand-in that may sum the title up: a main setting, mostly
+	// shot there.
+	Leads bool `json:"leads,omitempty"`
 }
 
 // Disguise is one place of a title's story and every place that played it.
@@ -335,6 +338,16 @@ func (m Movie) Disguises() []Disguise {
 		out[i].Shots = append(out[i].Shots, st)
 	}
 	return out
+}
+
+// Lead returns the disguise that may sum the title up, with only the filming
+// places marked to lead, and reports whether there is one.
+func (m Movie) Lead() (Disguise, bool) {
+	m.StandIns = slices.DeleteFunc(slices.Clone(m.StandIns), func(st StandIn) bool { return !st.Leads })
+	if faked := m.Disguises(); len(faked) > 0 {
+		return faked[0], true
+	}
+	return Disguise{}, false
 }
 
 // Access kinds rank how a service offers a title, cheapest for the viewer

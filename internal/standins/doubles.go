@@ -169,7 +169,7 @@ func (s *Set) Attach(movie *model.Movie) {
 		}
 		played := model.ResolvedLocation(p.StoryPlace.Name, "wikipedia", p.StoryPlace.Lat, p.StoryPlace.Lon)
 		played.Item = p.Story
-		movie.StandIns = append(movie.StandIns, model.StandIn{Shot: shot, Played: played, KM: p.KM, Article: p.Article})
+		movie.StandIns = append(movie.StandIns, model.StandIn{Shot: shot, Played: played, KM: p.KM, Article: p.Article, Leads: p.Leads})
 	}
 }
 

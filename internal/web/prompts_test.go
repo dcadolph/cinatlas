@@ -321,7 +321,7 @@ func TestEncodePromptPools(t *testing.T) {
 			Article: "https://en.wikipedia.org/wiki/Drake_%26_Josh"}},
 		Includes: []placeInclude{{Place: "Tunis", Items: []string{"Q179570", "Q504661"}, Reason: "Filed nearby."}},
 		ProvenStandIns: []provenStandIn{{Title: "tt0319343", Place: "Q24639", Story: "Q60",
-			Reason: `Vancouver played "New York".`, Article: "https://en.wikipedia.org/wiki/Elf_(film)"}},
+			Reason: `Vancouver played "New York".`, Article: "https://en.wikipedia.org/wiki/Elf_(film)", StoryName: "Coast City (fictional)"}},
 		ExplicitExclude: []explicitExclude{{Title: "tt0114436", Reason: `Rated "NC-17".`}},
 	}
 	got, err := parsePromptPools(encodePromptPools(want))
@@ -528,11 +528,12 @@ func TestKeepHandLists(t *testing.T) {
 	t.Parallel()
 	built := promptPools{Title: []promptEntry{{Name: "Heat"}}, WrongPairs: []wrongPair{{Title: "tt1"}}}
 	current := promptPools{
-		Title:           []promptEntry{{Name: "Fargo"}},
-		WrongPairs:      []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: "x"}},
-		ConfirmedPairs:  []confirmedPair{{Title: "tt0053125", Place: "Q18438", Reason: "x", Article: "a"}},
-		Includes:        []placeInclude{{Place: "Tunis", Items: []string{"Q179570"}, Reason: "x"}},
-		ProvenStandIns:  []provenStandIn{{Title: "tt0319343", Place: "Q24639", Story: "Q60", Reason: "x", Article: "a"}},
+		Title:          []promptEntry{{Name: "Fargo"}},
+		WrongPairs:     []wrongPair{{Title: "tt0972534", Place: "Q5083", Reason: "x"}},
+		ConfirmedPairs: []confirmedPair{{Title: "tt0053125", Place: "Q18438", Reason: "x", Article: "a"}},
+		Includes:       []placeInclude{{Place: "Tunis", Items: []string{"Q179570"}, Reason: "x"}},
+		ProvenStandIns: []provenStandIn{{Title: "tt0319343", Place: "Q24639", Story: "Q60", Reason: "x", Article: "a",
+			Leads: true, StoryName: "Coast City (fictional)"}},
 		ExplicitExclude: []explicitExclude{{Title: "tt0114436", Reason: "x"}},
 	}
 	want := promptPools{

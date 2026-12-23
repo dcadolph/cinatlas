@@ -324,10 +324,21 @@ func encodePromptPools(pools promptPools) []byte {
 	b.WriteString("# pairs to read in review.tsv. Read and turned down: Killers (Georgia did not play Nice,\n")
 	b.WriteString("# Villefranche-sur-Mer did), Deutschland 83 (East Berlin was in East Germany), and Love\n")
 	b.WriteString("# Happens (shot in Seattle too). Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("# leads marks a pair that may sum the title up on its page, link picture, and Share\n")
+	b.WriteString("# text: the story place is a main setting, mostly shot at the filming place. Leave it\n")
+	b.WriteString("# out when unsure, and for one building or one scene. story_name is shown for a\n")
+	b.WriteString("# made-up place, whose story item is the real place around it.\n")
 	b.WriteString("proven_standins = [\n")
 	for _, p := range pools.ProvenStandIns {
-		fmt.Fprintf(&b, "  { title = %s, place = %s, story = %s, reason = %s, article = %s },\n",
-			tomlString(p.Title), tomlString(p.Place), tomlString(p.Story), tomlString(p.Reason), tomlString(p.Article))
+		extra := ""
+		if p.Leads {
+			extra = ", leads = true"
+		}
+		if p.StoryName != "" {
+			extra += ", story_name = " + tomlString(p.StoryName)
+		}
+		fmt.Fprintf(&b, "  { title = %s, place = %s, story = %s, reason = %s, article = %s%s },\n", tomlString(p.Title),
+			tomlString(p.Place), tomlString(p.Story), tomlString(p.Reason), tomlString(p.Article), extra)
 	}
 	b.WriteString("]\n")
 	b.WriteString("\n# Titles too explicit for the general pages that the explicit rule misses. title is\n")

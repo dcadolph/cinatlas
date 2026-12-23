@@ -207,7 +207,7 @@ func leadFirst(m *model.Movie) []model.Location {
 // verdict is the one line that answers where a title was filmed, empty when
 // no confirmed place is on record.
 type verdict struct {
-	// Story names the place on screen, set only for a proven stand-in.
+	// Story names the place on screen, set only for a stand-in marked to lead.
 	Story string
 	// Shot names the real places, as a sentence lists them.
 	Shot string
@@ -215,12 +215,12 @@ type verdict struct {
 
 // titleVerdict returns a title's verdict.
 func titleVerdict(m *model.Movie) verdict {
-	if faked := m.Disguises(); len(faked) > 0 {
+	if lead, ok := m.Lead(); ok {
 		var names []string
-		for _, st := range faked[0].Shots {
+		for _, st := range lead.Shots {
 			names = append(names, st.Shot.Name)
 		}
-		return verdict{Story: faked[0].Story, Shot: listNames(firstNames(names))}
+		return verdict{Story: lead.Story, Shot: listNames(firstNames(names))}
 	}
 	return verdict{Shot: listNames(firstNames(rankedNames(m.Locations, false)))}
 }

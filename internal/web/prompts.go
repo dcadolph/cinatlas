@@ -139,6 +139,12 @@ type provenStandIn struct {
 	Reason string `toml:"reason"`
 	// Article links the Wikipedia article that shows it.
 	Article string `toml:"article"`
+	// Leads marks a pair that may sum the title up: a main setting, mostly
+	// shot there.
+	Leads bool `toml:"leads"`
+	// StoryName is the name to show for the story place when the film sets it
+	// in a made-up one, whose item stands for the real place around it.
+	StoryName string `toml:"story_name"`
 }
 
 var (
@@ -190,7 +196,8 @@ func ProvenStandIns() []gather.Hand {
 	}
 	out := make([]gather.Hand, 0, len(pools.ProvenStandIns))
 	for _, p := range pools.ProvenStandIns {
-		out = append(out, gather.Hand{IMDBID: p.Title, Shot: p.Place, Story: p.Story, Article: p.Article})
+		out = append(out, gather.Hand{IMDBID: p.Title, Shot: p.Place, Story: p.Story, StoryName: p.StoryName,
+			Article: p.Article, Leads: p.Leads})
 	}
 	return out
 }

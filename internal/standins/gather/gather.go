@@ -44,8 +44,12 @@ type Hand struct {
 	Shot string
 	// Story is the item id of the place it played.
 	Story string
+	// StoryName is the name to show for the story place, empty for its own.
+	StoryName string
 	// Article links the article that shows it.
 	Article string
+	// Leads marks a pair that may sum the title up.
+	Leads bool
 }
 
 // Config says where a run works and what it knows beforehand.
@@ -309,10 +313,11 @@ func (g *gatherer) data(ctx context.Context, places atlas, matches []match,
 				holders = append(holders, h[0])
 			}
 		}
-		movie := movies[m.title.imdbID]
+		movie, hand := movies[m.title.imdbID], g.hand(m)
 		data.Entries = append(data.Entries, standins.Entry{
 			IMDBID: m.title.imdbID, Media: movie.Media, TMDBID: movie.TMDBID, Title: movie.Title, Year: movie.Year,
 			Votes: movie.Votes, Poster: movie.PosterURL, Shot: m.shot, Story: m.story, Article: m.link,
+			Leads: hand.Leads, StoryName: hand.StoryName,
 		})
 	}
 	if err := g.addPlaces(ctx, places, holders); err != nil {
@@ -327,6 +332,17 @@ func (g *gatherer) data(ctx context.Context, places atlas, matches []match,
 		data.Places = append(data.Places, places[item].entry(item, keep))
 	}
 	return data, nil
+}
+
+// hand returns the hand-read list's line for m, empty when it has none.
+func (g *gatherer) hand(m match) Hand {
+	i := slices.IndexFunc(g.Hand, func(h Hand) bool {
+		return h.IMDBID == m.title.imdbID && h.Shot == m.shot && h.Story == m.story
+	})
+	if i < 0 {
+		return Hand{}
+	}
+	return g.Hand[i]
 }
 
 // entry returns the place as the stand-in file holds it, with the holders the

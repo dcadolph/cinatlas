@@ -108,7 +108,7 @@ func heatStands() standins.Data {
 			{Item: "Q1297", Name: "Chicago", Lat: 41.88, Lon: -87.63},
 		},
 		Entries: []standins.Entry{{IMDBID: heatIMDB, TMDBID: 1, Title: "Heat", Year: 1995, Votes: 9,
-			Shot: "Q172", Story: "Q1297", Article: "https://en.wikipedia.org/wiki/Heat_(1995_film)"}},
+			Shot: "Q172", Story: "Q1297", Article: "https://en.wikipedia.org/wiki/Heat_(1995_film)", Leads: true}},
 	}
 }
 

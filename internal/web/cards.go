@@ -177,19 +177,19 @@ func (s *Server) handleTitleCard(fetch func(context.Context, int) (*model.Movie,
 }
 
 // titleCard is what a title's picture says: the place on screen and the real
-// one when a stand-in is proven, else where it was filmed.
+// one when a stand-in leads, else where it was filmed.
 func titleCard(m *model.Movie) card.Card {
-	if faked := m.Disguises(); len(faked) > 0 {
+	if lead, ok := m.Lead(); ok {
 		c := card.Card{Headline: m.Title}
 		var names []string
-		for _, st := range faked[0].Shots {
+		for _, st := range lead.Shots {
 			names = append(names, st.Shot.Name)
 			c.Shot = append(c.Shot, card.Point{Lat: st.Shot.Latitude, Lon: st.Shot.Longitude})
 		}
-		played := faked[0].Shots[0].Played
+		played := lead.Shots[0].Played
 		c.Played = &card.Point{Lat: played.Latitude, Lon: played.Longitude}
 		c.Detail = []card.Run{
-			{Text: "On screen: "}, {Text: faked[0].Story, Tone: card.Story}, {Text: ". Really: "},
+			{Text: "On screen: "}, {Text: lead.Story, Tone: card.Story}, {Text: ". Really: "},
 			{Text: listNames(firstNames(names)), Tone: card.Camera}, {Text: "."},
 		}
 		return c

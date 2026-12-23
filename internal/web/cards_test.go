@@ -161,9 +161,9 @@ func TestTitleCard(t *testing.T) {
 	tests := []struct {
 		Movie    model.Movie
 		WantCard card.Card
-	}{{ // Test 0: A proven stand-in.
+	}{{ // Test 0: A stand-in marked to lead.
 		Movie: model.Movie{Title: "Elf", Locations: []model.Location{vancouver},
-			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork}}},
+			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork, Leads: true}}},
 		WantCard: card.Card{
 			Headline: "Elf",
 			Detail: []card.Run{{Text: "On screen: "}, {Text: "New York City", Tone: card.Story},
@@ -191,6 +191,12 @@ func TestTitleCard(t *testing.T) {
 			Headline: "Where was Heat filmed?",
 			Detail:   []card.Run{{Text: "It is animated, so it has no filming places."}},
 		},
+	}, { // Test 5: An unmarked stand-in stays off the picture.
+		Movie: model.Movie{Title: "Elf", Locations: []model.Location{vancouver},
+			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork}}},
+		WantCard: card.Card{Headline: "Where was Elf filmed?",
+			Detail: []card.Run{{Text: "Vancouver", Tone: card.Camera}},
+			Shot:   []card.Point{{Lat: 49.28, Lon: -123.12}}},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

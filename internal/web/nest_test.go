@@ -139,14 +139,23 @@ func TestTitleVerdict(t *testing.T) {
 	tests := []struct {
 		Movie      model.Movie
 		WantResult verdict
-	}{{ // Test 0: A proven stand-in.
+	}{{ // Test 0: A stand-in marked to lead.
 		Movie: model.Movie{Locations: vendetta(),
-			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork}}},
+			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork, Leads: true}}},
 		WantResult: verdict{Story: "New York", Shot: "Vancouver"},
 	}, { // Test 1: No stand-in.
 		Movie:      model.Movie{Locations: vendetta()},
 		WantResult: verdict{Shot: "London, Berlin, Potsdam, and 4 more places"},
-	}, { // Test 2: An unconfirmed place is not claimed.
+	}, { // Test 2: A proven stand-in that is not marked never leads.
+		Movie: model.Movie{Locations: vendetta(),
+			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork}}},
+		WantResult: verdict{Shot: "London, Berlin, Potsdam, and 4 more places"},
+	}, { // Test 3: Only the marked one of two leads.
+		Movie: model.Movie{Locations: vendetta(), StandIns: []model.StandIn{
+			{Shot: model.Location{Name: "Lake Michigan"}, Played: model.Location{Name: "Caribbean Sea"}},
+			{Shot: vancouver, Played: newYork, Leads: true}}},
+		WantResult: verdict{Story: "New York", Shot: "Vancouver"},
+	}, { // Test 4: An unconfirmed place is not claimed.
 		Movie: model.Movie{Locations: []model.Location{{Name: "New York", Unconfirmed: true}}},
 	}}
 	for testNum, test := range tests {

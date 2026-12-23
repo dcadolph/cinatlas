@@ -145,3 +145,56 @@ func TestDefault(t *testing.T) {
 		}
 	}
 }
+
+// TestStoryName checks that a made-up place shows its own name and leaves the
+// real place around it as it was.
+func TestStoryName(t *testing.T) {
+	t.Parallel()
+	set, err := New(Data{
+		Places: []Place{{Item: "Q34404", Name: "New Orleans", Lat: 29.95, Lon: -90.07},
+			{Item: "Q99", Name: "California", Lat: 37, Lon: -120}, {Item: "Q65", Name: "Los Angeles", Lat: 34, Lon: -118}},
+		Entries: []Entry{
+			{IMDBID: "tt1", TMDBID: 1, Title: "Hero", Shot: "Q34404", Story: "Q99", StoryName: "Coast City (fictional)"},
+			{IMDBID: "tt2", TMDBID: 2, Title: "Plain", Shot: "Q34404", Story: "Q99"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"tt1": "Coast City (fictional)", "tt2": "California"} {
+		if got := set.For(id); len(got) != 1 || got[0].StoryPlace.Name != want {
+			t.Errorf("For(%s) = %+v, want the story at %s", id, got, want)
+		}
+	}
+}
+
+// TestDefaultLeads checks which of the embedded pairs sum their title up: a
+// main setting does, a single scene does not, and no title has two.
+func TestDefaultLeads(t *testing.T) {
+	t.Parallel()
+	set, err := Parse(embedded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leads := map[string]int{}
+	for _, p := range set.All() {
+		if p.Leads {
+			leads[p.IMDBID]++
+		}
+	}
+	for id, n := range leads {
+		if n > 1 {
+			t.Errorf("%s has %d leading pairs, want at most one", id, n)
+		}
+	}
+	for id, want := range map[string]int{
+		"tt0467406": 1, // Juno, Vancouver as Minnesota.
+		"tt0468569": 0, // The Dark Knight, one scene at sea.
+		"tt0087843": 0, // Once Upon a Time in America, one building.
+		"tt0105112": 0, // Patriot Games, one house.
+	} {
+		if leads[id] != want {
+			t.Errorf("%s has %d leading pairs, want %d", id, leads[id], want)
+		}
+	}
+}

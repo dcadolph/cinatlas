@@ -67,8 +67,14 @@ type Entry struct {
 	Shot string `json:"shot"`
 	// Story is the item id of the place it played.
 	Story string `json:"story"`
+	// StoryName is the name to show for the story place when it is a made-up
+	// one, empty for the place's own.
+	StoryName string `json:"story_name,omitempty"`
 	// Article links the article that proves it.
 	Article string `json:"article"`
+	// Leads marks a pair that may sum the title up: the story place is a main
+	// setting, and it was mostly shot at the filming place.
+	Leads bool `json:"leads,omitempty"`
 }
 
 // Pair is an entry with its two places looked up.
@@ -144,6 +150,9 @@ func New(data Data) (*Set, error) {
 		if e.IMDBID == "" || e.TMDBID == 0 || e.Title == "" || !shot.located() || !story.located() {
 			return nil, fmt.Errorf("%w: entry %q %q is missing an id, a title, or a located place",
 				ErrParse, e.IMDBID, e.Title)
+		}
+		if e.StoryName != "" {
+			story.Name = e.StoryName
 		}
 		s.pairs = append(s.pairs, Pair{Entry: e, ShotPlace: shot, StoryPlace: story,
 			KM: model.DistanceKM(shot.Lat, shot.Lon, story.Lat, story.Lon)})
