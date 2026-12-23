@@ -176,6 +176,23 @@ const atlasOwnArticlesQuery = `SELECT ?film ?article WHERE {
   ?article schema:about ?film ; schema:inLanguage ?code .
 }`
 
+// atlasOriginSpotsQuery pulls every pair of title and country of origin that is
+// also recorded as its filming place.
+const atlasOriginSpotsQuery = `SELECT DISTINCT ?film ?spot WHERE {
+  ?film wdt:P915 ?spot ; wdt:P495 ?spot ; wdt:P345 ?imdb .
+}`
+
+// atlasCitedOriginsQuery pulls those of them with something to rest on: a
+// statement that cites more than the Wikipedia it was imported from. Asked as
+// one query with atlasOriginSpotsQuery, it runs past Wikidata's time limit, and
+// so it does when the planner picks the order.
+const atlasCitedOriginsQuery = `SELECT DISTINCT ?film ?spot WHERE {
+  hint:Query hint:optimizer "None" .
+  ?film p:P915 ?claim . ?claim ps:P915 ?spot . ?film wdt:P495 ?spot .
+  ?claim prov:wasDerivedFrom ?ref . ?ref ?by ?source .
+  FILTER(STRSTARTS(STR(?by), STR(pr:)) && ?by NOT IN (pr:P143, pr:P4656, pr:P813, pr:P887))
+}`
+
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
 const atlasRules = 8
@@ -197,6 +214,11 @@ const (
 	// title's article names other places instead. The atlas keeps it,
 	// unconfirmed, and leaves it out of the place's number.
 	DropElsewhere = "elsewhere"
+	// DropCountry marks a country recorded as the filming place of a title it
+	// also made, with no reference: often only a copy of the title's origin.
+	// The atlas keeps it, unconfirmed, and leaves it out of the place's number
+	// unless the title has a better record there.
+	DropCountry = "country"
 )
 
 // SetClaim is one filming place that is also the story's setting, or
@@ -391,7 +413,7 @@ type atlasData struct {
 	// Dropped lists the filming places left out, and why.
 	Dropped []atlasDrop `json:"dropped"`
 	// Unconfirmed lists the filming places kept though a source leaves them in
-	// doubt, each with DropSet, DropCategory, or DropElsewhere as its reason.
+	// doubt, each with one of doubts as its reason.
 	Unconfirmed []atlasDrop `json:"unconfirmed,omitempty"`
 
 	// places maps a Wikidata item id to the titles filmed within it, most
@@ -407,7 +429,8 @@ type atlasData struct {
 	// unconfirmedFor maps an IMDB id to its unconfirmed spots.
 	unconfirmedFor map[string][]doubtfulSpot
 	// uncounted maps a Wikidata item id to how many of its titles its number
-	// leaves out, since every spot they have there is DropElsewhere.
+	// leaves out, since every spot they have there is DropCountry or
+	// DropElsewhere.
 	uncounted map[string]int
 	// filmAt maps an IMDB id to its place in Films.
 	filmAt map[string]int32
@@ -424,7 +447,13 @@ type doubtfulSpot struct {
 }
 
 // doubts lists the reasons a kept place is unconfirmed, the mildest first.
-var doubts = []string{DropSet, DropCategory, DropElsewhere}
+var doubts = []string{DropSet, DropCategory, DropCountry, DropElsewhere}
+
+// Counts reports whether a title with that doubt at a place still counts
+// toward the place's number. An empty doubt does.
+func Counts(why string) bool {
+	return why != DropCountry && why != DropElsewhere
+}
 
 // atlasDrop is one filming place left out of the copy.
 type atlasDrop struct {
@@ -521,7 +550,7 @@ func (d *atlasData) index() {
 		}
 		seen := map[string]bool{}
 		for _, u := range unsure {
-			if u.why != DropElsewhere {
+			if Counts(u.why) {
 				continue
 			}
 			for _, place := range d.Spots[u.spot].Within {
@@ -529,7 +558,7 @@ func (d *atlasData) index() {
 					continue
 				}
 				seen[place] = true
-				if why, _ := d.doubtAt(d.Films[at], []string{place}); why == DropElsewhere {
+				if why, _ := d.doubtAt(d.Films[at], []string{place}); !Counts(why) {
 					d.uncounted[place]++
 				}
 			}
@@ -655,6 +684,31 @@ func (a *Atlas) UnconfirmedFor(imdbID string) []string {
 	for _, u := range data.unconfirmedFor[imdbID] {
 		if label := data.Spots[u.spot].Label; label != "" && u.why == DropSet {
 			out = append(out, label)
+		}
+	}
+	return out
+}
+
+// CountryOnlyFor returns the item ids of the countries a title has nothing
+// better recorded at, by IMDB id, or nothing while no copy is loaded.
+func (a *Atlas) CountryOnlyFor(imdbID string) []string {
+	data := a.loaded()
+	if data == nil {
+		return nil
+	}
+	at, ok := data.filmAt[imdbID]
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, u := range data.unconfirmedFor[imdbID] {
+		within := data.Spots[u.spot].Within
+		if u.why != DropCountry || len(within) == 0 {
+			continue
+		}
+		// A place recorded inside the country is a better record of it.
+		if why, _ := data.doubtAt(data.Films[at], within[:1]); why == DropCountry {
+			out = append(out, within[0])
 		}
 	}
 	return out
@@ -903,6 +957,9 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 			continue
 		}
 		why := cmp.Or(drops[pairKey(film, spot)], row.doubt)
+		if p.countryOnly[pairKey(film, spot)] && (why == "" || why == DropSet) {
+			why = DropCountry
+		}
 		switch {
 		case placeIn(spot, p.ancestry[spot], wrong[imdbID]):
 			why = DropWrong
@@ -910,7 +967,7 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 			why = ""
 		}
 		switch key := imdbID + "|" + spot; why {
-		case DropSet, DropCategory, DropElsewhere:
+		case DropSet, DropCategory, DropCountry, DropElsewhere:
 			if !unsureSeen[key] {
 				unsureSeen[key] = true
 				unsure = append(unsure, dropped{imdbID: imdbID, spot: spot, why: why})

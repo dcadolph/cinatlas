@@ -1223,9 +1223,14 @@ a.shelf-card:hover .shelf-art {
   line-height: 1.3;
 }
 /* A title only a Wikipedia category puts at the place, and its mark. */
+.country-only { margin-top: 28px; }
+.country-only summary { cursor: pointer; font-weight: 600; }
+.country-only ul { margin: 12px 0 0; padding: 0; list-style: none; columns: 220px; column-gap: 28px; }
+.country-only li { padding: 3px 0; break-inside: avoid; }
+
 .shelf-cell { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .shelf-cell .shelf-card { width: 100%; }
-.shelf-cell .loc-src { margin: 6px 4px 0; max-width: 100%; white-space: normal; }
+.shelf-cell .loc-src { margin: 4px 4px 0; padding: 0; border: 0; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 
 .shelf-sub {
   padding: 2px 4px 0;

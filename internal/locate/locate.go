@@ -92,6 +92,9 @@ type AtResult struct {
 	// Counted is Total without the titles whose articles name other places
 	// instead, the number a page gives for the place.
 	Counted int
+	// CountryOnly lists the matches after filtering whose only record is the
+	// country itself, in order, on the first page. No other field counts them.
+	CountryOnly []model.Movie
 	// Confirmed counts the matches after filtering that nothing leaves in
 	// doubt.
 	Confirmed int
@@ -223,12 +226,18 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 	}
 	sortHits(hits, query.Sort)
 	markedLast(hits)
+	hits, bare := splitCountryOnly(hits)
+	if query.Offset == 0 {
+		for _, hit := range bare {
+			result.CountryOnly = append(result.CountryOnly, model.Movie{Title: hit.Title, Year: hit.Year, IMDBID: hit.IMDBID})
+		}
+	}
 	result.Total = len(hits)
 	for _, hit := range hits {
 		if !hit.Unconfirmed {
 			result.Confirmed++
 		}
-		if hit.Why != wikidata.DropElsewhere {
+		if wikidata.Counts(hit.Why) {
 			result.Counted++
 		}
 	}
@@ -250,6 +259,19 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 func markedLast(hits []wikidata.Film) {
 	rank := map[string]int{wikidata.DropCategory: 1, wikidata.DropElsewhere: 2}
 	slices.SortStableFunc(hits, func(a, b wikidata.Film) int { return cmp.Compare(rank[a.Why], rank[b.Why]) })
+}
+
+// splitCountryOnly parts the titles whose only record at a country is the
+// country itself from the rest, keeping the order within each.
+func splitCountryOnly(hits []wikidata.Film) (rest, bare []wikidata.Film) {
+	for _, hit := range hits {
+		if hit.Why == wikidata.DropCountry {
+			bare = append(bare, hit)
+			continue
+		}
+		rest = append(rest, hit)
+	}
+	return rest, bare
 }
 
 // categoryLink returns the category that alone records a hit, or "" when more
@@ -594,14 +616,32 @@ func ArticleConfirmed(located *Located) *Located {
 	return &out
 }
 
+// MarkCountryOnly returns a copy of located with Wikidata's filming places
+// among items marked as nothing but a country. It returns located itself when
+// none is.
+func MarkCountryOnly(located *Located, items []string) *Located {
+	bare := func(l model.Location) bool {
+		return l.Source == "wikidata" && l.Item != "" && slices.Contains(items, l.Item)
+	}
+	if located == nil || !slices.ContainsFunc(located.Filming, bare) {
+		return located
+	}
+	out := *located
+	out.Filming = slices.Clone(located.Filming)
+	for i, l := range out.Filming {
+		out.Filming[i].CountryOnly = bare(l)
+	}
+	return &out
+}
+
 // Confirmed returns a copy of located without its unconfirmed filming places
-// or those only a category records, for what the site shows unasked. It
-// returns located itself when it has neither.
+// or those only a category or a bare country record gives, for what the site
+// shows unasked. It returns located itself when it has none.
 func Confirmed(located *Located) *Located {
-	onlyCategory := func(l model.Location) bool { return l.CategoryOnly }
-	if located != nil && slices.ContainsFunc(located.Filming, onlyCategory) {
+	marked := func(l model.Location) bool { return l.CategoryOnly || l.CountryOnly }
+	if located != nil && slices.ContainsFunc(located.Filming, marked) {
 		out := *located
-		out.Filming = slices.DeleteFunc(slices.Clone(located.Filming), onlyCategory)
+		out.Filming = slices.DeleteFunc(slices.Clone(located.Filming), marked)
 		located = &out
 	}
 	if located == nil || len(located.Unconfirmed) == 0 {

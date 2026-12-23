@@ -50,6 +50,9 @@ type DropFinder interface {
 	// UnconfirmedFor returns the names of the title's places no source
 	// confirms it was shot at rather than only set in.
 	UnconfirmedFor(imdbID string) []string
+	// CountryOnlyFor returns the item ids of the countries the title has
+	// nothing better recorded at.
+	CountryOnlyFor(imdbID string) []string
 }
 
 // UseDrops takes away, from every title's places, those drops names.
@@ -70,7 +73,7 @@ func (s *Server) cleaned(imdbID string, genres []string, located *locate.Located
 				return d.Why != wikidata.DropWrong
 			})
 		}
-		located = locate.WithoutDropped(located, drops)
+		located = locate.MarkCountryOnly(locate.WithoutDropped(located, drops), s.drops.CountryOnlyFor(imdbID))
 		if unsure := s.drops.UnconfirmedFor(imdbID); located != nil && len(unsure) > 0 && !nonfiction {
 			out := *located
 			out.Unconfirmed = unsure

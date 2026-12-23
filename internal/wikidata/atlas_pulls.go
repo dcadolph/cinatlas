@@ -90,6 +90,9 @@ type atlasPulls struct {
 	// ownArticlesFailed reports that ownArticles could not be pulled, so a
 	// title may have an own-language article the check never saw.
 	ownArticlesFailed bool
+	// countryOnly marks, by pairKey, the pairs of title and country of origin
+	// that nothing backs.
+	countryOnly map[string]bool
 	// ids keeps one copy of each item id.
 	ids map[string]string
 }
@@ -101,7 +104,8 @@ func newAtlasPulls() *atlasPulls {
 		spotPoints: map[string]atlasPoint{}, released: map[string]int{},
 		series: map[string]pulledSeries{}, ancestry: map[string][]string{}, settings: map[string][]string{},
 		settingAncestry: map[string][]string{}, articles: map[string]string{}, spotArticles: map[string]string{},
-		animated: map[string]bool{}, mixed: map[string]bool{}, nonfiction: map[string]bool{}, ids: map[string]string{},
+		animated: map[string]bool{}, mixed: map[string]bool{}, nonfiction: map[string]bool{}, countryOnly: map[string]bool{},
+		ids: map[string]string{},
 	}
 }
 
@@ -198,6 +202,13 @@ func atlasPullList() []atlasPull {
 				p.ownArticles = append(p.ownArticles, ownArticle{film: p.item(row, "film"), wiki: wiki, title: title})
 			}
 		}, failed: func(p *atlasPulls) { p.ownArticles, p.ownArticlesFailed = nil, true }},
+		{name: "origin spots", query: atlasOriginSpotsQuery, add: func(p *atlasPulls, row sparqlRow) {
+			p.countryOnly[pairKey(p.item(row, "film"), p.item(row, "spot"))] = true
+		}, failed: func(p *atlasPulls) { p.countryOnly = map[string]bool{} }},
+		// Without the cited ones, no pair can be told to rest on nothing.
+		{name: "cited origins", query: atlasCitedOriginsQuery, add: func(p *atlasPulls, row sparqlRow) {
+			delete(p.countryOnly, pairKey(p.item(row, "film"), p.item(row, "spot")))
+		}, failed: func(p *atlasPulls) { p.countryOnly = map[string]bool{} }},
 	}
 }
 

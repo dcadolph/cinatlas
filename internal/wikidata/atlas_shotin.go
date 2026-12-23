@@ -32,6 +32,7 @@ type shotInTally struct {
 // One that is, or holds, a place the title already has for sure adds nothing.
 // A place its article does not back is added with that doubt, and one whose
 // article names other places instead settles no doubt.
+// A category for the country itself backs a record that had only the country.
 // Wrong pairs still win, since they apply when the copy is put together.
 func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, error) {
 	var tally shotInTally
@@ -85,6 +86,9 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 			for _, i := range known {
 				row := p.films[i]
 				key := pairKey(row.film, row.spot)
+				if row.spot == spot && best[spot] != shotin.Elsewhere {
+					delete(p.countryOnly, key)
+				}
 				if drops[key] == DropSet && best[spot] != shotin.Elsewhere && placeIn(spot, p.ancestry[spot], []string{row.spot}) {
 					delete(drops, key)
 					tally.confirmed++

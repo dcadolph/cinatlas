@@ -107,7 +107,8 @@ type Film struct {
 	// Unconfirmed reports that a source leaves it in doubt whether the title
 	// was shot at the place.
 	Unconfirmed bool
-	// Why is the reason for that: DropSet, DropCategory, or DropElsewhere.
+	// Why is the reason for that: DropSet, DropCategory, DropCountry, or
+	// DropElsewhere.
 	Why string
 	// Item is the item id of the place in doubt, empty for a confirmed title.
 	Item string

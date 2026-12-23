@@ -90,6 +90,9 @@ func titleDescription(m *model.Movie) string {
 	if len(places) == 0 && slices.ContainsFunc(m.Locations, func(l model.Location) bool { return l.CategoryOnly }) {
 		return "Where " + name + " was filmed, by Wikipedia's categories alone."
 	}
+	if len(places) == 0 && slices.ContainsFunc(m.Locations, func(l model.Location) bool { return l.CountryOnly }) {
+		return "Only a country is on record for where " + name + " was filmed."
+	}
 	if len(places) == 0 {
 		return "No filming place is on record yet for " + name + "."
 	}

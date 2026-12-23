@@ -679,7 +679,7 @@
         {{if .CategoryURL}}<a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="The title's article does not say it was shot here">Wikipedia category only ↗</a></div>{{end}}
         {{end}}
       </div>
-      {{else}}
+      {{else if .Decade}}
       <p class="muted">No matches in that decade here. Pick another.</p>
       {{end}}
       {{if gt .TotalPages 1}}
@@ -690,6 +690,16 @@
       </nav>
       {{end}}
       </div>
+      {{with .CountryOnly}}
+      <details class="country-only">
+        <summary>Only the country is recorded ({{count (len .)}})</summary>
+        <p class="muted">The record names the whole country, with no source and no place inside it.</p>
+        <ul>
+          {{range .}}<li><a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{if .Year}} <span class="muted">{{.Year}}</span>{{end}}</li>
+          {{end}}
+        </ul>
+      </details>
+      {{end}}
     </div>
   </section>
   {{end}}

@@ -21,7 +21,7 @@ import (
 func atlasRows(query string) string {
 	switch {
 	case strings.Contains(query, "wdt:P840"), strings.Contains(query, "schema:about"),
-		strings.Contains(query, "wd:Q202866"):
+		strings.Contains(query, "wd:Q202866"), strings.Contains(query, "wdt:P495"):
 		return `{"results":{"bindings":[]}}`
 	case strings.Contains(query, "MIN(?released)"):
 		return `{"results":{"bindings":[` +

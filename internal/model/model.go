@@ -293,6 +293,9 @@ type Location struct {
 	// CategoryOnly reports that only a Wikipedia category records the place,
 	// and the title's article does not back it.
 	CategoryOnly bool `json:"-"`
+	// CountryOnly reports that the place is a country that also made the title
+	// and has no reference behind it, so it may only copy the title's origin.
+	CountryOnly bool `json:"-"`
 	// MapsURL links the place on Google Maps.
 	MapsURL string `json:"mapsUrl,omitempty"`
 	// EarthURL links the place on Google Earth.

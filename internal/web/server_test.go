@@ -657,6 +657,11 @@ func (dropsFunc) UnconfirmedFor(string) []string {
 	return nil
 }
 
+// CountryOnlyFor names no countries.
+func (dropsFunc) CountryOnlyFor(string) []string {
+	return nil
+}
+
 // unsureDrops drops nothing and leaves its names unconfirmed for every title.
 type unsureDrops []string
 
@@ -668,6 +673,11 @@ func (unsureDrops) DroppedFor(string) []wikidata.Dropped {
 // UnconfirmedFor returns the names.
 func (u unsureDrops) UnconfirmedFor(string) []string {
 	return u
+}
+
+// CountryOnlyFor names no countries.
+func (unsureDrops) CountryOnlyFor(string) []string {
+	return nil
 }
 
 // TestLocateTitleUnconfirmed checks that an unconfirmed place stays on the

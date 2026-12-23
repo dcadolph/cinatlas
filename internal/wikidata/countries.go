@@ -45,12 +45,13 @@ func (c *HTTPClient) FilmingCountries(ctx context.Context, imdbIDs, items []stri
 
 // filmingCountriesQuery builds the SPARQL text finding the countries of the
 // filming places of titles and of the places themselves. Wikidata records a
-// country as its own country, so a country place needs no separate case.
+// country as its own country, and a title with only the country recorded says
+// too little to count, so a title's place must lie inside the country.
 func filmingCountriesQuery(titles, places []string) string {
 	var parts []string
 	if len(titles) > 0 {
 		parts = append(parts, `{ VALUES ?imdb { `+strings.Join(titles, " ")+` }
-    ?film wdt:P345 ?imdb ; wdt:P915 ?place . ?place wdt:P17 ?country . }`)
+    ?film wdt:P345 ?imdb ; wdt:P915 ?place . ?place wdt:P17 ?country . FILTER(?place != ?country) }`)
 	}
 	if len(places) > 0 {
 		parts = append(parts, `{ VALUES ?place { `+strings.Join(places, " ")+` }

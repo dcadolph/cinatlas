@@ -365,6 +365,9 @@ type pageData struct {
 	Reverse bool
 	// PlaceMovies are one page of films shot at the searched place.
 	PlaceMovies []model.Movie
+	// CountryOnly are the films whose only record at a country is the country
+	// itself, listed apart from the rest.
+	CountryOnly []model.Movie
 	// PlaceTotal counts every film matched at the place.
 	PlaceTotal int
 	// PlacePicture is a photo of the place for its hero, nil when none fits.

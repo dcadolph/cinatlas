@@ -184,7 +184,8 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 		s.render(w, http.StatusBadGateway, "index.html", data)
 		return
 	}
-	if result.Total == 0 && decade == 0 && view.Query != "" {
+	empty := result.Total == 0 && len(result.CountryOnly) == 0
+	if empty && decade == 0 && view.Query != "" {
 		data.PlaceNote = s.placeNoteFor(r.Context(), view.Name)
 		status := http.StatusNotFound
 		if data.PlaceNote.Near != nil {
@@ -193,7 +194,7 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 		s.render(w, status, "index.html", data)
 		return
 	}
-	if result.Total == 0 && decade == 0 {
+	if empty && decade == 0 {
 		data.Error = fmt.Sprintf("No films with recorded locations at %q yet. "+
 			"Location data is thin outside film hubs. Try a nearby city.", view.Name)
 		s.render(w, http.StatusNotFound, "index.html", data)
@@ -208,7 +209,11 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	data.PlacePicture = <-pictureCh
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
+	data.CountryOnly = result.CountryOnly
 	data.Coverage = placeCoverage(result.Counted, result.Total-result.Counted, decade)
+	if result.Total == 0 && len(result.CountryOnly) > 0 {
+		data.Coverage = coverage{Thin: true, Line: "No title has a filming place recorded inside " + withThe(view.Name) + " yet."}
+	}
 	if data.Coverage.Thin && s.addresses != nil {
 		data.Nearby = s.addresses.Nearby(view.Key, floorPlaceFilms, nearbyKM, nearbyPlaces)
 	}
