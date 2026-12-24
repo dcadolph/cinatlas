@@ -134,6 +134,10 @@ type pageFiller struct {
 	spare func() (int64, bool)
 	// prunedFor is the refresh the saved places were last checked against.
 	prunedFor time.Time
+	// people are the people who get a saved page.
+	people []listedPerson
+	// peopleFor is the refresh every one of them was last found saved for.
+	peopleFor time.Time
 	// linked holds the titles the place pages link, as of linkedAt.
 	linked []string
 	// linkedAt is when linked was listed.
@@ -145,13 +149,14 @@ func newPageFiller(server *Server, catalog PageCatalog) *pageFiller {
 	return &pageFiller{
 		server: server, routes: server.Routes(), catalog: catalog,
 		failed: newMemo[struct{}](fillRetry), skipped: newMemo[struct{}](fillSkip),
-		spare: wikidata.SpareMemory,
+		spare: wikidata.SpareMemory, people: rankedPeople(),
 	}
 }
 
 // FillPages builds the pages crawlers and the sitemap are given until ctx
-// ends: first the places with none, from what is stored, then the titles the
-// places link and the famous ones, then the oldest again. The places'
+// ends: first the places with none, from what is stored, then the listed
+// people, then the titles the places link and the famous ones, then the oldest
+// again. The places'
 // pictures are filled in alongside, and part of the titles TMDB lacks is asked
 // about again. It does nothing without a page store.
 func (s *Server) FillPages(ctx context.Context, catalog PageCatalog) {
@@ -188,11 +193,13 @@ func (f *pageFiller) loop(ctx context.Context, turn func(context.Context) time.D
 
 // fillJob is one page to build.
 type fillJob struct {
-	// key is the place's item or the title's IMDB id.
+	// key is the place's item, the person's key or the title's IMDB id.
 	key string
-	// path is a place's address, empty for a title, whose address its name
-	// decides.
+	// path is a place's or a person's address, empty for a title, whose
+	// address its name decides.
 	path string
+	// person marks a person's page, which asks TMDB as a title's does.
+	person bool
 }
 
 // left reports whether a job's page just failed or does not belong, or TMDB
@@ -210,8 +217,8 @@ func (f *pageFiller) due(page savedPage) bool {
 
 // next returns the page to draw now: the first place with none saved at the
 // address it has now, or one older than the places' own facts, else the first
-// title with none, else the oldest title past fillRenew. It reports false when
-// there is nothing to draw.
+// such person, else the first title with none, else the oldest title past
+// fillRenew. It reports false when there is nothing to draw.
 func (f *pageFiller) next() (fillJob, bool) {
 	pulled := f.catalog.Built()
 	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
@@ -221,6 +228,9 @@ func (f *pageFiller) next() (fillJob, bool) {
 		if stale && !f.left(job) {
 			return job, true
 		}
+	}
+	if job, ok := f.nextPerson(pulled); ok {
+		return job, true
 	}
 	var oldest fillJob
 	var oldestBuilt time.Time
@@ -240,6 +250,33 @@ func (f *pageFiller) next() (fillJob, bool) {
 		}
 	}
 	return oldest, oldest.key != ""
+}
+
+// nextPerson returns the first listed person with no saved page at their
+// address, or one older than the places' facts, which were pulled at pulled. It
+// reports false when there is none, and while no places are loaded, since a
+// person's page is about places.
+func (f *pageFiller) nextPerson(pulled time.Time) (fillJob, bool) {
+	if pulled.IsZero() {
+		return fillJob{}, false
+	}
+	saved := 0
+	for _, p := range f.people {
+		job := fillJob{key: p.key(), path: p.path(), person: true}
+		page, ok := f.server.pages.Find(job.key)
+		if ok && page.Path == job.path && !page.Built.Before(pulled) {
+			saved++
+			continue
+		}
+		if !f.left(job) {
+			return job, true
+		}
+	}
+	if saved == len(f.people) && !pulled.Equal(f.peopleFor) {
+		f.peopleFor = pulled
+		f.server.log.Info("people pages saved", "pages", saved, "since", pulled)
+	}
+	return fillJob{}, false
 }
 
 // linkedTitles returns the titles the saved place pages link, listed again
@@ -289,9 +326,9 @@ func (f *pageFiller) drawTurn(ctx context.Context) time.Duration {
 	start := time.Now()
 	built := f.step(ctx, job)
 	switch {
-	case job.path != "" && f.server.visited():
+	case job.path != "" && !job.person && f.server.visited():
 		return max(fillPlaceRest, fillPlaceBusy*time.Since(start))
-	case job.path != "":
+	case job.path != "" && !job.person:
 		return max(fillPlaceRest, time.Since(start))
 	case !built:
 		if _, failed := f.failed.Get(job.key); failed {
@@ -321,7 +358,7 @@ func (f *pageFiller) step(ctx context.Context, job fillJob) bool {
 		f.server.pages.Remove(job.key)
 		return false
 	}
-	if err == nil && job.path != "" {
+	if err == nil && job.path != "" && !job.person {
 		err = f.save(ctx, job.key, path, true)
 	} else if err == nil {
 		err = f.build(ctx, job.key, path, false)

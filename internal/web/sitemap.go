@@ -52,7 +52,7 @@ type sitemapIndex struct {
 
 // sitemapEntries lists every address search engines may have: the main pages
 // and the saved ones, which are the pages known to be whole, less any of a
-// title TMDB lacks.
+// title TMDB lacks or at a path robots.txt closes.
 func (s *Server) sitemapEntries() []sitemapEntry {
 	var out []sitemapEntry
 	for _, path := range mainPages {
@@ -62,7 +62,7 @@ func (s *Server) sitemapEntries() []sitemapEntry {
 		return out
 	}
 	for _, page := range s.pages.All() {
-		if s.tmdb.Lacks(page.Key) {
+		if s.tmdb.Lacks(page.Key) || barredPath(page.Path) {
 			continue
 		}
 		out = append(out, sitemapEntry{Loc: siteURL + page.Path, LastMod: page.Built.UTC().Format(time.DateOnly)})

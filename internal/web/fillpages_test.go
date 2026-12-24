@@ -176,6 +176,7 @@ func TestFillerRedrawsAfterPull(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	server.pages.now = func() time.Time { return now }
 	filler := newPageFiller(server, testCatalog{places: austins[:1], built: now})
+	filler.people = nil
 	if !stepNext(t, filler) || stepNext(t, filler) {
 		t.Fatal("the place was not saved once")
 	}
@@ -551,5 +552,55 @@ func TestAgainTurnNumbers(t *testing.T) {
 	filler.againTurn(t.Context())
 	if got := server.tmdb.TitlesNumbered(model.MediaTV, 77); !slices.Contains(got, fresh) {
 		t.Errorf("series 77 is %v, want %s", got, fresh)
+	}
+}
+
+// TestFillerSavesPeople checks people come after places and before titles, that
+// they wait for the places, that their pages are drawn again after a refresh,
+// and that the sitemap leaves them out while crawlers are kept from them.
+func TestFillerSavesPeople(t *testing.T) {
+	t.Parallel()
+	server, _ := newCachedTestServer(t)
+	server.UsePlaceAddresses(testAddresses{})
+	server.UseTitlePlacer(testPlacer{})
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Second)
+	server.pages.now = func() time.Time { return now }
+	const clint = "/people/190-clint-eastwood"
+	filler := newPageFiller(server, testCatalog{titles: []string{heatIMDB}})
+	filler.people = []listedPerson{{ID: 190, Name: "Clint Eastwood"}}
+	if job, _ := filler.next(); job.key != heatIMDB {
+		t.Errorf("next = %+v before the places load, want the title", job)
+	}
+	filler.catalog = testCatalog{places: austins[:1], titles: []string{heatIMDB}, built: now}
+	var order []string
+	for range 3 {
+		job, _ := filler.next()
+		order = append(order, job.key)
+		if !filler.step(t.Context(), job) {
+			t.Fatalf("%s was not saved", job.key)
+		}
+	}
+	if diff := cmp.Diff([]string{"Q16559", "person/190", heatIMDB}, order); diff != "" {
+		t.Errorf("order mismatch (-want +got):\n%s", diff)
+	}
+	if body, ok := server.pages.Get(clint); !ok || !strings.Contains(string(body), "Filming locations of their films and series") {
+		t.Errorf("no page saved at %s", clint)
+	}
+	if body := get(t, server.Routes(), "/sitemap.xml", "Safari").Body.String(); strings.Contains(body, "/people/") {
+		t.Error("the sitemap lists people while crawlers are kept out")
+	}
+	now = now.Add(time.Hour)
+	filler.catalog = testCatalog{titles: []string{heatIMDB}, built: now.Add(-time.Minute)}
+	if got := filler.drawTurn(t.Context()); got != fillTitlePause {
+		t.Errorf("rest after a person = %v, want %v", got, fillTitlePause)
+	}
+	if page, _ := server.pages.Find("person/190"); !page.Built.Equal(now) {
+		t.Errorf("the person's page was built at %v, want again after the refresh", page.Built)
+	}
+	if job, ok := filler.next(); ok {
+		t.Errorf("next = %+v with every page fresh, want none", job)
 	}
 }

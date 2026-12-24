@@ -280,14 +280,21 @@ func newTestServerOver(t *testing.T, wrap func(http.RoundTripper) http.RoundTrip
 	mux.HandleFunc("/search/person", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"results":[{"id":5,"name":"Michael Mann"}]}`))
 	})
-	mux.HandleFunc("/person/5", func(w http.ResponseWriter, _ *http.Request) {
+	person := func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":5,"name":"Michael Mann","imdb_id":"nm0000520",` +
 			`"known_for_department":"Directing","combined_credits":{"cast":[` +
 			`{"id":77,"media_type":"tv","name":"Night Shift","character":"Guest",` +
 			`"first_air_date":"2010-01-01","vote_count":500}],` +
 			`"crew":[{"id":1,"media_type":"movie","title":"Heat","job":"Director",` +
 			`"release_date":"1995-12-15","poster_path":"/heat.jpg","vote_count":7000}]}}`))
-	})
+	}
+	mux.HandleFunc("/person/5", person)
+	mux.HandleFunc("/person/190", person)
+	for _, media := range []string{"movie", "tv"} {
+		mux.HandleFunc("/genre/"+media+"/list", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"genres":[{"id":80,"name":"Crime"}]}`))
+		})
+	}
 	backend := httptest.NewServer(mux)
 	t.Cleanup(backend.Close)
 

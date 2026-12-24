@@ -36,17 +36,29 @@ func (p listedPerson) path() string {
 	return path
 }
 
-// listedPeople returns the embedded list by TMDB number. It panics on a
+// key names the person's saved page.
+func (p listedPerson) key() string { return "person/" + strconv.Itoa(p.ID) }
+
+// rankedPeople returns the embedded list in its order. It panics on a
 // malformed line, which only an edit to the file can cause.
-var listedPeople = sync.OnceValue(func() map[int]listedPerson {
-	out := map[int]listedPerson{}
+var rankedPeople = sync.OnceValue(func() []listedPerson {
+	var out []listedPerson
 	for line := range strings.Lines(peopleTSV) {
 		number, name, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
 		id, err := strconv.Atoi(number)
 		if err != nil || id <= 0 || name == "" {
 			panic(fmt.Sprintf("web: malformed listed person %q", line))
 		}
-		out[id] = listedPerson{ID: id, Name: name}
+		out = append(out, listedPerson{ID: id, Name: name})
+	}
+	return out
+})
+
+// listedPeople returns the embedded list by TMDB number.
+var listedPeople = sync.OnceValue(func() map[int]listedPerson {
+	out := map[int]listedPerson{}
+	for _, p := range rankedPeople() {
+		out[p.ID] = p
 	}
 	return out
 })
