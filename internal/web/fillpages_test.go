@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/throttle"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
@@ -531,5 +532,24 @@ func TestSitemapSplits(t *testing.T) {
 		if !slices.Equal(entries, joined) {
 			t.Errorf("the files of %d addresses do not join to the whole", count)
 		}
+	}
+}
+
+// TestAgainTurnNumbers checks a refresh asks about the titles whose TMDB number
+// is not known, and not about those whose number is.
+func TestAgainTurnNumbers(t *testing.T) {
+	t.Parallel()
+	server, _ := newCachedTestServer(t)
+	const known, fresh = "tt0120338", "tt7777777"
+	built := time.Unix(1_800_000_000, 0)
+	filler := newPageFiller(server, testCatalog{built: built, titles: []string{known, fresh}})
+	filler.againTurn(t.Context())
+	if slices.Contains(filler.again, known) || filler.again[len(filler.again)-1] != fresh {
+		t.Fatalf("%d titles to ask about, want %s last and no %s", len(filler.again), fresh, known)
+	}
+	filler.again = []string{fresh}
+	filler.againTurn(t.Context())
+	if got := server.tmdb.TitlesNumbered(model.MediaTV, 77); !slices.Contains(got, fresh) {
+		t.Errorf("series 77 is %v, want %s", got, fresh)
 	}
 }

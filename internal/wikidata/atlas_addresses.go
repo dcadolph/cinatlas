@@ -627,12 +627,14 @@ func (a *Atlas) LinkedTitles(atLeast, perPage int) []string {
 }
 
 // FamousTitles returns the IMDB ids of the first n titles, most famous first,
-// each once. It is empty until a copy loads.
+// each once, or every title when there are fewer. It is empty until a copy
+// loads.
 func (a *Atlas) FamousTitles(n int) []string {
 	data := a.loaded()
 	if data == nil {
 		return nil
 	}
+	n = min(n, len(data.Films))
 	seen := make(map[string]bool, n)
 	out := make([]string, 0, n)
 	for _, film := range data.Films {

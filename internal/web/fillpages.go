@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"sync"
@@ -357,24 +358,28 @@ func (f *pageFiller) settle() {
 	f.missing, f.doubting = nil, false
 }
 
-// againTurn asks TMDB again about one title it lacks and returns how long to
-// rest. One that could not be asked about goes to the back of the line. Each refresh of the places brings a new part of the list.
+// againTurn asks TMDB again about one title it lacks, or one whose number there
+// is not known, and returns how long to rest. One that could not be asked about
+// goes to the back of the line. Each refresh of the places, and each start,
+// brings a new part of the list and every title with no number.
 func (f *pageFiller) againTurn(ctx context.Context) time.Duration {
 	if built := f.catalog.Built(); !built.Equal(f.againFor) {
-		f.again, f.againFor = tmdb.LackingPart(built), built
+		unnumbered := f.server.tmdb.Unnumbered(f.catalog.FamousTitles(math.MaxInt))
+		f.again, f.againFor = append(tmdb.LackingPart(built), unnumbered...), built
 	}
 	if len(f.again) == 0 {
 		return fillIdle
 	}
 	key := f.again[0]
 	f.again = f.again[1:]
+	lacked := f.server.tmdb.Lacks(key)
 	found, err := f.server.tmdb.Learn(ctx, key)
 	if err != nil {
 		f.server.log.Warn("missing title not asked about", "key", key, "err", err)
 		f.again = append(f.again, key)
 		return fillTitleFail
 	}
-	if found {
+	if found && lacked {
 		f.server.log.Info("title now on tmdb", "key", key)
 	}
 	if len(f.again) == 0 {

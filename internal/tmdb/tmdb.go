@@ -108,6 +108,8 @@ type HTTPClient struct {
 	httpClient *http.Client
 	// lacking knows which titles TMDB does not have.
 	lacking *lacking
+	// numbers knows which IMDB titles TMDB's numbers stand for.
+	numbers *numbers
 }
 
 // New returns an HTTPClient for the given key. It returns ErrNoAPIKey when the
@@ -124,6 +126,7 @@ func New(key string, opts ...Option) (*HTTPClient, error) {
 		region:     defaultRegion,
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 		lacking:    newLacking(),
+		numbers:    newNumbers(),
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -462,13 +465,31 @@ func (c *HTTPClient) find(ctx context.Context, imdbID string) (findDTO, error) {
 	return out, nil
 }
 
+// teach remembers what find answered about a title: whether TMDB has it, and
+// its number there. A failed request teaches nothing.
+func (c *HTTPClient) teach(ctx context.Context, imdbID string, out findDTO, err error) {
+	switch {
+	case err == nil:
+		c.lacking.note(imdbID, true)
+	case errors.Is(err, ErrNotFound):
+		c.lacking.note(imdbID, false)
+		return
+	default:
+		return
+	}
+	if len(out.MovieResults) > 0 {
+		c.numbers.learn(ctx, imdbID, "movie", out.MovieResults[0].ID)
+	} else {
+		c.numbers.learn(ctx, imdbID, model.MediaTV, out.TVResults[0].ID)
+	}
+}
+
 // Adult reports whether TMDB flags the title with the given IMDB id as adult,
-// or ErrNotFound when it has no such title. Either answer teaches Lacks.
+// or ErrNotFound when it has no such title. Either answer teaches Lacks, and
+// the first TitlesNumbered.
 func (c *HTTPClient) Adult(ctx context.Context, imdbID string) (bool, error) {
 	out, err := c.find(ctx, imdbID)
-	if err == nil || errors.Is(err, ErrNotFound) {
-		c.lacking.note(imdbID, err == nil)
-	}
+	c.teach(ctx, imdbID, out, err)
 	switch {
 	case err != nil:
 		return false, err
@@ -513,7 +534,7 @@ func (c *HTTPClient) Person(ctx context.Context, id int) (*model.Person, error) 
 		return nil, err
 	}
 	person := dto.toModel()
-	person.Credits = dto.CombinedCredits.creditModels(c.genreMap(ctx))
+	person.Credits = dto.CombinedCredits.creditModels(c.genreMap(ctx), time.Now().UTC().Format(time.DateOnly))
 	person.IMDBURL = imdb.NameURL(person.IMDBID)
 	return &person, nil
 }
@@ -822,8 +843,8 @@ type combinedCredited struct {
 // roles and both the acting and crew flags set as appropriate. The genres map
 // turns TMDB genre ids into names. Self appearances on talk shows,
 // documentaries, and archive footage are dropped: they are not the person's
-// work.
-func (c combinedCredited) creditModels(genres map[int]string) []model.Credit {
+// work. Today is the date as yyyy-mm-dd, after which a title is not out yet.
+func (c combinedCredited) creditModels(genres map[int]string, today string) []model.Credit {
 	credits := make([]model.Credit, 0, len(c.Cast)+len(c.Crew))
 	index := make(map[string]int, len(c.Cast)+len(c.Crew))
 	add := func(credit model.Credit) {
@@ -842,6 +863,7 @@ func (c combinedCredited) creditModels(genres map[int]string) []model.Credit {
 			}
 			merged.Acting = merged.Acting || credit.Acting
 			merged.Crew = merged.Crew || credit.Crew
+			merged.Counted = merged.Counted || credit.Counted
 			merged.Episodes = max(merged.Episodes, credit.Episodes)
 			if len(merged.Genres) == 0 {
 				merged.Genres = credit.Genres
@@ -856,12 +878,14 @@ func (c combinedCredited) creditModels(genres map[int]string) []model.Credit {
 			continue
 		}
 		credit := m.toModel(genres)
-		credit.Acting = true
+		credit.Acting, credit.Out = true, m.out(today)
+		credit.Counted = credit.Out && !m.guest()
 		add(credit)
 	}
 	for _, m := range c.Crew {
 		credit := m.toModel(genres)
-		credit.Crew = true
+		credit.Crew, credit.Out = true, m.out(today)
+		credit.Counted = credit.Out && !m.guest() && (m.Job == "Director" || m.Job == "Co-Director")
 		add(credit)
 	}
 	sort.SliceStable(credits, func(i, j int) bool {
@@ -889,6 +913,26 @@ type personCreditDTO struct {
 	GenreIDs     []int   `json:"genre_ids"`
 	Popularity   float64 `json:"popularity"`
 	EpisodeCount int     `json:"episode_count"`
+	Adult        bool    `json:"adult"`
+}
+
+// date returns the release date, a series' first, empty when unknown.
+func (p personCreditDTO) date() string {
+	if p.ReleaseDate != "" {
+		return p.ReleaseDate
+	}
+	return p.FirstAirDate
+}
+
+// out reports whether the title was released by today and is not adult.
+func (p personCreditDTO) out(today string) bool {
+	date := p.date()
+	return date != "" && date <= today && !p.Adult
+}
+
+// guest reports whether the credit is for a single episode of a series.
+func (p personCreditDTO) guest() bool {
+	return p.MediaType == model.MediaTV && p.EpisodeCount == 1
 }
 
 // toModel converts the credit DTO to the shared credit type, preferring the
@@ -898,10 +942,6 @@ func (p personCreditDTO) toModel(genres map[int]string) model.Credit {
 	title := p.Title
 	if title == "" {
 		title = p.Name
-	}
-	date := p.ReleaseDate
-	if date == "" {
-		date = p.FirstAirDate
 	}
 	var names []string
 	for _, id := range p.GenreIDs {
@@ -913,7 +953,7 @@ func (p personCreditDTO) toModel(genres map[int]string) model.Credit {
 		TMDBID:    p.ID,
 		Kind:      p.MediaType,
 		Title:     title,
-		Year:      parseYear(date),
+		Year:      parseYear(p.date()),
 		Character: p.Character,
 		Job:       p.Job,
 		Votes:     p.VoteCount,

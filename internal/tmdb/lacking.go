@@ -107,19 +107,15 @@ func (c *HTTPClient) Lacks(imdbID string) bool {
 }
 
 // Learn asks TMDB about a title even when it is known to lack it, remembers
-// the answer for Lacks, and reports whether TMDB has the title. A failed
+// the answer for Lacks and TitlesNumbered, and reports whether TMDB has the title. A failed
 // request teaches nothing.
 func (c *HTTPClient) Learn(ctx context.Context, imdbID string) (bool, error) {
-	_, err := c.find(ctx, imdbID)
-	switch {
-	case err == nil:
-		c.lacking.note(imdbID, true)
-		return true, nil
-	case errors.Is(err, ErrNotFound):
-		c.lacking.note(imdbID, false)
+	out, err := c.find(ctx, imdbID)
+	c.teach(ctx, imdbID, out, err)
+	if errors.Is(err, ErrNotFound) {
 		return false, nil
 	}
-	return false, err
+	return err == nil, err
 }
 
 // LackingPart returns the part of the built-in list to ask about again after
