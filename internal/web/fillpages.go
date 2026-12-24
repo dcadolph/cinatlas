@@ -21,7 +21,7 @@ const (
 	// second, and a title asks it for far fewer than two seconds' worth.
 	fillTitlePause = 2 * time.Second
 	// fillTitleBusy spaces title pages while people are on the site.
-	fillTitleBusy = 10 * time.Second
+	fillTitleBusy = 4 * time.Second
 	// fillTitleFail is the rest after a title fails. A source that turns one
 	// away would turn the next away too.
 	fillTitleFail = time.Minute
@@ -191,8 +191,9 @@ func (f *pageFiller) due(page savedPage) bool {
 }
 
 // next returns the page to draw now: the first place with none saved at the
-// address it has now, or one older than the places' own facts, else the first title with none, else the oldest title
-// past fillRenew. It reports false when there is nothing to draw.
+// address it has now, or one older than the places' own facts, else the first
+// title with none, else the oldest title past fillRenew. It reports false when
+// there is nothing to draw.
 func (f *pageFiller) next() (fillJob, bool) {
 	pulled := f.catalog.Built()
 	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
