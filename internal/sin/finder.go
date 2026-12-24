@@ -16,10 +16,14 @@ import (
 // maxPages caps the discover pages pulled per query, a buffer for culling.
 const maxPages = 2
 
+// maxAllPages caps the discover pages pulled for a query that wants every
+// passing film, twice what the opening shelf needs today.
+const maxAllPages = 16
+
 // workers bounds the concurrent per-film theme hydrations.
 const workers = 8
 
-// maxResults caps the returned shelf.
+// maxResults caps the returned shelf, unless the query wants every film.
 const maxResults = 24
 
 // Query is one runnable sin search.
@@ -36,6 +40,9 @@ type Query struct {
 	// Strong also culls films whose score does not rest on one anchor of
 	// weight strongAnchor or more, two different anchors, or a hand list entry.
 	Strong bool
+	// All looks through every candidate and returns every film that passes,
+	// instead of a short shelf from the best known candidates.
+	All bool
 }
 
 // Result is one passing film with its heat and outbound references.
@@ -97,7 +104,7 @@ func (f *Finder) Find(ctx context.Context, query Query) ([]Result, error) {
 	if !slices.Contains(discover.WithoutGenres, genreFamily) {
 		discover.WithoutGenres = append(discover.WithoutGenres, genreFamily)
 	}
-	candidates, err := f.candidates(ctx, discover)
+	candidates, err := f.candidates(ctx, discover, query.All)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +118,9 @@ func (f *Finder) Find(ctx context.Context, query Query) ([]Result, error) {
 		}
 		return results[i].votes > results[j].votes
 	})
+	if query.All {
+		return results, nil
+	}
 	return results[:min(len(results), maxResults)], nil
 }
 
@@ -158,31 +168,39 @@ func (f *Finder) lookup(ctx context.Context, term string) (termID, bool) {
 	return termID{}, true
 }
 
-// candidates pulls discovery pages for the query, deduped by id. The first
-// page must succeed; later pages are best effort.
-func (f *Finder) candidates(ctx context.Context, query tmdb.DiscoverQuery) ([]model.Movie, error) {
-	movies, err := f.tmdb.Discover(ctx, query)
-	if err != nil {
-		return nil, err
+// candidates pulls discovery pages for the query, deduped by id, stopping at
+// the page cap or the first page with nothing new. The first page must
+// succeed; later pages are best effort.
+func (f *Finder) candidates(ctx context.Context, query tmdb.DiscoverQuery, all bool) ([]model.Movie, error) {
+	pages := maxPages
+	if all {
+		pages = maxAllPages
 	}
-	for page := 2; page <= maxPages; page++ {
+	seen := make(map[int]bool)
+	var unique []model.Movie
+	for page := 1; page <= pages; page++ {
 		next := query
-		next.Page = page
-		more, err := f.tmdb.Discover(ctx, next)
+		if page > 1 {
+			next.Page = page
+		}
+		movies, err := f.tmdb.Discover(ctx, next)
+		if err != nil && page == 1 {
+			return nil, err
+		}
 		if err != nil {
 			f.log.Error("sin discover page failed", "page", page, "err", err)
 			break
 		}
-		movies = append(movies, more...)
-	}
-	seen := make(map[int]bool, len(movies))
-	unique := movies[:0]
-	for _, m := range movies {
-		if seen[m.TMDBID] {
-			continue
+		before := len(unique)
+		for _, m := range movies {
+			if !seen[m.TMDBID] {
+				seen[m.TMDBID] = true
+				unique = append(unique, m)
+			}
 		}
-		seen[m.TMDBID] = true
-		unique = append(unique, m)
+		if len(unique) == before {
+			break
+		}
 	}
 	return unique, nil
 }

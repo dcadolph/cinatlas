@@ -255,8 +255,8 @@ const roomMinScore = 3
 
 // RoomQuery builds the shelf the back room opens on before any search, and
 // the one an empty search returns: every anchor tag, a raised bar, strong
-// anchors required, comedies left to their own shelf, best known first. When
-// fewer than a full shelf qualify, it shows fewer.
+// anchors required, and comedies left to their own shelf. Every film that
+// qualifies is on it.
 func RoomQuery() Query {
 	return Query{
 		Terms: AnchorTerms(),
@@ -267,6 +267,7 @@ func RoomQuery() Query {
 		},
 		MinScore: roomMinScore,
 		Strong:   true,
+		All:      true,
 	}
 }
 

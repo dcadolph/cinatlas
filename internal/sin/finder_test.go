@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -172,6 +174,65 @@ func TestFindPeakBreaksTies(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"One Explicit 5", "Mild Stack 5"}, titles); diff != "" {
 		t.Errorf("order mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestFindAll checks a query for every film reads past the first pages and
+// returns all that pass, while an ordinary one stays a short shelf.
+func TestFindAll(t *testing.T) {
+	t.Parallel()
+	const perPage, lastPage = 20, 4
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/keyword", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[{"id":501,"name":"eroticism"}]}`))
+	})
+	mux.HandleFunc("/discover/movie", func(w http.ResponseWriter, r *http.Request) {
+		page := 1
+		if p := r.URL.Query().Get("page"); p != "" {
+			page, _ = strconv.Atoi(p)
+		}
+		var films []string
+		for i := range perPage {
+			if page <= lastPage {
+				films = append(films, fmt.Sprintf(`{"id":%d,"title":"Film"}`, page*100+i))
+			}
+		}
+		_, _ = fmt.Fprintf(w, `{"results":[%s]}`, strings.Join(films, ","))
+	})
+	// Every other film carries a passing tag.
+	mux.HandleFunc("/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		tag := "Divorce"
+		if id%2 == 0 {
+			tag = "Erotica"
+		}
+		_, _ = fmt.Fprintf(w, `{"id":%d,"keywords":{"keywords":[{"name":%q}]}}`, id, tag)
+	})
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+	finder := newFinder(t, backend)
+
+	tests := []struct {
+		All       bool
+		WantCount int
+	}{{ // Test 0: Every film on all four pages that passes.
+		All: true, WantCount: 40,
+	}, { // Test 1: Only the first two pages are read.
+		All: false, WantCount: 20,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got, err := finder.Find(context.Background(), Query{
+				Terms: []string{"eroticism"}, MinScore: DefaultMinScore, All: test.All,
+			})
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+			if len(got) != test.WantCount {
+				t.Errorf("got %d films, want %d", len(got), test.WantCount)
+			}
+		})
 	}
 }
 
