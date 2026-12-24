@@ -138,6 +138,8 @@ type pageFiller struct {
 	people []listedPerson
 	// peopleFor is the refresh every one of them was last found saved for.
 	peopleFor time.Time
+	// holding is set while too few file slots are free for new title pages.
+	holding bool
 	// linked holds the titles the place pages link, as of linkedAt.
 	linked []string
 	// linkedAt is when linked was listed.
@@ -218,7 +220,9 @@ func (f *pageFiller) due(page savedPage) bool {
 // next returns the page to draw now: the first place with none saved at the
 // address it has now, or one older than the places' own facts, else the first
 // such person, else the first title with none, else the oldest title past
-// fillRenew. It reports false when there is nothing to draw.
+// fillRenew. While few file slots are free a title with none waits, since its
+// page would only push out something else. It reports false when there is
+// nothing to draw.
 func (f *pageFiller) next() (fillJob, bool) {
 	pulled := f.catalog.Built()
 	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
@@ -232,13 +236,14 @@ func (f *pageFiller) next() (fillJob, bool) {
 	if job, ok := f.nextPerson(pulled); ok {
 		return job, true
 	}
+	holding := f.holdsTitles()
 	var oldest fillJob
 	var oldestBuilt time.Time
 	for _, ids := range [][]string{f.linkedTitles(), f.catalog.FamousTitles(fillTitles)} {
 		for _, id := range ids {
 			job := fillJob{key: id}
 			page, saved := f.server.pages.Find(id)
-			if saved && !f.due(page) || f.left(job) {
+			if saved && !f.due(page) || !saved && holding || f.left(job) {
 				continue
 			}
 			if !saved {
@@ -250,6 +255,16 @@ func (f *pageFiller) next() (fillJob, bool) {
 		}
 	}
 	return oldest, oldest.key != ""
+}
+
+// holdsTitles reports whether new title pages wait for file slots, and logs
+// when that changes.
+func (f *pageFiller) holdsTitles() bool {
+	if short := f.server.slotsShort(); short != f.holding {
+		f.holding = short
+		f.server.log.Info("new title pages wait for file slots", "waiting", short)
+	}
+	return f.holding
 }
 
 // nextPerson returns the first listed person with no saved page at their

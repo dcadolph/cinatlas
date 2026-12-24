@@ -89,6 +89,9 @@ func runServe(ctx context.Context, args []string) int {
 	server.UsePlaceCounter(atlas)
 	server.UseTitlePlacer(atlas)
 	if dir := cacheDir(); dir != "" {
+		if meter, ok := httpClient.Transport.(web.RoomMeter); ok {
+			server.UseRoom(meter)
+		}
 		if err := server.UsePromptHistory(filepath.Join(dir, promptHistoryFile)); err != nil {
 			log.Warn("prompt history load failed", "err", err)
 		}
@@ -105,6 +108,7 @@ func runServe(ctx context.Context, args []string) int {
 		go server.RunPrompts(ctx)
 		go server.Warm(ctx, cacheTTL()/2)
 		go server.FillPages(ctx, atlas)
+		go server.RunRoomLog(ctx)
 	}
 	// Behind the origin secret every request came through the edge proxy, so
 	// its word on the visitor's address holds.

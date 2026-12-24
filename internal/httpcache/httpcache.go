@@ -161,6 +161,8 @@ type Transport struct {
 	sweepEvery time.Duration
 	// nextSweep is the Unix nanosecond time before which stores skip sweeping.
 	nextSweep atomic.Int64
+	// answers is how many entries the last sweep left, or unswept.
+	answers atomic.Int64
 	// sweeping tracks background sweeps so tests can wait for them.
 	sweeping sync.WaitGroup
 	// sweepMu lets one goroutine sweep while concurrent stores skip it.
@@ -181,6 +183,7 @@ func New(dir string, ttl time.Duration, opts ...Option) *Transport {
 		statVolume: statVolume,
 		log:        slog.New(slog.DiscardHandler),
 	}
+	t.answers.Store(unswept)
 	for _, opt := range opts {
 		opt(t)
 	}
@@ -317,6 +320,7 @@ func (t *Transport) sweep(now time.Time) {
 		files = append(files, cacheFile{mod: info.ModTime().UnixNano(), size: size})
 		total += size
 	})
+	t.answers.Store(int64(len(files)))
 	needBytes, needFiles := t.shortfall()
 	short := needBytes > 0 || needFiles > 0
 	if t.maxBytes > 0 {
@@ -350,6 +354,7 @@ func (t *Transport) sweep(now time.Time) {
 			evicted++
 		}
 	})
+	t.answers.Add(-int64(evicted))
 	if short {
 		t.log.Warn("cache volume low on room: evicted oldest entries", "evicted", evicted,
 			"still_short_bytes", max(needBytes, 0), "still_short_files", max(needFiles, 0))
