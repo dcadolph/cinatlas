@@ -568,7 +568,12 @@ func (c *HTTPClient) get(ctx context.Context, path string, q url.Values, out any
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRequest, err)
+		// The client's own error quotes the whole address, key included.
+		var addressed *url.Error
+		if errors.As(err, &addressed) {
+			err = addressed.Err
+		}
+		return fmt.Errorf("%w: %s: %w", ErrRequest, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {

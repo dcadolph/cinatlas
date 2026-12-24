@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -466,5 +467,22 @@ func TestAuth(t *testing.T) {
 					testNum, gotKey, gotAuth, test.WantKey, test.WantAuth)
 			}
 		})
+	}
+}
+
+// TestRequestErrorHidesKey checks a request that fails to go out names what was
+// asked and never the key.
+func TestRequestErrorHidesKey(t *testing.T) {
+	t.Parallel()
+	c, err := New("secretkey", WithBaseURL("http://127.0.0.1:0"))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, err = c.FindByIMDB(t.Context(), "tt0113277")
+	if !errors.Is(err, ErrRequest) || !strings.Contains(err.Error(), "/find/tt0113277") {
+		t.Errorf("err = %v, want ErrRequest naming the path", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "secretkey") {
+		t.Errorf("err shows the key: %v", err)
 	}
 }
