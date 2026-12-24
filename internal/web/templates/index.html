@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if .Title}}{{.Title}} · cinatlas{{else}}cinatlas{{with .Person}} · {{.Name}}{{end}}{{end}}</title>
+<title>{{if .Title}}{{.Title}} · cinatlas{{else}}cinatlas{{end}}</title>
 <meta name="description" content="{{if .Description}}{{.Description}}{{else}}Where movies were really filmed. Search a place for the films shot there, see which cities stand in for others, and map a career on a globe.{{end}}">
 {{with .Canonical}}<link rel="canonical" href="{{.}}">
 {{end -}}
@@ -16,8 +16,8 @@
 {{with .Card}}{{template "cardmeta" .}}{{end}}
 {{else if .Person}}
 <meta property="og:type" content="profile">
-<meta property="og:title" content="{{.Person.Name}} · cinatlas">
-<meta property="og:description" content="Filmography and quick facts.">
+<meta property="og:title" content="{{.Title}} · cinatlas">
+<meta property="og:description" content="{{.Description}}">
 {{if .Person.PhotoURL}}<meta property="og:image" content="{{.Person.PhotoURL}}">{{end}}
 {{else if .Place}}
 <meta property="og:type" content="website">
@@ -72,7 +72,7 @@
   <section class="alternates">
     <span class="alt-label">Not who you meant?</span>
     {{range .PersonAlternates}}
-    <a class="alt-pill" href="/person?id={{.TMDBID}}">
+    <a class="alt-pill" href="{{person .TMDBID}}">
       {{if .PhotoURL}}<img class="alt-thumb" src="{{.PhotoURL}}" alt="" loading="lazy">{{end}}
       <span>{{.Name}}</span>
     </a>
@@ -166,7 +166,7 @@
     <div class="dept-filter" data-dept-filter></div>
     <div class="shelf">
       {{range .}}
-      <a class="shelf-card" href="/person?id={{.TMDBID}}" title="{{.Name}}" data-dept="{{.KnownFor}}">
+      <a class="shelf-card" href="{{person .TMDBID}}" title="{{.Name}}" data-dept="{{.KnownFor}}">
         <div class="shelf-art">
           {{if .PhotoURL}}
           <img src="{{.PhotoURL}}" alt="{{.Name}}" loading="lazy">
@@ -186,7 +186,7 @@
   <section class="search-section person-hit" data-section="person">
     <h2>{{.Person.Name}}</h2>
     <div class="shelf">
-      <a class="shelf-card" href="/person?id={{.Person.TMDBID}}" title="{{.Person.Name}}">
+      <a class="shelf-card" href="{{person .Person.TMDBID}}" title="{{.Person.Name}}">
         <div class="shelf-art">
           {{if .Person.PhotoURL}}
           <img src="{{.Person.PhotoURL}}" alt="{{.Person.Name}}" loading="lazy">
@@ -213,7 +213,7 @@
         {{if $.DoesBoth}}<span class="shelf-sub">{{.Role}}</span>{{end}}
       </a>
       {{end}}
-      <a class="shelf-card rail-more" href="/person?id={{.Person.TMDBID}}">
+      <a class="shelf-card rail-more" href="{{person .Person.TMDBID}}">
         <div class="shelf-art"><div class="art-empty art-title">All {{.Person.Name}} films →</div></div>
       </a>
     </div>
@@ -387,7 +387,7 @@
       <h2>The cast</h2>
       <div class="shelf">
         {{range .Cast}}
-        <a class="shelf-card" href="/person?id={{.TMDBID}}" title="{{.Name}}">
+        <a class="shelf-card" href="{{person .TMDBID}}" title="{{.Name}}">
           <div class="shelf-art">
             {{if .PhotoURL}}
             <img src="{{.PhotoURL}}" alt="{{.Name}}" loading="lazy">
@@ -467,9 +467,9 @@
           <div class="hero-text">
             <span class="eyebrow">The talent</span>
             <h1>{{.Name}}</h1>
-            <div class="chips">
-              {{if .KnownFor}}<span class="chip chip-gold">{{.KnownFor}}</span>{{end}}
-            </div>
+            <p class="person-sub">Filming locations of their films and series</p>
+            {{if .KnownFor}}<div class="chips"><span class="chip chip-gold">{{.KnownFor}}</span></div>{{end}}
+            {{with $.PersonPlaces}}<p class="person-line">{{.Line}}</p>{{end}}
             <a class="btn-primary globe-btn" href="/globe?person={{.TMDBID}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Their filming globe</span></a>
             {{if .IMDBURL}}<a class="btn-ghost" href="{{.IMDBURL}}">IMDB ↗</a>{{end}}
             <a class="btn-ghost devil-btn" href="/sin?person={{.TMDBID}}" title="Their movies, after dark (18+)" aria-label="Their movies, after dark, adults only">😈</a>
@@ -479,8 +479,16 @@
     </div>
 
     <div class="result-body">
-      <form class="place-controls" action="/person" method="get">
-        <input type="hidden" name="id" value="{{.TMDBID}}">
+      {{with $.PersonPlaces}}{{with .Most}}
+      <h2>Where their titles were filmed most</h2>
+      <ol class="most-places">
+        {{range .}}
+        <li><a href="{{.Path}}">{{.Name}}</a> <span class="most-count">{{count .Count}} title{{if ne .Count 1}}s{{end}}</span> <span class="most-titles">{{.NamesLine}}</span></li>
+        {{end}}
+      </ol>
+      {{end}}{{end}}
+      <form class="place-controls" action="{{if $.Canonical}}{{person .TMDBID}}{{else}}/person{{end}}" method="get">
+        {{if not $.Canonical}}<input type="hidden" name="id" value="{{.TMDBID}}">{{end}}
         <label class="control">
           <span>Role</span>
           <select name="role" onchange="this.form.submit()">
@@ -529,12 +537,19 @@
           </select>
         </label>
         {{end}}
+        {{if $.HasPlaces}}
+        <label class="control">
+          <input type="checkbox" name="placed" value="1" onchange="this.form.submit()"{{if $.Placed}} checked{{end}}>
+          <span>With a place</span>
+        </label>
+        {{end}}
         <noscript><button class="btn-ghost" type="submit">Apply</button></noscript>
       </form>
       <h2>The work</h2>
-      {{if .Credits}}
+      {{if $.Work}}
       <div class="shelf">
-        {{range .Credits}}
+        {{range $.Work}}
+        {{if .Place}}<div class="shelf-cell">{{end}}
         {{if .Path}}
         <a class="shelf-card" href="{{.Path}}">
         {{else}}
@@ -551,6 +566,7 @@
           <span class="shelf-title">{{.Title}}</span>
           {{with .RoleFor $.Person.KnownFor}}<span class="shelf-sub">{{.}}</span>{{end}}
         {{if .Path}}</a>{{else}}</div>{{end}}
+        {{with .Place}}<a class="shelf-place" href="{{.URL}}">{{.Name}}</a></div>{{end}}
         {{end}}
       </div>
       {{else if $.Filtered}}
@@ -751,7 +767,7 @@
     <h2>Popular people</h2>
     <div class="shelf">
       {{range .PopularPeople}}
-      <a class="shelf-card" href="/globe?person={{.TMDBID}}" title="Everywhere {{.Name}} has filmed">
+      <a class="shelf-card" href="/globe?person={{.TMDBID}}" title="Where {{.Name}}'s titles were filmed">
         <div class="shelf-art">
           {{if .PhotoURL}}
           <img src="{{.PhotoURL}}" alt="{{.Name}}" loading="lazy">

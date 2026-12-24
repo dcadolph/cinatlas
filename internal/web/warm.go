@@ -85,8 +85,8 @@ func (s *Server) warmOnce(ctx context.Context, routes http.Handler, pause time.D
 			s.log.Warn("warm person search failed", "name", name, "err", err)
 			continue
 		}
-		id := strconv.Itoa(people[0].TMDBID)
-		paths = append(paths, "/person?id="+id, "/globe/pins?person="+id)
+		id := people[0].TMDBID
+		paths = append(paths, personPath(id), "/globe/pins?person="+strconv.Itoa(id))
 	}
 	built := 0
 	for i, path := range paths {

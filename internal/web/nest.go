@@ -131,9 +131,19 @@ func filmedNames(m *model.Movie) []string {
 	return rankedNames(m.Locations, true)
 }
 
-// rankedNames is filmedNames over the confirmed places, or over the
-// unconfirmed ones.
+// rankedNames names rankedPlaces.
 func rankedNames(places []model.Location, unconfirmed bool) []string {
+	ranked := rankedPlaces(places, unconfirmed)
+	names := make([]string, len(ranked))
+	for i, l := range ranked {
+		names[i] = l.Name
+	}
+	return names
+}
+
+// rankedPlaces is filmedNames over the confirmed places, or over the
+// unconfirmed ones, as the places themselves.
+func rankedPlaces(places []model.Location, unconfirmed bool) []model.Location {
 	holds := map[string]int{}
 	settled := map[string]bool{}
 	for _, l := range places {
@@ -148,7 +158,7 @@ func rankedNames(places []model.Location, unconfirmed bool) []string {
 		}
 	}
 	type ranked struct {
-		name       string
+		place      model.Location
 		tier, held int
 	}
 	var out []ranked
@@ -159,7 +169,7 @@ func rankedNames(places []model.Location, unconfirmed bool) []string {
 			continue
 		}
 		seen[l.Name] = true
-		r := ranked{name: l.Name, held: holds[l.Item]}
+		r := ranked{place: l, held: holds[l.Item]}
 		switch {
 		case l.Wide:
 			r.tier = 4
@@ -180,11 +190,11 @@ func rankedNames(places []model.Location, unconfirmed bool) []string {
 		}
 		return out[i].held > out[j].held
 	})
-	names := make([]string, len(out))
+	sorted := make([]model.Location, len(out))
 	for i, r := range out {
-		names[i] = r.name
+		sorted[i] = r.place
 	}
-	return names
+	return sorted
 }
 
 // leadFirst returns a title's places in filmedNames order, with those it

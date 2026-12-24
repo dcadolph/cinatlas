@@ -1283,6 +1283,30 @@ a.shelf-card:hover .shelf-art {
   line-height: 1.35;
 }
 
+.shelf-place { max-width: 100%; padding: 2px 4px 0; font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.shelf-place::before { content: "📍 "; }
+
+/* A person's page: what it says of places, and the places with the most titles. */
+.person-sub { margin: 0 0 12px; font-size: 17px; color: var(--dim); }
+.person-line { max-width: 56ch; margin: 0 0 16px; font-size: 16px; line-height: 1.5; }
+.most-places { margin: 0 0 28px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.most-places li {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) 84px 5fr;
+  gap: 4px 16px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.most-places a { font-weight: 600; }
+.most-count { color: var(--gold); font-size: 14px; white-space: nowrap; }
+.most-titles { color: var(--dim); font-size: 14px; }
+@media (max-width: 640px) {
+  .most-places li { grid-template-columns: 1fr auto; }
+  .most-titles { grid-column: 1 / -1; }
+}
+.control input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--gold); }
+
 /* Alternates. */
 
 .alternates {

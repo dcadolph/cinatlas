@@ -31,7 +31,7 @@
           {{range .PersonLinks}}
           <a href="{{.URL}}" target="_blank" rel="nofollow noopener"{{if .Explicit}} class="sin-link-explicit"{{end}}>{{.Label}}</a>
           {{end}}
-          <a href="/person?id={{.PersonID}}">Full filmography</a>
+          <a href="{{person .PersonID}}">Full filmography</a>
           <a href="/sin">The back room</a>
         </div>
       </div>

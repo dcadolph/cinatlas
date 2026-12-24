@@ -119,6 +119,8 @@ type Server struct {
 	namesakes Namesaker
 	// addresses gives places their own addresses, nil to give none.
 	addresses PlaceAddresses
+	// titlePlaces finds the places of a person's titles, nil to leave them out.
+	titlePlaces TitlePlacer
 	// directory lists the places the Places page shows, nil to list none.
 	directory PlaceDirectory
 	// near finds titles by where they were shot, nil to find none.
@@ -174,6 +176,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"add":       func(a, b int) int { return a + b },
 		"sub":       func(a, b int) int { return a - b },
 		"lacks":     client.Lacks,
+		"person":    personPath,
 	}).ParseFS(siteFS, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("web: parse templates: %w", err)
@@ -254,6 +257,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /tv", s.handleShow)
 	mux.HandleFunc("GET /tv/{title}", s.handleShow)
 	mux.HandleFunc("GET /person", s.handlePerson)
+	mux.HandleFunc("GET /people/{person}", s.handlePersonAddress)
 	mux.HandleFunc("GET /place", s.handlePlace)
 	mux.HandleFunc("GET /place/{place}", s.handlePlaceAddress)
 	mux.HandleFunc("GET /place/films", s.handlePlaceFilms)
@@ -403,6 +407,16 @@ type pageData struct {
 	Genre string
 	// Genres lists the genres available to filter a person's credits by.
 	Genres []string
+	// HasPlaces reports that some of the person's titles name a place, so they
+	// can be filtered to those.
+	HasPlaces bool
+	// Placed is the active filter to titles with a recorded place.
+	Placed bool
+	// Work is one page of the person's titles.
+	Work []workCard
+	// PersonPlaces is where the person's titles were shot, nil when nothing can
+	// be said of it.
+	PersonPlaces *personPlaces
 	// Filtered reports that some filter narrows a person's credits.
 	Filtered bool
 	// PersonPrev links the previous page of a person's credits with every filter
@@ -1133,6 +1147,17 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
 	}
+	if _, listed := listedPeople()[id]; listed && query == "" {
+		w.Header().Set("Cache-Control", staticMaxAge)
+		http.Redirect(w, r, personURL(id, personParams(r)), http.StatusMovedPermanently)
+		return
+	}
+	s.renderPerson(w, r, id, data)
+}
+
+// renderPerson renders the page of the person with a TMDB id.
+func (s *Server) renderPerson(w http.ResponseWriter, r *http.Request, id int, data pageData) {
+	ctx := r.Context()
 	person, old, err := orStored(ctx, func(ctx context.Context) (*model.Person, error) { return s.tmdb.Person(ctx, id) })
 	if errors.Is(err, tmdb.ErrNotFound) {
 		s.handleNotFound(w, r)
@@ -1160,6 +1185,8 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	data.Media = r.URL.Query().Get("media")
 	data.Role = r.URL.Query().Get("role")
 	data.Genre = r.URL.Query().Get("genre")
+	data.Placed = r.URL.Query().Get("placed") == "1"
+	s.describePerson(w, &data, person)
 	// Filter options come from the full credit set so a choice never hides the
 	// others.
 	data.Decades = model.CreditDecades(person.Credits)
@@ -1170,14 +1197,22 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	credits = model.FilterCreditsByGenre(credits, data.Genre)
 	credits = model.FilterCreditsByDecade(credits, data.Decade)
 	model.SortCredits(credits, data.Sort)
-	total := len(credits)
+	work := s.workCards(credits)
+	data.HasPlaces = data.Placed || slices.ContainsFunc(work, func(c workCard) bool { return c.Place != nil })
+	if data.Placed {
+		work = slices.DeleteFunc(work, func(c workCard) bool { return c.Place == nil })
+	}
+	total := len(work)
 	data.Page = page
 	data.TotalPages = (total + creditsPerPage - 1) / creditsPerPage
-	data.Filtered = data.Decade != 0 || data.Media != "" || data.Role != "" || data.Genre != ""
+	data.Filtered = data.Decade != 0 || data.Media != "" || data.Role != "" || data.Genre != "" || data.Placed
 	data.PersonClear = personURL(id, url.Values{"sort": {data.Sort}})
 	filters := url.Values{
 		"sort": {data.Sort}, "decade": {strconv.Itoa(data.Decade)},
 		"media": {data.Media}, "role": {data.Role}, "genre": {data.Genre},
+	}
+	if data.Placed {
+		filters.Set("placed", "1")
 	}
 	if page > 1 {
 		filters.Set("page", strconv.Itoa(page-1))
@@ -1188,26 +1223,11 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 		data.PersonNext = personURL(id, filters)
 	}
 	start := (page - 1) * creditsPerPage
-	if start >= total {
-		credits = nil
-	} else {
-		credits = credits[start:min(total, start+creditsPerPage)]
+	if start < total {
+		data.Work = work[start:min(total, start+creditsPerPage)]
 	}
-	person.Credits = credits
 	data.Person = person
 	s.render(w, http.StatusOK, "index.html", data)
-}
-
-// personURL links a person's page with the given parameters, leaving out empty and
-// zero values so links stay short.
-func personURL(id int, params url.Values) string {
-	q := url.Values{"id": {strconv.Itoa(id)}}
-	for key, vals := range params {
-		if len(vals) > 0 && vals[0] != "" && vals[0] != "0" {
-			q.Set(key, vals[0])
-		}
-	}
-	return "/person?" + q.Encode()
 }
 
 // resolvePersonID picks the person id from the id parameter or the top search
@@ -1469,7 +1489,7 @@ func (s *Server) personGlobe(w http.ResponseWriter, r *http.Request) {
 		PersonID:  id,
 		Name:      person.Name,
 		PhotoURL:  person.PhotoURL,
-		PersonURL: "/person?id=" + strconv.Itoa(id),
+		PersonURL: personPath(id),
 		Scope:     scope,
 	})
 }
