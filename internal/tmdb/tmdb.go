@@ -17,6 +17,7 @@ import (
 
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/model"
+	"github.com/dcadolph/cinatlas/internal/throttle"
 )
 
 // ErrNoAPIKey reports that no TMDB key was supplied to the constructor.
@@ -27,6 +28,19 @@ var ErrNotFound = errors.New("tmdb: not found")
 
 // ErrRequest reports a failed or non-success API request.
 var ErrRequest = errors.New("tmdb: request failed")
+
+// RefusedError reports that TMDB asked the client to come back later.
+type RefusedError struct {
+	// Status is the answer's HTTP status.
+	Status int
+	// Wait is how long TMDB asked for.
+	Wait time.Duration
+}
+
+// Error names the status and the wait.
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("status %d: asked to wait %s", e.Status, e.Wait)
+}
 
 // defaultBaseURL is the TMDB v3 API root.
 const defaultBaseURL = "https://api.themoviedb.org/3"
@@ -559,6 +573,10 @@ func (c *HTTPClient) get(ctx context.Context, path string, q url.Values, out any
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {
 		return ErrNotFound
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		return fmt.Errorf("%w: %w", ErrRequest,
+			&RefusedError{Status: resp.StatusCode, Wait: throttle.PauseFor(resp.Header.Get("Retry-After"))})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("%w: status %d", ErrRequest, resp.StatusCode)

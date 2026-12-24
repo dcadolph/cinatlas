@@ -26,6 +26,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/fitfind"
 	"github.com/dcadolph/cinatlas/internal/game"
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -293,6 +294,8 @@ func (s *Server) handleNotFound(w http.ResponseWriter, _ *http.Request) {
 
 // pageData is everything one page render needs.
 type pageData struct {
+	// TryLater says the page could not be loaded now, nil on other pages.
+	TryLater *tryLater
 	// Query is the search text echoed back into the box.
 	Query string
 	// Movie is the movie result, nil on other pages.
@@ -691,23 +694,32 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 		fetch, similar, resolve = s.tmdb.Show, s.tmdb.ShowRecommendations, s.resolveShowID
 	}
 	var id int
-	var ok bool
+	var err error
 	if imdbID := strings.TrimSpace(r.URL.Query().Get("imdb")); media == "" && imdbID != "" {
 		// An IMDB id is what Wikidata records, so links from the doubles page
 		// carry one. It can name a series as well as a film. The redirect is
 		// temporary because TMDB can remap ids.
-		if found, ok := s.findIMDB(ctx, imdbID, &data); ok {
+		found, err := s.findIMDB(ctx, imdbID, &data)
+		switch {
+		case err != nil:
+			s.renderTryLater(w, r, data, mediaUnknown, err)
+		case found == nil:
+			s.render(w, http.StatusNotFound, "index.html", data)
+		default:
 			http.Redirect(w, r, found.Path(), http.StatusFound)
-			return
 		}
-	} else {
-		id, ok = resolve(ctx, r, &data)
+		return
 	}
-	if !ok {
+	id, err = resolve(ctx, r, &data)
+	if err != nil {
+		s.renderTryLater(w, r, data, media, err)
+		return
+	}
+	if id == 0 {
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
 	}
-	title, err := fetch(ctx, id)
+	title, old, err := orStored(ctx, func(ctx context.Context) (*model.Movie, error) { return fetch(ctx, id) })
 	if errors.Is(err, tmdb.ErrNotFound) {
 		data.Error = "That title is not in the database."
 		s.render(w, http.StatusNotFound, "index.html", data)
@@ -715,9 +727,15 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	}
 	if err != nil {
 		s.log.Error("title fetch failed", "media", media, "id", id, "err", err)
-		data.Error = "That title could not be loaded. Try again."
-		s.render(w, http.StatusBadGateway, "index.html", data)
+		s.renderTryLater(w, r, data, media, err)
 		return
+	}
+	// A title drawn from an old answer means TMDB is out of reach, so the rest
+	// of its facts come from what is stored too instead of waiting on it.
+	tmdbCtx := ctx
+	if old {
+		s.log.Warn("title drawn from an old answer", "media", media, "id", id)
+		tmdbCtx, _ = httpcache.StoredOnly(ctx)
 	}
 	// A search that landed here keeps its address, so its other matches show.
 	if path := title.Path(); titleID(r) != "" && r.URL.Path != path {
@@ -737,20 +755,21 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	flat := make(chan bool, 1)
 	go func() { flat <- s.nestPlaces(ctx, title) }()
 	unsorted := false
-	if recs, err := similar(ctx, title.TMDBID); err != nil {
+	if recs, err := similar(tmdbCtx, title.TMDBID); err != nil {
 		s.log.Error("recommendations fetch failed", "media", media, "id", title.TMDBID, "err", err)
 	} else {
 		data.Similar, unsorted = s.mappedFirst(ctx, recs)
 	}
-	if regions, err := s.tmdb.WatchRegions(ctx); err != nil {
+	if regions, err := s.tmdb.WatchRegions(tmdbCtx); err != nil {
 		s.log.Error("watch regions fetch failed", "err", err)
 	} else {
 		data.Regions = regions
 	}
 	partial = <-flat || partial || unsorted
-	// A page missing streaming facts or places a failed source left out is
-	// never stored, so the next visit can fill them in.
-	if title.WatchUnknown || partial {
+	// A page drawn from an old answer, or missing streaming facts or places a
+	// failed source left out, is never stored, so the next visit can fill them
+	// in.
+	if old || title.WatchUnknown || partial {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	data.Movie = title
@@ -822,81 +841,91 @@ func titleID(r *http.Request) string {
 }
 
 // resolveShowID picks the series id from the address or the top search
-// match, filling alternates and the error message as it goes.
-func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
+// match, filling alternates and the error message as it goes. It returns 0 when
+// there is none, and an error when TMDB could not be asked.
+func (s *Server) resolveShowID(ctx context.Context, r *http.Request, data *pageData) (int, error) {
 	if idStr := titleID(r); idStr != "" {
 		id, err := strconv.Atoi(idStr)
 		if err != nil || id <= 0 {
 			data.Error = "That link looks malformed."
-			return 0, false
+			return 0, nil
 		}
-		return id, true
+		return id, nil
 	}
 	if data.Query == "" {
 		data.Error = "Type a series title to look it up."
-		return 0, false
+		return 0, nil
 	}
-	results, err := s.tmdb.SearchShow(ctx, data.Query)
+	results, _, err := orStored(ctx, func(ctx context.Context) ([]model.Movie, error) {
+		return s.tmdb.SearchShow(ctx, data.Query)
+	})
 	if err != nil {
 		s.log.Error("series search failed", "query", data.Query, "err", err)
-		data.Error = "Search failed. Try again."
-		return 0, false
+		return 0, err
 	}
 	if len(results) == 0 {
 		data.Error = fmt.Sprintf("No series found for %q.", data.Query)
-		return 0, false
+		return 0, nil
 	}
 	leadTies(data.Query, results)
 	if len(results) > 1 {
 		end := min(len(results), maxAlternates+1)
 		data.MovieAlternates = results[1:end]
 	}
-	return results[0].TMDBID, true
+	return results[0].TMDBID, nil
 }
 
 // findIMDB resolves an IMDB title id to the film or series TMDB files under
-// it, setting the page error when there is none.
-func (s *Server) findIMDB(ctx context.Context, imdbID string, data *pageData) (*model.Movie, bool) {
-	found, err := s.tmdb.FindByIMDB(ctx, imdbID)
-	if err != nil || found == nil {
-		s.log.Error("imdb lookup failed", "imdb", imdbID, "err", err)
+// it, setting the page error and returning nil when there is none. It returns
+// an error when TMDB could not be asked.
+func (s *Server) findIMDB(ctx context.Context, imdbID string, data *pageData) (*model.Movie, error) {
+	found, _, err := orStored(ctx, func(ctx context.Context) (*model.Movie, error) {
+		return s.tmdb.FindByIMDB(ctx, imdbID)
+	})
+	if errors.Is(err, tmdb.ErrNotFound) || err == nil && found == nil {
 		data.Error = "That film is not in the database under that id."
-		return nil, false
+		return nil, nil
 	}
-	return found, true
+	if err != nil {
+		s.log.Error("imdb lookup failed", "imdb", imdbID, "err", err)
+		return nil, err
+	}
+	return found, nil
 }
 
 // resolveMovieID picks the movie id from the address or the top search
-// match, filling alternates and the error message as it goes.
-func (s *Server) resolveMovieID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
+// match, filling alternates and the error message as it goes. It returns 0 when
+// there is none, and an error when TMDB could not be asked.
+func (s *Server) resolveMovieID(ctx context.Context, r *http.Request, data *pageData) (int, error) {
 	if idStr := titleID(r); idStr != "" {
 		id, err := strconv.Atoi(idStr)
 		if err != nil || id <= 0 {
 			data.Error = "That link looks malformed."
-			return 0, false
+			return 0, nil
 		}
-		return id, true
+		return id, nil
 	}
 	if data.Query == "" {
 		data.Error = "Type a movie title to look it up."
-		return 0, false
+		return 0, nil
 	}
-	results, err := s.tmdb.SearchMovie(ctx, data.Query)
+	results, _, err := orStored(ctx, func(ctx context.Context) ([]model.Movie, error) {
+		return s.tmdb.SearchMovie(ctx, data.Query)
+	})
 	if err != nil {
 		s.log.Error("movie search failed", "query", data.Query, "err", err)
-		data.Error = "Search failed. Try again."
-		return 0, false
+		return 0, err
 	}
 	if len(results) == 0 {
 		data.Error = fmt.Sprintf("No movie found for %q.", data.Query)
-		return 0, false
+		return 0, nil
 	}
 	leadTies(data.Query, results)
 	if len(results) > 1 {
 		end := min(len(results), maxAlternates+1)
 		data.MovieAlternates = results[1:end]
 	}
-	return results[0].TMDBID, true
+	return results[0].TMDBID, nil
 }
 
 // handlePerson resolves a person by id or query and renders their card with a

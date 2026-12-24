@@ -82,7 +82,9 @@
 
   {{if .Error}}
   <section class="card notice">
+    {{with .TryLater}}<h1>{{.Heading}}</h1>{{end}}
     <p>{{.Error}}</p>
+    {{with .TryLater}}<a class="btn-primary" href="{{.Again}}">Try again</a>{{end}}
   </section>
   {{end}}
 

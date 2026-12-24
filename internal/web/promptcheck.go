@@ -274,8 +274,11 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 // whatever its page shows.
 func (s *Server) checkTitle(ctx context.Context, query string) (promptVerdict, error) {
 	data := pageData{Query: query}
-	id, ok := s.resolveMovieID(ctx, &http.Request{URL: &url.URL{}}, &data)
-	if !ok {
+	id, err := s.resolveMovieID(ctx, &http.Request{URL: &url.URL{}}, &data)
+	if err != nil {
+		return promptVerdict{}, fmt.Errorf("title search failed: %w", err)
+	}
+	if id == 0 {
 		return promptVerdict{Detail: "no title found"}, nil
 	}
 	movie, err := s.tmdb.Movie(ctx, id)

@@ -796,6 +796,8 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
 
 .notice { color: var(--dim); }
 .notice p { margin: 0; }
+.notice h1 { margin: 0 0 10px; font-size: 26px; line-height: 1.15; color: var(--fg); }
+.notice .btn-primary { display: inline-block; margin-top: 18px; text-decoration: none; }
 
 /* Hero. */
 
