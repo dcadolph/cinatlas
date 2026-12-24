@@ -1869,10 +1869,12 @@ select.watch-region option { color: var(--fg); background: var(--surface); }
   border: 1px solid var(--line-hi);
   border-radius: var(--radius);
   outline: none;
-  resize: vertical;
   box-shadow: var(--shadow-sm);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+/* Firefox draws a drag handle on a one-line box too, so only a box with
+   several lines asks for one. */
+textarea.find-input { resize: vertical; }
 .find-input:focus {
   border-color: var(--gold-line);
   box-shadow: 0 0 0 3px var(--gold-glow);
