@@ -271,12 +271,12 @@ func TestPerson(t *testing.T) {
 		KnownFor: "Directing",
 		Credits: []model.Credit{
 			{TMDBID: 1, Kind: "movie", Title: "Heat", Year: 1995, Job: "Director, Screenplay", Votes: 7000, Crew: true,
-				Out: true, Counted: true},
+				Out: true, Directed: true, Worked: true},
 			{TMDBID: 2, Kind: "movie", Title: "Collateral", Year: 2004, Job: "Director", Votes: 3000, Crew: true,
-				Out: true, Counted: true},
+				Out: true, Directed: true, Worked: true},
 			{
 				TMDBID: 3, Kind: "tv", Title: "Crime Story", Year: 1986, Job: "Executive Producer, Writer",
-				Votes: 90, Episodes: 44, Crew: true, Out: true,
+				Votes: 90, Episodes: 44, Crew: true, Out: true, Worked: true,
 			},
 		},
 		IMDBURL: "https://www.imdb.com/name/nm0000520/",

@@ -16,7 +16,7 @@ const (
 	// maxPersonPlaceTitles caps the titles each of those places names.
 	maxPersonPlaceTitles = 3
 	// noPersonPlaces is said of someone none of whose titles has a place.
-	noPersonPlaces = "No filming places recorded for these titles yet."
+	noPersonPlaces = "No filming places recorded yet for the titles they worked on."
 )
 
 // TitlePlacer finds the places titles were shot at.
@@ -37,6 +37,9 @@ type workCard struct {
 	model.Credit
 	// Place is the title's main place, nil when none is recorded.
 	Place *placeLink
+	// MorePlaces is how many more places the title was shot at, a studio and
+	// its city counting once.
+	MorePlaces int
 }
 
 // placeTally is one place a person's titles were shot at.
@@ -60,6 +63,8 @@ func (t placeTally) NamesLine() string {
 // personPlaces is where a person's titles were shot. It never says the person
 // was there, which no record tells.
 type personPlaces struct {
+	// Did says what they did in the titles looked at, such as "directed".
+	Did string
 	// Counted is how many titles were looked at, and Placed how many of them
 	// have a place.
 	Counted, Placed int
@@ -69,14 +74,37 @@ type personPlaces struct {
 	Places []placeTally
 }
 
-// personPlacesOf counts the places of the credits that count toward them.
-// Credits come most famous first. PlacesOf gives one credit's places.
+// personPlacesOf counts the places of the titles they acted in or directed, or
+// of all they worked on when none of those has a place. Credits come most
+// famous first. PlacesOf gives one credit's places.
 func personPlacesOf(credits []model.Credit, placesOf func(model.Credit) []wikidata.TitlePlace) personPlaces {
+	out := countPlaces(credits, func(c model.Credit) bool { return c.Acted || c.Directed }, placesOf)
+	if out.Placed == 0 {
+		out = countPlaces(credits, func(c model.Credit) bool { return c.Worked }, placesOf)
+		out.Did = "worked on"
+		return out
+	}
+	acted := slices.ContainsFunc(credits, func(c model.Credit) bool { return c.Acted })
+	directed := slices.ContainsFunc(credits, func(c model.Credit) bool { return c.Directed })
+	switch {
+	case acted && directed:
+		out.Did = "acted in or directed"
+	case acted:
+		out.Did = "acted in"
+	default:
+		out.Did = "directed"
+	}
+	return out
+}
+
+// countPlaces counts the places of the credits that counts picks.
+func countPlaces(credits []model.Credit, counts func(model.Credit) bool,
+	placesOf func(model.Credit) []wikidata.TitlePlace) personPlaces {
 	var out personPlaces
 	at := map[string]int{}
 	countries := map[string]bool{}
 	for _, c := range credits {
-		if !c.Counted {
+		if !counts(c) {
 			continue
 		}
 		out.Counted++
@@ -117,16 +145,15 @@ func (p personPlaces) Line() string {
 	if p.Placed == 0 {
 		return noPersonPlaces
 	}
-	titles, have := "titles", "have"
+	titles, have := model.FormatCount(p.Placed)+" of the "+model.FormatCount(p.Counted)+" titles", "have"
 	if p.Counted == 1 {
-		titles = "title"
+		titles = "The one title"
 	}
 	if p.Placed == 1 {
 		have = "has"
 	}
-	line := fmt.Sprintf("%s of %s %s %s a recorded filming place, across %s",
-		model.FormatCount(p.Placed), model.FormatCount(p.Counted), titles, have,
-		countNoun(len(p.Places), "place", "places"))
+	line := fmt.Sprintf("%s they %s %s a recorded filming place, across %s",
+		titles, p.Did, have, countNoun(len(p.Places), "place", "places"))
 	if p.Countries > 0 {
 		line += " in " + countNoun(p.Countries, "country", "countries")
 	}
@@ -188,6 +215,18 @@ func mainPlace(places []wikidata.TitlePlace) *placeLink {
 	return &placeLink{Name: places[i].Label, URL: places[i].Path()}
 }
 
+// morePlaces returns how many places a title has beside its main one, counting
+// the smallest place of each shoot.
+func morePlaces(places []wikidata.TitlePlace) int {
+	smallest := 0
+	for _, p := range places {
+		if p.Smallest {
+			smallest++
+		}
+	}
+	return max(0, smallest-1)
+}
+
 // creditPlaces returns the places of a credited title, none for one that is
 // not out or is adult.
 func (s *Server) creditPlaces(c model.Credit) []wikidata.TitlePlace {
@@ -208,7 +247,8 @@ func (s *Server) workCards(credits []model.Credit) []workCard {
 	for i, c := range credits {
 		out[i].Credit = c
 		if s.titlePlaces != nil {
-			out[i].Place = mainPlace(s.creditPlaces(c))
+			places := s.creditPlaces(c)
+			out[i].Place, out[i].MorePlaces = mainPlace(places), morePlaces(places)
 		}
 	}
 	return out
@@ -231,9 +271,10 @@ func (s *Server) describePerson(w http.ResponseWriter, data *pageData, person *m
 		return
 	}
 	places := personPlacesOf(person.Credits, s.creditPlaces)
-	if places.Counted == 0 {
-		// Nothing they acted in or directed was looked at, while the posters of
-		// their other work may name places.
+	if places.Placed == 0 && slices.ContainsFunc(person.Credits,
+		func(c model.Credit) bool { return len(s.creditPlaces(c)) > 0 }) {
+		// Only a series they were in for one episode has places, and its poster
+		// names one, so the page must not say there are none.
 		return
 	}
 	data.PersonPlaces = &places

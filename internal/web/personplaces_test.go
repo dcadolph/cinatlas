@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -36,7 +37,9 @@ func TestPersonPlacesOf(t *testing.T) {
 	sea := testTitlePlace("Sea", "", "")
 	city := rome
 	city.Smallest = false
-	credit := func(title string) model.Credit { return model.Credit{Title: title, Counted: true} }
+	acted := func(title string) model.Credit { return model.Credit{Title: title, Acted: true, Worked: true} }
+	directed := func(title string) model.Credit { return model.Credit{Title: title, Directed: true, Worked: true} }
+	wrote := func(title string) model.Credit { return model.Credit{Title: title, Worked: true} }
 	tests := []struct {
 		Credits   []model.Credit
 		Places    map[string][]wikidata.TitlePlace
@@ -44,23 +47,30 @@ func TestPersonPlacesOf(t *testing.T) {
 		WantMost  int
 		WantAbout string
 	}{{ // Test 0: Nothing placed.
-		Credits: []model.Credit{credit("A")}, WantLine: noPersonPlaces, WantAbout: noPersonPlaces,
+		Credits: []model.Credit{acted("A")}, WantLine: noPersonPlaces, WantAbout: noPersonPlaces,
 	}, { // Test 1: One title, and a place that holds another is not counted.
-		Credits:   []model.Credit{credit("A"), {Title: "Crew"}},
+		Credits:   []model.Credit{acted("A"), wrote("Crew")},
 		Places:    map[string][]wikidata.TitlePlace{"A": {city, oslo}, "Crew": {rome}},
-		WantLine:  "1 of 1 title has a recorded filming place, across 1 place in 1 country.",
-		WantAbout: "1 of 1 title has a recorded filming place, across 1 place in 1 country. Their titles were filmed in Oslo.",
+		WantLine:  "The one title they acted in has a recorded filming place, across 1 place in 1 country.",
+		WantAbout: "The one title they acted in has a recorded filming place, across 1 place in 1 country. Their titles were filmed in Oslo.",
 	}, { // Test 2: A place in no country, and no countries.
-		Credits:   []model.Credit{credit("A"), credit("B")},
+		Credits:   []model.Credit{directed("A"), directed("B")},
 		Places:    map[string][]wikidata.TitlePlace{"A": {sea}},
-		WantLine:  "1 of 2 titles has a recorded filming place, across 1 place.",
-		WantAbout: "1 of 2 titles has a recorded filming place, across 1 place. Their titles were filmed in Sea.",
+		WantLine:  "1 of the 2 titles they directed has a recorded filming place, across 1 place.",
+		WantAbout: "1 of the 2 titles they directed has a recorded filming place, across 1 place. Their titles were filmed in Sea.",
 	}, { // Test 3: A place with two titles leads.
-		Credits:   []model.Credit{credit("A"), credit("B"), credit("C")},
-		Places:    map[string][]wikidata.TitlePlace{"A": {oslo}, "B": {rome}, "C": {rome}},
-		WantLine:  "3 of 3 titles have a recorded filming place, across 2 places in 2 countries.",
-		WantMost:  2,
-		WantAbout: "3 of 3 titles have a recorded filming place, across 2 places in 2 countries. Their titles were filmed most in Rome.",
+		Credits:  []model.Credit{acted("A"), directed("B"), acted("C")},
+		Places:   map[string][]wikidata.TitlePlace{"A": {oslo}, "B": {rome}, "C": {rome}},
+		WantLine: "3 of the 3 titles they acted in or directed have a recorded filming place, across 2 places in 2 countries.",
+		WantMost: 2,
+		WantAbout: "3 of the 3 titles they acted in or directed have a recorded filming place, across 2 places in 2 countries. " +
+			"Their titles were filmed most in Rome.",
+	}, { // Test 4: Only their other work has a place, so all of it counts.
+		Credits:   []model.Credit{acted("A"), wrote("B"), wrote("C"), {Title: "Guest"}},
+		Places:    map[string][]wikidata.TitlePlace{"B": {rome}, "C": {rome}, "Guest": {oslo}},
+		WantLine:  "2 of the 3 titles they worked on have a recorded filming place, across 1 place in 1 country.",
+		WantMost:  1,
+		WantAbout: "2 of the 3 titles they worked on have a recorded filming place, across 1 place in 1 country. Their titles were filmed most in Rome.",
 	}}
 	for testNum, test := range tests {
 		got := personPlacesOf(test.Credits, func(c model.Credit) []wikidata.TitlePlace { return test.Places[c.Title] })
@@ -72,6 +82,27 @@ func TestPersonPlacesOf(t *testing.T) {
 		}
 		if len(got.Most()) != test.WantMost {
 			t.Errorf("test %d lists %d places, want %d", testNum, len(got.Most()), test.WantMost)
+		}
+	}
+}
+
+// TestMorePlaces checks a studio and its city count once beside the main place.
+func TestMorePlaces(t *testing.T) {
+	t.Parallel()
+	studio, rome, oslo := testTitlePlace("Studio", "studio", "it"), testTitlePlace("Rome", "city", "it"), testTitlePlace("Oslo", "city", "no")
+	rome.Smallest = false
+	tests := []struct {
+		Places []wikidata.TitlePlace
+		Want   int
+	}{
+		{Places: nil, Want: 0},                                       // Test 0: No place.
+		{Places: []wikidata.TitlePlace{oslo}, Want: 0},               // Test 1: One place.
+		{Places: []wikidata.TitlePlace{studio, rome}, Want: 0},       // Test 2: A studio and its city.
+		{Places: []wikidata.TitlePlace{studio, rome, oslo}, Want: 1}, // Test 3: Another city too.
+	}
+	for testNum, test := range tests {
+		if got := morePlaces(test.Places); got != test.Want {
+			t.Errorf("test %d: morePlaces = %d, want %d", testNum, got, test.Want)
 		}
 	}
 }
@@ -108,13 +139,16 @@ func TestPersonPagePlaces(t *testing.T) {
 	}, { // Test 1: One title has a place.
 		Placer: testPlacer{series: {testTitlePlace("Rome", "city", "it")}}, Path: "/person?id=5",
 		Want: []string{"<title>Michael Mann filming locations · cinatlas</title>",
-			"Filming locations of their films and series", "1 of 2 titles has a recorded filming place, across 1 place in 1 country.",
-			`<a class="shelf-place" href="/place/rome">Rome</a>`, "With a place", ">Heat<"},
+			"Filming locations of their films and series", "1 of the 2 titles they acted in or directed has a recorded filming place, across 1 place in 1 country.",
+			`<span class="shelf-place"><a href="/place/rome">Rome</a></span>`, "With a place", ">Heat<"},
 		WantNot: []string{"Where their titles were filmed most", "Mann filmed in"},
 	}, { // Test 2: Only the titles with a place.
 		Placer: testPlacer{series: {testTitlePlace("Rome", "city", "it")}}, Path: "/person?id=5&placed=1",
 		Want: []string{"Night Shift", " checked"}, WantNot: []string{">Heat<"},
-	}, { // Test 3: No title has one.
+	}, { // Test 3: A title with two places.
+		Placer: testPlacer{series: {testTitlePlace("Rome", "city", "it"), testTitlePlace("Oslo", "city", "no")}}, Path: "/person?id=5",
+		Want: []string{"</a> and 1&nbsp;more</span>"},
+	}, { // Test 4: No title has one.
 		Placer: testPlacer{}, Path: "/person?id=5", Want: []string{noPersonPlaces}, WantNot: []string{"With a place"},
 	}}
 	for testNum, test := range tests {
@@ -187,6 +221,38 @@ func TestListedPeople(t *testing.T) {
 	for id, p := range listedPeople() {
 		if path := p.path(); path != personPath(id) || strings.HasSuffix(path, "-") {
 			t.Errorf("%s has the address %q", p.Name, path)
+		}
+	}
+}
+
+// TestPersonGuestPlace checks nothing is said of places when only a series the
+// person was in for one episode has one, since its poster names it.
+func TestPersonGuestPlace(t *testing.T) {
+	t.Parallel()
+	const series = "tt7777777"
+	s := newTestServer(t)
+	s.UseTitlePlacer(testPlacer{series: {testTitlePlace("Rome", "city", "it")}})
+	if _, err := s.tmdb.Learn(t.Context(), series); err != nil {
+		t.Fatal(err)
+	}
+	guest := model.Credit{TMDBID: 77, Kind: model.MediaTV, Title: "Night Shift", Out: true}
+	film := model.Credit{TMDBID: 1, Kind: "movie", Title: "Heat", Out: true, Acted: true, Worked: true}
+	tests := []struct {
+		Credits []model.Credit
+		Want    string
+	}{
+		{Credits: []model.Credit{film, guest}, Want: ""},      // Test 0: The guest part alone has a place.
+		{Credits: []model.Credit{film}, Want: noPersonPlaces}, // Test 1: No place at all.
+	}
+	for testNum, test := range tests {
+		var data pageData
+		s.describePerson(httptest.NewRecorder(), &data, &model.Person{Name: "Someone", Credits: test.Credits})
+		got := ""
+		if data.PersonPlaces != nil {
+			got = data.PersonPlaces.Line()
+		}
+		if got != test.Want {
+			t.Errorf("test %d: line = %q, want %q", testNum, got, test.Want)
 		}
 	}
 }

@@ -863,7 +863,9 @@ func (c combinedCredited) creditModels(genres map[int]string, today string) []mo
 			}
 			merged.Acting = merged.Acting || credit.Acting
 			merged.Crew = merged.Crew || credit.Crew
-			merged.Counted = merged.Counted || credit.Counted
+			merged.Acted = merged.Acted || credit.Acted
+			merged.Directed = merged.Directed || credit.Directed
+			merged.Worked = merged.Worked || credit.Worked
 			merged.Episodes = max(merged.Episodes, credit.Episodes)
 			if len(merged.Genres) == 0 {
 				merged.Genres = credit.Genres
@@ -879,13 +881,15 @@ func (c combinedCredited) creditModels(genres map[int]string, today string) []mo
 		}
 		credit := m.toModel(genres)
 		credit.Acting, credit.Out = true, m.out(today)
-		credit.Counted = credit.Out && !m.guest()
+		credit.Worked = credit.Out && !m.guest()
+		credit.Acted = credit.Worked
 		add(credit)
 	}
 	for _, m := range c.Crew {
 		credit := m.toModel(genres)
 		credit.Crew, credit.Out = true, m.out(today)
-		credit.Counted = credit.Out && !m.guest() && (m.Job == "Director" || m.Job == "Co-Director")
+		credit.Worked = credit.Out && !m.guest()
+		credit.Directed = credit.Worked && (m.Job == "Director" || m.Job == "Co-Director")
 		add(credit)
 	}
 	sort.SliceStable(credits, func(i, j int) bool {

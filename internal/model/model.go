@@ -240,10 +240,10 @@ type Credit struct {
 	Crew bool `json:"crew,omitempty"`
 	// Out reports that the title has been released and is not adult.
 	Out bool `json:"-"`
-	// Counted reports that the title is one the person's filming places are
-	// counted from: it is out, and they acted in it or directed it, for more
-	// than one episode of a series.
-	Counted bool `json:"-"`
+	// Acted, Directed and Worked report that the title is out and that the
+	// person acted in it, directed it, or had any part in it, for more than one
+	// episode of a series. Their filming places are counted from these.
+	Acted, Directed, Worked bool `json:"-"`
 	// PosterURL is the title poster, empty when none exists.
 	PosterURL string `json:"posterUrl,omitempty"`
 }

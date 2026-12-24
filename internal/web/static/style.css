@@ -1283,7 +1283,7 @@ a.shelf-card:hover .shelf-art {
   line-height: 1.35;
 }
 
-.shelf-place { max-width: 100%; padding: 2px 4px 0; font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.shelf-place { max-width: 100%; color: var(--dim); padding: 2px 4px 0; font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
 .shelf-place::before { content: "📍 "; }
 
 /* A person's page: what it says of places, and the places with the most titles. */

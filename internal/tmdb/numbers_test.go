@@ -114,19 +114,31 @@ func TestCreditsCounted(t *testing.T) {
 		Crew: []personCreditDTO{job(film(7, today), "Director"), job(film(8, today), "Producer"),
 			job(series(9, 1), "Director"), job(film(10, today), "Producer")},
 	}.creditModels(nil, today)
-	out, counted := map[int]bool{}, map[int]bool{}
+	out, acted, directed, worked := map[int]bool{}, map[int]bool{}, map[int]bool{}, map[int]bool{}
 	for _, c := range credits {
 		if c.Out {
 			out[c.TMDBID] = true
 		}
-		if c.Counted {
-			counted[c.TMDBID] = true
+		if c.Acted {
+			acted[c.TMDBID] = true
+		}
+		if c.Directed {
+			directed[c.TMDBID] = true
+		}
+		if c.Worked {
+			worked[c.TMDBID] = true
 		}
 	}
 	if diff := cmp.Diff(map[int]bool{1: true, 4: true, 6: true, 7: true, 8: true, 9: true, 10: true}, out); diff != "" {
 		t.Errorf("out mismatch (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(map[int]bool{1: true, 6: true, 7: true, 10: true}, counted); diff != "" {
-		t.Errorf("counted mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff(map[int]bool{1: true, 6: true, 10: true}, acted); diff != "" {
+		t.Errorf("acted mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[int]bool{7: true}, directed); diff != "" {
+		t.Errorf("directed mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[int]bool{1: true, 6: true, 7: true, 8: true, 10: true}, worked); diff != "" {
+		t.Errorf("worked mismatch (-want +got):\n%s", diff)
 	}
 }

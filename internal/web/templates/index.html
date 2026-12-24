@@ -566,7 +566,7 @@
           <span class="shelf-title">{{.Title}}</span>
           {{with .RoleFor $.Person.KnownFor}}<span class="shelf-sub">{{.}}</span>{{end}}
         {{if .Path}}</a>{{else}}</div>{{end}}
-        {{with .Place}}<a class="shelf-place" href="{{.URL}}">{{.Name}}</a></div>{{end}}
+        {{if .Place}}<span class="shelf-place"><a href="{{.Place.URL}}">{{.Place.Name}}</a>{{with .MorePlaces}} and {{count .}}&nbsp;more{{end}}</span></div>{{end}}
         {{end}}
       </div>
       {{else if $.Filtered}}
