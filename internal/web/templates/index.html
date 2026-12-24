@@ -699,7 +699,7 @@
         <summary>Only the country is recorded ({{count (len .)}})</summary>
         <p class="muted">The record names the whole country, with no source and no place inside it.</p>
         <ul>
-          {{range .}}<li><a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{if .Year}} <span class="muted">{{.Year}}</span>{{end}}</li>
+          {{range .}}<li>{{if lacks .IMDBID}}{{.Title}}{{else}}<a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{end}}{{if .Year}} <span class="muted">{{.Year}}</span>{{end}}</li>
           {{end}}
         </ul>
       </details>

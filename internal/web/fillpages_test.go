@@ -323,7 +323,7 @@ func tmdbAnswering(answer func() (*http.Response, error)) func(http.RoundTripper
 }
 
 // TestFillerRestsAfterFailures checks a title TMDB lacks costs the normal rest
-// and is left alone for fillSkip, and that every other failure costs the long
+// and is then known to be missing, and that every other failure costs the long
 // rest and is tried again after fillRetry.
 func TestFillerRestsAfterFailures(t *testing.T) {
 	t.Parallel()
@@ -336,12 +336,15 @@ func TestFillerRestsAfterFailures(t *testing.T) {
 		Name     string
 		Answer   func() (*http.Response, error)
 		WantRest time.Duration
+		// WantLeft is how long the title is left alone, for a failure.
 		WantLeft time.Duration
+		// WantLacks reports whether the title is then known to be missing.
+		WantLacks bool
 	}{{ // Test 0: TMDB finds nothing under the id.
 		Name: "none", Answer: reply(http.StatusOK, `{"movie_results":[],"tv_results":[]}`),
-		WantRest: fillTitleBusy, WantLeft: fillSkip,
+		WantRest: fillTitleBusy, WantLacks: true,
 	}, { // Test 1: TMDB answers 404.
-		Name: "404", Answer: reply(http.StatusNotFound, `{}`), WantRest: fillTitleBusy, WantLeft: fillSkip,
+		Name: "404", Answer: reply(http.StatusNotFound, `{}`), WantRest: fillTitleBusy, WantLacks: true,
 	}, { // Test 2: The lookup times out.
 		Name: "timeout", Answer: func() (*http.Response, error) { return nil, context.DeadlineExceeded },
 		WantRest: fillTitleFail, WantLeft: fillRetry,
@@ -370,6 +373,15 @@ func TestFillerRestsAfterFailures(t *testing.T) {
 			if got := filler.drawTurn(t.Context()); got != test.WantRest {
 				t.Errorf("rest = %v, want %v", got, test.WantRest)
 			}
+			if got := server.tmdb.Lacks("tt404"); got != test.WantLacks {
+				t.Errorf("Lacks = %v, want %v", got, test.WantLacks)
+			}
+			if test.WantLacks {
+				if job, ok := filler.next(); ok {
+					t.Errorf("next = %+v for a missing title, want none", job)
+				}
+				return
+			}
 			now = start.Add(test.WantLeft - time.Minute)
 			if job, ok := filler.next(); ok {
 				t.Errorf("next = %+v before %v, want none", job, test.WantLeft)
@@ -391,14 +403,15 @@ func TestFillerDoubtsMissingRuns(t *testing.T) {
 	if err := server.UsePageStore(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	const run = 10
 	var lacking []string
-	for i := range fillMissingRun + 1 {
+	for i := range run + 1 {
 		lacking = append(lacking, fmt.Sprintf("tt404%02d", i))
 	}
 	filler := newPageFiller(server, testCatalog{titles: append(slices.Clone(lacking), heatIMDB, "tt40499")})
 	for i, key := range lacking {
 		want := fillTitlePause
-		if i+1 >= fillMissingRun {
+		if i+1 >= run {
 			want = fillTitleFail
 		}
 		if got := filler.drawTurn(t.Context()); got != want {
@@ -407,8 +420,8 @@ func TestFillerDoubtsMissingRuns(t *testing.T) {
 	}
 	for _, key := range lacking {
 		_, failed := filler.failed.Get(key)
-		if _, skipped := filler.skipped.Get(key); skipped || !failed {
-			t.Errorf("%s skipped = %v, failed = %v, want only failed", key, skipped, failed)
+		if lacks := server.tmdb.Lacks(key); lacks || !failed {
+			t.Errorf("%s lacking = %v, failed = %v, want only failed", key, lacks, failed)
 		}
 	}
 	if got := filler.drawTurn(t.Context()); got != fillTitlePause || len(filler.missing) != 0 {
@@ -417,7 +430,7 @@ func TestFillerDoubtsMissingRuns(t *testing.T) {
 	if got := filler.drawTurn(t.Context()); got != fillTitlePause {
 		t.Errorf("rest after a new run starts = %v, want %v", got, fillTitlePause)
 	}
-	if _, skipped := filler.skipped.Get("tt40499"); !skipped {
+	if !server.tmdb.Lacks("tt40499") {
 		t.Error("the first title of a new run is not left alone")
 	}
 }

@@ -106,6 +106,8 @@ type HTTPClient struct {
 	region string
 	// httpClient performs the requests.
 	httpClient *http.Client
+	// lacking knows which titles TMDB does not have.
+	lacking *lacking
 }
 
 // New returns an HTTPClient for the given key. It returns ErrNoAPIKey when the
@@ -121,6 +123,7 @@ func New(key string, opts ...Option) (*HTTPClient, error) {
 		baseURL:    defaultBaseURL,
 		region:     defaultRegion,
 		httpClient: &http.Client{Timeout: 15 * time.Second},
+		lacking:    newLacking(),
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -357,6 +360,7 @@ type multiDTO struct {
 	KnownFor     string        `json:"known_for_department"`
 	KnownForArr  []knownForDTO `json:"known_for"`
 	VoteCount    int           `json:"vote_count"`
+	Adult        bool          `json:"adult"`
 }
 
 // knownForDTO is one title a person is known for, movie or tv.
@@ -414,51 +418,64 @@ func (m multiDTO) person() model.Person {
 }
 
 // FindByIMDB returns the movie or series carrying the given IMDB title id, or
-// ErrNotFound when TMDB does not know it.
+// ErrNotFound when TMDB does not know it. A title TMDB is known to lack is not
+// asked about.
 func (c *HTTPClient) FindByIMDB(ctx context.Context, imdbID string) (*model.Movie, error) {
-	var out struct {
-		MovieResults []movieDTO `json:"movie_results"`
-		TVResults    []multiDTO `json:"tv_results"`
+	if c.Lacks(imdbID) {
+		return nil, ErrNotFound
 	}
-	q := url.Values{"external_source": {"imdb_id"}}
-	if err := c.get(ctx, "/find/"+url.PathEscape(imdbID), q, &out); err != nil {
+	out, err := c.find(ctx, imdbID)
+	if err != nil {
 		return nil, err
 	}
 	var movie model.Movie
 	switch {
 	case len(out.MovieResults) > 0:
 		movie = out.MovieResults[0].toModel()
-	case len(out.TVResults) > 0:
-		movie = out.TVResults[0].show()
 	default:
-		return nil, ErrNotFound
+		movie = out.TVResults[0].show()
 	}
 	movie.IMDBID = imdbID
 	movie.IMDBURL = imdb.TitleURL(imdbID)
 	return &movie, nil
 }
 
-// Adult reports whether TMDB flags the title with the given IMDB id as adult,
-// or ErrNotFound when it has no such title.
-func (c *HTTPClient) Adult(ctx context.Context, imdbID string) (bool, error) {
-	type flagDTO struct {
-		Adult bool `json:"adult"`
-	}
-	var out struct {
-		MovieResults []flagDTO `json:"movie_results"`
-		TVResults    []flagDTO `json:"tv_results"`
-	}
+// findDTO is what TMDB files under an IMDB title id.
+type findDTO struct {
+	// MovieResults holds the film, if it is one.
+	MovieResults []movieDTO `json:"movie_results"`
+	// TVResults holds the series, if it is one.
+	TVResults []multiDTO `json:"tv_results"`
+}
+
+// find asks TMDB what it files under an IMDB title id. It returns ErrNotFound
+// when there is neither a film nor a series.
+func (c *HTTPClient) find(ctx context.Context, imdbID string) (findDTO, error) {
+	var out findDTO
 	q := url.Values{"external_source": {"imdb_id"}}
 	if err := c.get(ctx, "/find/"+url.PathEscape(imdbID), q, &out); err != nil {
-		return false, err
+		return findDTO{}, err
+	}
+	if len(out.MovieResults) == 0 && len(out.TVResults) == 0 {
+		return findDTO{}, ErrNotFound
+	}
+	return out, nil
+}
+
+// Adult reports whether TMDB flags the title with the given IMDB id as adult,
+// or ErrNotFound when it has no such title. Either answer teaches Lacks.
+func (c *HTTPClient) Adult(ctx context.Context, imdbID string) (bool, error) {
+	out, err := c.find(ctx, imdbID)
+	if err == nil || errors.Is(err, ErrNotFound) {
+		c.lacking.note(imdbID, err == nil)
 	}
 	switch {
+	case err != nil:
+		return false, err
 	case len(out.MovieResults) > 0:
 		return out.MovieResults[0].Adult, nil
-	case len(out.TVResults) > 0:
-		return out.TVResults[0].Adult, nil
 	}
-	return false, ErrNotFound
+	return out.TVResults[0].Adult, nil
 }
 
 // IMDBID returns the IMDB id of the film or, for model.MediaTV, the series
@@ -610,6 +627,7 @@ type movieDTO struct {
 	BackdropPath string     `json:"backdrop_path"`
 	Credits      creditsDTO `json:"credits"`
 	Videos       videosDTO  `json:"videos"`
+	Adult        bool       `json:"adult"`
 }
 
 // providersDTO holds watch availability keyed by two-letter country code.

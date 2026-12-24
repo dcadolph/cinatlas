@@ -78,10 +78,3 @@ func (m *memo[T]) Put(key string, value T) {
 	}
 	m.entries[key] = memoEntry[T]{value: value, until: now.Add(m.ttl)}
 }
-
-// Delete forgets key.
-func (m *memo[T]) Delete(key string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.entries, key)
-}

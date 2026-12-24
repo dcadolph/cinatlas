@@ -26,9 +26,8 @@ const (
 	// fillTitleFail is the rest after a title fails. A source that turns one
 	// away would turn the next away too.
 	fillTitleFail = time.Minute
-	// fillMissingRun is how many titles in a row TMDB may say it lacks before
-	// the answers are doubted instead.
-	fillMissingRun = 10
+	// fillAgainPause spaces the lookups of titles TMDB lacks.
+	fillAgainPause = 2 * time.Second
 	// fillPlaceRest is the least rest between place pages.
 	fillPlaceRest = 10 * time.Millisecond
 	// fillPlaceBusy is how many times as long as a place page took to draw
@@ -55,8 +54,7 @@ const (
 	fillRenew = 5 * 24 * time.Hour
 	// fillRetry is how long a page that failed to build is left alone.
 	fillRetry = 6 * time.Hour
-	// fillSkip is how long a title that does not belong, or that TMDB lacks,
-	// is left alone.
+	// fillSkip is how long a title that does not belong is left alone.
 	fillSkip = 7 * 24 * time.Hour
 	// fillTimeout bounds one page's lookups.
 	fillTimeout = 5 * time.Minute
@@ -119,10 +117,18 @@ type pageFiller struct {
 	catalog PageCatalog
 	// failed remembers the keys whose page just failed.
 	failed *memo[struct{}]
-	// skipped remembers the titles that do not belong and those TMDB lacks.
+	// skipped remembers the titles that do not belong.
 	skipped *memo[struct{}]
 	// missing lists the titles TMDB said it lacks since it last knew one.
 	missing []string
+	// doubting is set while so many titles in a row are missing that TMDB's
+	// answers are doubted.
+	doubting bool
+	// again lists the titles TMDB lacks that are still to be asked about after
+	// the refresh at againFor.
+	again []string
+	// againFor is the refresh again was listed for.
+	againFor time.Time
 	// spare returns the machine's spare memory, false when it is not known.
 	spare func() (int64, bool)
 	// linked holds the titles the place pages link, as of linkedAt.
@@ -143,14 +149,15 @@ func newPageFiller(server *Server, catalog PageCatalog) *pageFiller {
 // FillPages builds the pages crawlers and the sitemap are given until ctx
 // ends: first the places with none, from what is stored, then the titles the
 // places link and the famous ones, then the oldest again. The places'
-// pictures are filled in alongside. It does nothing without a page store.
+// pictures are filled in alongside, and part of the titles TMDB lacks is asked
+// about again. It does nothing without a page store.
 func (s *Server) FillPages(ctx context.Context, catalog PageCatalog) {
 	if s.pages == nil {
 		return
 	}
 	filler := newPageFiller(s, catalog)
 	var wg sync.WaitGroup
-	for _, turn := range []func(context.Context) time.Duration{filler.drawTurn, filler.pictureTurn} {
+	for _, turn := range []func(context.Context) time.Duration{filler.drawTurn, filler.pictureTurn, filler.againTurn} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -185,11 +192,12 @@ type fillJob struct {
 	path string
 }
 
-// left reports whether a job's page just failed or does not belong.
+// left reports whether a job's page just failed or does not belong, or TMDB
+// lacks the title.
 func (f *pageFiller) left(job fillJob) bool {
 	_, failed := f.failed.Get(job.key)
 	_, skipped := f.skipped.Get(job.key)
-	return failed || skipped
+	return failed || skipped || f.server.tmdb.Lacks(job.key)
 }
 
 // due reports whether a saved page is old enough to build again.
@@ -274,7 +282,7 @@ func (f *pageFiller) step(ctx context.Context, job fillJob) bool {
 	ctx, cancel := context.WithTimeout(ctx, fillTimeout)
 	defer cancel()
 	path, err := f.address(ctx, job)
-	if errors.Is(err, tmdb.ErrNotFound) {
+	if job.path == "" && errors.Is(err, tmdb.ErrNotFound) {
 		f.lacks(job)
 		return false
 	}
@@ -294,36 +302,59 @@ func (f *pageFiller) step(ctx context.Context, job fillJob) bool {
 	return f.kept(job, err)
 }
 
-// lacks leaves a title TMDB has no record of alone for fillSkip. Once
-// fillMissingRun come in a row the answers are doubted, and every title of the
-// run is a failure like any other until TMDB knows one again.
+// lacks notes a title TMDB has no record of. When so many came in a row that
+// the answer is doubted, every title of the run is a failure like any other.
 func (f *pageFiller) lacks(job fillJob) {
-	f.missing = append(f.missing, job.key)
 	f.server.log.Info("title not on tmdb", "key", job.key)
-	if len(f.missing) < fillMissingRun {
-		f.skipped.Put(job.key, struct{}{})
+	f.missing = append(f.missing, job.key)
+	if f.server.tmdb.Lacks(job.key) {
 		return
 	}
-	if len(f.missing) == fillMissingRun {
+	if !f.doubting {
 		f.server.log.Warn("tmdb lacks too many titles in a row: slowing down", "titles", len(f.missing))
 	}
+	f.doubting = true
 	for _, key := range f.missing {
-		if _, skipped := f.skipped.Get(key); skipped || key == job.key {
-			f.skipped.Delete(key)
-			f.failed.Put(key, struct{}{})
-		}
+		f.failed.Put(key, struct{}{})
 	}
+	f.missing = nil
 }
 
 // settle ends a run of missing titles once TMDB knows one. The pages saved for
-// a run too short to doubt go.
+// the titles it does lack go.
 func (f *pageFiller) settle() {
-	if len(f.missing) < fillMissingRun {
-		for _, key := range f.missing {
+	for _, key := range f.missing {
+		if f.server.tmdb.Lacks(key) {
 			f.server.pages.Remove(key)
 		}
 	}
-	f.missing = nil
+	f.missing, f.doubting = nil, false
+}
+
+// againTurn asks TMDB again about one title it lacks and returns how long to
+// rest. One that could not be asked about goes to the back of the line. Each refresh of the places brings a new part of the list.
+func (f *pageFiller) againTurn(ctx context.Context) time.Duration {
+	if built := f.catalog.Built(); !built.Equal(f.againFor) {
+		f.again, f.againFor = tmdb.LackingPart(built), built
+	}
+	if len(f.again) == 0 {
+		return fillIdle
+	}
+	key := f.again[0]
+	f.again = f.again[1:]
+	found, err := f.server.tmdb.Learn(ctx, key)
+	if err != nil {
+		f.server.log.Warn("missing title not asked about", "key", key, "err", err)
+		f.again = append(f.again, key)
+		return fillTitleFail
+	}
+	if found {
+		f.server.log.Info("title now on tmdb", "key", key)
+	}
+	if len(f.again) == 0 {
+		f.server.log.Info("missing titles asked about again")
+	}
+	return fillAgainPause
 }
 
 // kept reports whether a page was built, and leaves one that was not alone
@@ -403,13 +434,16 @@ func pictureWait(err error) (time.Duration, bool) {
 }
 
 // address returns where a job's page lives, empty when the title should have
-// no saved page: it has no poster, is too explicit, or has no filming place
+// no saved page: it has no page of its own on TMDB, has no poster, is too explicit, or has no filming place
 // closer than its country.
 func (f *pageFiller) address(ctx context.Context, job fillJob) (string, error) {
 	if job.path != "" {
 		return job.path, nil
 	}
 	s := f.server
+	if _, err := s.tmdb.Learn(ctx, job.key); err != nil {
+		return "", fmt.Errorf("%w: find title: %w", ErrPageBuild, err)
+	}
 	found, err := s.tmdb.FindByIMDB(ctx, job.key)
 	if err != nil {
 		return "", fmt.Errorf("%w: find title: %w", ErrPageBuild, err)
@@ -422,6 +456,9 @@ func (f *pageFiller) address(ctx context.Context, job fillJob) (string, error) {
 		fetch = s.tmdb.Show
 	}
 	title, err := fetch(ctx, found.TMDBID)
+	if errors.Is(err, tmdb.ErrNotFound) {
+		return "", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("%w: fetch title: %w", ErrPageBuild, err)
 	}
