@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/standins"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
@@ -121,5 +123,31 @@ func TestSeriesByIMDB(t *testing.T) {
 	rec := get(t, newTestServer(t).Routes(), "/tv?imdb=tt7777777", "Safari")
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/tv/77-night-shift" {
 		t.Errorf("answer = %d to %q, want the series", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// TestPruneShrunkPlaces checks a saved place page goes once its place has too
+// few titles, that titles and other places stay, and that nothing goes while no
+// places are loaded.
+func TestPruneShrunkPlaces(t *testing.T) {
+	t.Parallel()
+	server := newTestServer(t)
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	kept := austins[0]
+	for path, key := range map[string]string{kept.Path(): kept.Item, "/place/shrunk": "Q999999", "/movie/1-heat": heatIMDB} {
+		if err := server.pages.Put(path, key, []byte("page"), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	built := time.Date(2026, 12, 24, 2, 40, 0, 0, time.UTC)
+	newPageFiller(server, testCatalog{built: built}).prune()
+	if got := len(server.pages.All()); got != 3 {
+		t.Errorf("%d pages left with no places loaded, want 3", got)
+	}
+	newPageFiller(server, testCatalog{built: built, places: austins[:1]}).prune()
+	if diff := cmp.Diff([]string{"/movie/1-heat", kept.Path()}, storePaths(server.pages)); diff != "" {
+		t.Errorf("saved pages mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -131,6 +131,8 @@ type pageFiller struct {
 	againFor time.Time
 	// spare returns the machine's spare memory, false when it is not known.
 	spare func() (int64, bool)
+	// prunedFor is the refresh the saved places were last checked against.
+	prunedFor time.Time
 	// linked holds the titles the place pages link, as of linkedAt.
 	linked []string
 	// linkedAt is when linked was listed.
@@ -248,8 +250,32 @@ func (f *pageFiller) linkedTitles() []string {
 	return f.linked
 }
 
+// prune removes the saved pages of places that no longer have enough titles
+// for one, once for each refresh. It does nothing while no places are loaded.
+func (f *pageFiller) prune() {
+	built := f.catalog.Built()
+	if built.Equal(f.prunedFor) {
+		return
+	}
+	places := map[string]bool{}
+	for _, addr := range f.catalog.CurrentAddresses(fillPlaceFloor) {
+		places[addr.Item] = true
+	}
+	if len(places) == 0 {
+		return
+	}
+	f.prunedFor = built
+	for _, page := range f.server.pages.All() {
+		if placeAddress(page.Path) && !places[page.Key] {
+			f.server.pages.Remove(page.Key)
+			f.server.log.Info("saved place page removed", "path", page.Path)
+		}
+	}
+}
+
 // drawTurn draws one page and returns how long to rest.
 func (f *pageFiller) drawTurn(ctx context.Context) time.Duration {
+	f.prune()
 	job, ok := f.next()
 	if job.path == "" {
 		if n := f.server.pages.Expire(); n > 0 {
