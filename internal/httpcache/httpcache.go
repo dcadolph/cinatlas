@@ -215,7 +215,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("httpcache: read body: %w", err)
 	}
-	if err := t.store(path, resp, body); err != nil {
+	if !readable(req, body) {
+		log.Warn("unreadable answer not cached", "host", req.URL.Host, "path", req.URL.Path)
+	} else if err := t.store(path, resp, body); err != nil {
 		log.Debug("cache store failed", "err", err)
 	} else {
 		log.Debug("cache store", "host", req.URL.Host, "path", req.URL.Path)
@@ -225,6 +227,13 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.maybeSweep()
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
+}
+
+// readable reports whether body is what req asked for. An answer that is not
+// JSON when only JSON was asked for is an upstream fault, and keeping it would
+// repeat the fault and lose the older answer it replaced.
+func readable(req *http.Request, body []byte) bool {
+	return req.Header.Get("Accept") != "application/json" || json.Valid(body)
 }
 
 // storedTrip answers req from its cache entry whatever its age, and counts

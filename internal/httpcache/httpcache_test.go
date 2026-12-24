@@ -2,6 +2,7 @@ package httpcache
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -659,3 +660,44 @@ func TestSweepManyBatches(t *testing.T) {
 		})
 	}
 }
+
+// TestUnreadableNotCached checks an answer that is not the JSON asked for
+// never replaces the stored one.
+func TestUnreadableNotCached(t *testing.T) {
+	t.Parallel()
+	body := `{"ok":true}`
+	base := testRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r,
+			Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	tr := New(t.TempDir(), time.Hour, WithBase(base), WithRefresh(true))
+	ask := func(ctx context.Context) string {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example/a", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := tr.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, _ := io.ReadAll(resp.Body)
+		return string(raw)
+	}
+	ask(t.Context())
+	body = "<html>oops</html>"
+	if got := ask(t.Context()); got != body {
+		t.Errorf("answer = %q, want it passed on", got)
+	}
+	stored, _ := StoredOnly(t.Context())
+	if got := ask(stored); got != `{"ok":true}` {
+		t.Errorf("stored answer = %q, want the older one kept", got)
+	}
+}
+
+// testRoundTripper is an http.RoundTripper made of a function.
+type testRoundTripper func(r *http.Request) (*http.Response, error)
+
+// RoundTrip calls f.
+func (f testRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
