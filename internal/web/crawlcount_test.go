@@ -24,13 +24,13 @@ func TestCrawlCount(t *testing.T) {
 	}))
 	for _, path := range []string{
 		"/place/austin", "/place/austin", "/place/gone", "/movie/1-heat", "/movie/2-late",
-		"/tv/3-lost", "/robots.txt", "/", "/place", "/place/films",
+		"/tv/3-lost", "/robots.txt", "/", "/place", "/place/films?q=x", "/person?id=5",
 	} {
 		get(t, site, path, googlebot)
 	}
 	get(t, site, "/place/austin", "Safari")
 	want := map[string]int{
-		"place_200": 2, "place_404": 1, "title_200": 2, "title_503": 1, "file_200": 1, "other_200": 3,
+		"place_200": 2, "place_404": 1, "title_200": 2, "title_503": 1, "file_200": 1, "other_200": 2, "query_200": 2,
 	}
 	if diff := cmp.Diff(want, count.Totals()); diff != "" {
 		t.Errorf("totals mismatch (-want +got):\n%s", diff)

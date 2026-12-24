@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +41,7 @@ func (c *CrawlCount) Count(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		kind := crawlKind(r.URL.Path)
+		kind := crawlKind(r.URL)
 		noted := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(noted, r)
 		c.add(kind, noted.status)
@@ -91,10 +92,14 @@ func crawlAttrs(totals map[string]int) []any {
 	return out
 }
 
-// crawlKind names the kind of page at path: a place, a title, a file made for
-// machines, or any other page.
-func crawlKind(path string) string {
+// crawlKind names the kind of page at address: a place, a title, a file made
+// for machines, any other page, or one with a question mark, which robots.txt
+// keeps crawlers out of.
+func crawlKind(address *url.URL) string {
+	path := address.Path
 	switch {
+	case address.RawQuery != "":
+		return "query"
 	case placeAddress(path):
 		return "place"
 	case strings.HasPrefix(path, "/movie/"), strings.HasPrefix(path, "/tv/"):
