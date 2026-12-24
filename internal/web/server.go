@@ -703,7 +703,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 		found, err := s.findIMDB(ctx, imdbID, &data)
 		switch {
 		case err != nil:
-			s.renderTryLater(w, r, data, mediaUnknown, err)
+			s.renderTryLater(w, r, data, laterTitle, err)
 		case found == nil:
 			s.render(w, http.StatusNotFound, "index.html", data)
 		default:
@@ -713,7 +713,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	}
 	id, err = resolve(ctx, r, &data)
 	if err != nil {
-		s.renderTryLater(w, r, data, media, err)
+		s.renderTryLater(w, r, data, laterMedia(media), err)
 		return
 	}
 	if id == 0 {
@@ -728,7 +728,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	}
 	if err != nil {
 		s.log.Error("title fetch failed", "media", media, "id", id, "err", err)
-		s.renderTryLater(w, r, data, media, err)
+		s.renderTryLater(w, r, data, laterMedia(media), err)
 		return
 	}
 	// A title drawn from an old answer means TMDB is out of reach, so the rest
@@ -1124,17 +1124,28 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := s.resolvePersonID(ctx, r, &data)
-	if !ok {
+	id, err := s.resolvePersonID(ctx, r, &data)
+	if err != nil {
+		s.renderTryLater(w, r, data, laterSearch, err)
+		return
+	}
+	if id == 0 {
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
 	}
-	person, err := s.tmdb.Person(ctx, id)
+	person, old, err := orStored(ctx, func(ctx context.Context) (*model.Person, error) { return s.tmdb.Person(ctx, id) })
+	if errors.Is(err, tmdb.ErrNotFound) {
+		s.handleNotFound(w, r)
+		return
+	}
 	if err != nil {
 		s.log.Error("person fetch failed", "id", id, "err", err)
-		data.Error = "That person could not be loaded. Try again."
-		s.render(w, http.StatusBadGateway, "index.html", data)
+		s.renderTryLater(w, r, data, laterPerson, err)
 		return
+	}
+	if old {
+		s.log.Warn("person drawn from an old answer", "id", id)
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	if data.Query == "" {
 		data.Query = person.Name
@@ -1200,38 +1211,40 @@ func personURL(id int, params url.Values) string {
 }
 
 // resolvePersonID picks the person id from the id parameter or the top search
-// match, filling alternates and the error message as it goes.
-func (s *Server) resolvePersonID(ctx context.Context, r *http.Request, data *pageData) (int, bool) {
+// match, filling alternates and the error message as it goes. It returns 0 when
+// there is none, and an error when TMDB could not be asked.
+func (s *Server) resolvePersonID(ctx context.Context, r *http.Request, data *pageData) (int, error) {
 	if idStr := r.URL.Query().Get("id"); idStr != "" {
 		id, err := strconv.Atoi(idStr)
-		if err != nil {
+		if err != nil || id <= 0 {
 			data.Error = "That link looks malformed."
-			return 0, false
+			return 0, nil
 		}
-		return id, true
+		return id, nil
 	}
 	if data.Query == "" {
 		data.Error = "Type a name to look it up."
-		return 0, false
+		return 0, nil
 	}
-	results, err := s.tmdb.SearchPerson(ctx, data.Query)
+	results, _, err := orStored(ctx, func(ctx context.Context) ([]model.Person, error) {
+		return s.tmdb.SearchPerson(ctx, data.Query)
+	})
 	if err != nil {
 		s.log.Error("person search failed", "query", data.Query, "err", err)
-		data.Error = "Search failed. Try again."
-		return 0, false
+		return 0, err
 	}
 	if len(results) == 0 {
 		results = s.fuzzyPeople(ctx, data.Query)
 	}
 	if len(results) == 0 {
 		data.Error = fmt.Sprintf("No person found for %q.", data.Query)
-		return 0, false
+		return 0, nil
 	}
 	if len(results) > 1 {
 		end := min(len(results), maxAlternates+1)
 		data.PersonAlternates = results[1:end]
 	}
-	return results[0].TMDBID, true
+	return results[0].TMDBID, nil
 }
 
 // Film caps bound how many of a person's credits the globe resolves so a

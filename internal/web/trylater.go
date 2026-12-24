@@ -13,14 +13,32 @@ import (
 )
 
 // tryLaterWait is the least time a page asks a reader to wait when TMDB could
-// not be asked about its title.
+// not be asked about its subject.
 const tryLaterWait = 5 * time.Minute
 
-// tryLaterText explains a title page TMDB could not be asked about.
+// tryLaterText explains a page TMDB could not be asked about.
 const tryLaterText = "We couldn't reach our film database. Please try again in a few minutes."
 
-// mediaUnknown marks a title whose medium is not known yet.
-const mediaUnknown = "unknown"
+const (
+	// laterTitle heads the page of a title whose medium is not known yet.
+	laterTitle = "This page isn't loading right now"
+	// laterFilm heads a film's page.
+	laterFilm = "This film page isn't loading right now"
+	// laterSeries heads a series' page.
+	laterSeries = "This series page isn't loading right now"
+	// laterPerson heads a person's page.
+	laterPerson = "This person's page isn't loading right now"
+	// laterSearch heads a search for people.
+	laterSearch = "This search isn't loading right now"
+)
+
+// laterMedia returns the heading for a title page of the given medium.
+func laterMedia(media string) string {
+	if media == model.MediaTV {
+		return laterSeries
+	}
+	return laterFilm
+}
 
 // tryLater is a page that could not be loaded now and may load soon.
 type tryLater struct {
@@ -45,17 +63,11 @@ func orStored[T any](ctx context.Context, ask func(context.Context) (T, error)) 
 	return got, false, err
 }
 
-// renderTryLater answers a title page TMDB could not be asked about. The
-// answer is a 503 no cache may keep, since the title may well exist.
-func (s *Server) renderTryLater(w http.ResponseWriter, r *http.Request, data pageData, media string, err error) {
-	page := tryLater{Heading: "This film page isn't loading right now", Again: r.URL.RequestURI()}
-	switch media {
-	case model.MediaTV:
-		page.Heading = "This series page isn't loading right now"
-	case mediaUnknown:
-		page.Heading = "This page isn't loading right now"
-	}
-	data.Title, data.Error, data.TryLater = page.Heading, tryLaterText, &page
+// renderTryLater answers a page TMDB could not be asked about, under heading.
+// The answer is a 503 no cache may keep, since what it is about may well exist.
+func (s *Server) renderTryLater(w http.ResponseWriter, r *http.Request, data pageData, heading string, err error) {
+	data.Title, data.Error = heading, tryLaterText
+	data.TryLater = &tryLater{Heading: heading, Again: r.URL.RequestURI()}
 	w.Header().Set("Retry-After", strconv.Itoa(tryLaterSeconds(err)))
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, http.StatusServiceUnavailable, "index.html", data)

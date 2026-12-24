@@ -52,6 +52,8 @@ func TestTitleOutageTryLater(t *testing.T) {
 		"/movie?q=Heat":           "This film page isn't loading right now",
 		"/movie?imdb=tt0113277":   "This page isn't loading right now",
 		"/tv/77-night-shift":      "This series page isn't loading right now",
+		"/person?id=5":            "This person's page isn't loading right now",
+		"/person?q=Mann":          "This search isn't loading right now",
 		"/tv?q=Night+Shift&x=%22": "This series page isn't loading right now",
 	}
 	for name, outage := range testOutages() {
@@ -129,7 +131,8 @@ func TestTitleOutageServesOldAnswer(t *testing.T) {
 				routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 				return rec
 			}
-			paths := []string{"/movie/1-heat", "/tv/77-night-shift", "/movie?imdb=tt0113277"}
+			paths := []string{"/movie/1-heat", "/tv/77-night-shift", "/person?id=5", "/person?q=Mann", "/movie?imdb=tt0113277"}
+			last := len(paths) - 1
 			for _, path := range paths {
 				if rec := get(path); rec.Code >= http.StatusBadRequest {
 					t.Fatalf("GET %s before the outage = %d", path, rec.Code)
@@ -137,14 +140,14 @@ func TestTitleOutageServesOldAnswer(t *testing.T) {
 			}
 			down.Store(true)
 			for range 2 {
-				for _, path := range paths[:2] {
+				for _, path := range paths[:last] {
 					rec := get(path)
 					if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
 						t.Errorf("GET %s = %d %q, want 200 no-store", path, rec.Code, rec.Header().Get("Cache-Control"))
 					}
 				}
-				if rec := get(paths[2]); rec.Header().Get("Location") != "/movie/1-heat" {
-					t.Errorf("GET %s = %d to %q, want the film", paths[2], rec.Code, rec.Header().Get("Location"))
+				if rec := get(paths[last]); rec.Header().Get("Location") != "/movie/1-heat" {
+					t.Errorf("GET %s = %d to %q, want the film", paths[last], rec.Code, rec.Header().Get("Location"))
 				}
 			}
 		})
@@ -157,11 +160,35 @@ func TestTitleNotFoundStays(t *testing.T) {
 	routes := newTestServerOver(t, func(http.RoundTripper) http.RoundTripper {
 		return testAnswer(http.StatusNotFound, "", `{"status_code":34}`)
 	}).Routes()
-	for _, path := range []string{"/movie/1-heat", "/tv/77-night-shift", "/movie?imdb=tt0113277"} {
+	for _, path := range []string{"/movie/1-heat", "/tv/77-night-shift", "/movie?imdb=tt0113277", "/person?id=5"} {
 		rec := httptest.NewRecorder()
 		routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound || rec.Header().Get("Retry-After") != "" {
 			t.Errorf("GET %s = %d, Retry-After %q, want a plain 404", path, rec.Code, rec.Header().Get("Retry-After"))
 		}
+	}
+}
+
+// TestPersonSearchKeepsWords checks a people search that failed keeps the words
+// typed, and that one that worked and found nobody still says so.
+func TestPersonSearchKeepsWords(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		Answer     http.RoundTripper
+		WantStatus int
+		Want       string
+	}{
+		"failed": {testAnswer(http.StatusInternalServerError, "", ""), http.StatusServiceUnavailable, `value="Zed Nobody"`},
+		"nobody": {testAnswer(http.StatusOK, "", `{"results":[]}`), http.StatusNotFound, "No person found for"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			routes := newTestServerOver(t, func(http.RoundTripper) http.RoundTripper { return test.Answer }).Routes()
+			rec := get(t, routes, "/person?q=Zed+Nobody", "Safari")
+			if rec.Code != test.WantStatus || !strings.Contains(rec.Body.String(), test.Want) {
+				t.Errorf("answer = %d, want %d with %q", rec.Code, test.WantStatus, test.Want)
+			}
+		})
 	}
 }
