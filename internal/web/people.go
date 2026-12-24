@@ -13,8 +13,8 @@ import (
 )
 
 // peopleTSV lists the people whose pages have an address of their own: TMDB
-// number and name, the best placed first. Someone on it stays on it, so an
-// address does not come and go.
+// number and name, those with the most famous titles first. Someone on it
+// stays on it, so an address does not come and go.
 //
 //go:embed people.tsv
 var peopleTSV string
