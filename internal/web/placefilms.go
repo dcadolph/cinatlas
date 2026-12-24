@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/dcadolph/cinatlas/internal/locate"
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -24,6 +25,8 @@ type placeFilm struct {
 	Title string `json:"title"`
 	// Year is the first release year, zero when unknown.
 	Year int `json:"year,omitempty"`
+	// Coming reports that the title is not out yet.
+	Coming bool `json:"coming,omitempty"`
 	// Poster is the poster image, empty when none exists.
 	Poster string `json:"poster,omitempty"`
 	// Category links the Wikipedia category that alone records the title here,
@@ -87,7 +90,8 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 
 // toPlaceFilm converts a title to its entry in a place's films answer.
 func toPlaceFilm(m model.Movie) placeFilm {
-	film := placeFilm{Title: m.Title, Year: m.Year, Poster: m.PosterURL, Link: m.Link(), Category: m.CategoryURL}
+	film := placeFilm{Title: m.Title, Year: m.Year, Coming: coming(m, time.Now()),
+		Poster: m.PosterURL, Link: m.Link(), Category: m.CategoryURL}
 	if m.TMDBID > 0 {
 		film.Key = strconv.Itoa(m.TMDBID)
 		if m.IsTV() {
@@ -95,4 +99,24 @@ func toPlaceFilm(m model.Movie) placeFilm {
 		}
 	}
 	return film
+}
+
+// coming reports whether a title is dated after now: by its release date, or
+// by its year when no date is known.
+func coming(m model.Movie, now time.Time) bool {
+	now = now.UTC()
+	if m.ReleaseDate != "" {
+		return m.ReleaseDate > now.Format(time.DateOnly)
+	}
+	return m.Year > now.Year()
+}
+
+// yearOf returns a title's year as a place's list shows it, "Coming 2027" for
+// one that is not out yet.
+func yearOf(m model.Movie) string {
+	year := strconv.Itoa(m.Year)
+	if coming(m, time.Now()) {
+		return "Coming " + year
+	}
+	return year
 }

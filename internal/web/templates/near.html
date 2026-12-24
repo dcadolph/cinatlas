@@ -64,7 +64,7 @@
         {{else}}
         <div class="art-empty art-title">{{.Title}}</div>
         {{end}}
-        {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+        {{if .Year}}<span class="year-badge">{{yearOf .Movie}}</span>{{end}}
       </div>
       <span class="shelf-title">{{.Title}}</span>
       <span class="shelf-sub">{{.Where}}</span>

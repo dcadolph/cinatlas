@@ -692,7 +692,7 @@
             {{else}}
             <div class="art-empty art-title">{{.Title}}</div>
             {{end}}
-            {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+            {{if .Year}}<span class="year-badge">{{yearOf .}}</span>{{end}}
           </div>
           <span class="shelf-title">{{.Title}}</span>
         {{if .Link}}</a>{{else}}</div>{{end}}
@@ -715,7 +715,7 @@
         <summary>Only the country is recorded ({{count (len .)}})</summary>
         <p class="muted">The record names the whole country, with no source and no place inside it.</p>
         <ul>
-          {{range .}}<li>{{if lacks .IMDBID}}{{.Title}}{{else}}<a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{end}}{{if .Year}} <span class="muted">{{.Year}}</span>{{end}}</li>
+          {{range .}}<li>{{if lacks .IMDBID}}{{.Title}}{{else}}<a href="/movie?imdb={{.IMDBID}}">{{.Title}}</a>{{end}}{{if .Year}} <span class="muted">{{yearOf .}}</span>{{end}}</li>
           {{end}}
         </ul>
       </details>

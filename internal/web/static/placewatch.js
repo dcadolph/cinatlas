@@ -147,7 +147,7 @@
     if (film.year) {
       var year = document.createElement("span");
       year.className = "year-badge";
-      year.textContent = film.year;
+      year.textContent = (film.coming ? "Coming " : "") + film.year;
       art.appendChild(year);
     }
     var badge = document.createElement("span");
