@@ -813,6 +813,7 @@ func (a *Atlas) Load() error {
 	if err := json.NewDecoder(zr).Decode(&data); err != nil {
 		return fmt.Errorf("decode atlas: %w", err)
 	}
+	data.cleanIDs()
 	data.index()
 	a.swap(&data)
 	return nil

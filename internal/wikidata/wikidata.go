@@ -377,10 +377,10 @@ func (r sparqlResponse) films() []Film {
 	films := make([]Film, 0, len(r.Results.Bindings))
 	at := map[string]int{}
 	for _, row := range r.Results.Bindings {
-		imdbID := row["imdb"].Value
+		imdbID := titleID(row["imdb"].Value)
 		title := row["filmLabel"].Value
 		date := row["date"].Value
-		if series := row["seriesImdb"].Value; series != "" && row["seriesLabel"].Value != "" {
+		if series := titleID(row["seriesImdb"].Value); series != "" && row["seriesLabel"].Value != "" {
 			imdbID, title, date = series, row["seriesLabel"].Value, row["seriesStart"].Value
 		}
 		if imdbID == "" || noName(title) {

@@ -180,7 +180,7 @@ func atlasPullList() []atlasPull {
 		{name: "films", query: atlasFilmsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			links, _ := strconv.Atoi(row["links"].Value)
 			p.films = append(p.films, pulledFilm{film: p.item(row, "film"), spot: p.item(row, "spot"),
-				imdbID: row["imdb"].Value, links: links})
+				imdbID: titleID(row["imdb"].Value), links: links})
 		}, reset: func(p *atlasPulls) { p.films = nil }},
 		{name: "film labels", query: atlasFilmLabelsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.filmLabels[p.item(row, "film")] = row["filmLabel"].Value
@@ -209,11 +209,12 @@ func atlasPullList() []atlasPull {
 			}
 		}, reset: func(p *atlasPulls) { p.released = map[string]int{} }},
 		{name: "series", query: atlasSeriesQuery, add: func(p *atlasPulls, row sparqlRow) {
-			if row["seriesImdb"].Value == "" || row["seriesLabel"].Value == "" {
+			imdbID := titleID(row["seriesImdb"].Value)
+			if imdbID == "" || row["seriesLabel"].Value == "" {
 				return
 			}
 			links, _ := strconv.Atoi(row["seriesLinks"].Value)
-			p.series[p.item(row, "film")] = pulledSeries{imdbID: row["seriesImdb"].Value,
+			p.series[p.item(row, "film")] = pulledSeries{imdbID: imdbID,
 				label: row["seriesLabel"].Value, links: links, start: yearOf(row["seriesStart"].Value)}
 		}, reset: func(p *atlasPulls) { p.series = map[string]pulledSeries{} }},
 		{name: "ancestry", query: atlasAncestryQuery, add: func(p *atlasPulls, row sparqlRow) {

@@ -47,11 +47,11 @@ func TestIndexDropsAdult(t *testing.T) {
 }
 
 // TestCheckNew checks a new title is asked about once, an adult one and one
-// that cannot be answered for stay out, the listed titles and malformed ids
-// are never asked about, and a run of failures ends the asking.
+// that cannot be answered for stay out, the listed titles are
+// never asked about, and a run of failures ends the asking.
 func TestCheckNew(t *testing.T) {
 	t.Parallel()
-	const listed, malformed = "tt0944947", "tt13443470/episodes/?season=2"
+	const listed = "tt0944947"
 	if !wasChecked(listed) || wasChecked("tt99000001") {
 		t.Fatal("checked.bin does not tell a listed title from a new one")
 	}
@@ -79,8 +79,8 @@ func TestCheckNew(t *testing.T) {
 		return kept
 	}
 	for range 2 {
-		got := check(listed, malformed, clean, adult, missing, broken)
-		if diff := cmp.Diff([]string{listed, malformed, clean, missing}, got); diff != "" {
+		got := check(listed, clean, adult, missing, broken)
+		if diff := cmp.Diff([]string{listed, clean, missing}, got); diff != "" {
 			t.Errorf("kept titles mismatch (-want +got):\n%s", diff)
 		}
 	}

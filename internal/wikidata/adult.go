@@ -96,8 +96,7 @@ func WithAdultFinder(f AdultFinder, path string) AtlasOption {
 }
 
 // checkNew takes out of data the new titles that are adult and those that
-// could not be asked about. An id that is not a title's own cannot be asked
-// about and stays.
+// could not be asked about.
 func (a *Atlas) checkNew(ctx context.Context, data *atlasData) {
 	if a.adult == nil {
 		return
@@ -110,7 +109,7 @@ func (a *Atlas) checkNew(ctx context.Context, data *atlasData) {
 	known := len(verdicts)
 	var asked, adult, held, failures int
 	data.Films = slices.DeleteFunc(data.Films, func(f atlasFilm) bool {
-		if !imdbIDPattern.MatchString(f.IMDBID) || wasChecked(f.IMDBID) {
+		if wasChecked(f.IMDBID) {
 			return false
 		}
 		verdict, ok := verdicts[f.IMDBID]

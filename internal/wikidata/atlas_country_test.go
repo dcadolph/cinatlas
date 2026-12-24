@@ -19,7 +19,7 @@ func TestCountryOnly(t *testing.T) {
 	spots := map[string][]string{"Q1": {"Q252"}, "Q2": {"Q252", "Q3630"}, "Q3": {"Q252"}, "Q4": {"Q252"}, "Q5": {"Q252"}, "Q6": {"Q17"}}
 	for _, film := range []string{"Q1", "Q2", "Q3", "Q4", "Q5", "Q6"} {
 		for _, spot := range spots[film] {
-			feed(t, p, "films", map[string]string{"film": film, "imdb": "tt" + film, "links": "5", "spot": spot})
+			feed(t, p, "films", map[string]string{"film": film, "imdb": "tt" + film[1:], "links": "5", "spot": spot})
 		}
 		feed(t, p, "film labels", map[string]string{"film": film, "filmLabel": "Film " + film})
 		feed(t, p, "origin spots", map[string]string{"film": film, "spot": spots[film][0]})
@@ -31,7 +31,7 @@ func TestCountryOnly(t *testing.T) {
 	var file bytes.Buffer
 	err := shotin.Write(&file, shotin.Header{Places: []shotin.Place{{Item: "Q252", Name: "Indonesia"}},
 		Sources: []shotin.Source{{Place: 0, Category: "Films shot in Indonesia"}}},
-		[]shotin.Title{{IMDBID: "ttQ3", Name: "Film Q3", Sources: []int32{0}}})
+		[]shotin.Title{{IMDBID: "tt3", Name: "Film Q3", Sources: []int32{0}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,22 +41,22 @@ func TestCountryOnly(t *testing.T) {
 	if _, err := a.addShotIn(p, drops); err != nil {
 		t.Fatal(err)
 	}
-	data := assembleAtlas(time.Unix(0, 0), p, drops, nil, map[string][]string{"ttQ4": {"Q252"}})
+	data := assembleAtlas(time.Unix(0, 0), p, drops, nil, map[string][]string{"tt4": {"Q252"}})
 	data.index()
 	got := map[string]string{}
 	for _, f := range data.filmsAt([]string{"Q252"}) {
 		got[f.IMDBID] = f.Why
 	}
-	want := map[string]string{"ttQ1": DropCountry, "ttQ2": "", "ttQ3": "", "ttQ4": "", "ttQ5": ""}
+	want := map[string]string{"tt1": DropCountry, "tt2": "", "tt3": "", "tt4": "", "tt5": ""}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("doubts mismatch (-want +got):\n%s", diff)
 	}
 	a.swap(data)
-	if diff := cmp.Diff([]string{"Q252"}, a.CountryOnlyFor("ttQ1")); diff != "" {
-		t.Errorf("CountryOnlyFor(ttQ1) mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]string{"Q252"}, a.CountryOnlyFor("tt1")); diff != "" {
+		t.Errorf("CountryOnlyFor(tt1) mismatch (-want +got):\n%s", diff)
 	}
-	if got := a.CountryOnlyFor("ttQ2"); got != nil {
-		t.Errorf("CountryOnlyFor(ttQ2) = %v, want none", got)
+	if got := a.CountryOnlyFor("tt2"); got != nil {
+		t.Errorf("CountryOnlyFor(tt2) = %v, want none", got)
 	}
 	counts := map[string]int{}
 	for _, addr := range data.addresses.all {
