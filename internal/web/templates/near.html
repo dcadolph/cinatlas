@@ -53,7 +53,11 @@
   {{if .Titles}}
   <div class="shelf">
     {{range .Titles}}
-    <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if .Unlisted}} on IMDB{{end}}">
+    {{if .Link}}
+    <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+    {{else}}
+    <div class="shelf-card shelf-flat">
+    {{end}}
       <div class="shelf-art">
         {{if .PosterURL}}
         <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
@@ -64,7 +68,7 @@
       </div>
       <span class="shelf-title">{{.Title}}</span>
       <span class="shelf-sub">{{.Where}}</span>
-    </a>
+    {{if .Link}}</a>{{else}}</div>{{end}}
     {{end}}
   </div>
   {{end}}

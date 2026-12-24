@@ -129,8 +129,8 @@ func (m Movie) Path() string {
 }
 
 // Link returns the best address for the title: its page here, else the address
-// that finds that page by IMDB id, else its IMDB page when TMDB has no such
-// title and so there is no page here.
+// that finds that page by IMDB id. It is empty when TMDB has no such title,
+// since there is no page here.
 func (m Movie) Link() string {
 	switch {
 	case m.TMDBID > 0:
@@ -138,7 +138,7 @@ func (m Movie) Link() string {
 	case m.IMDBID != "" && !m.Unlisted:
 		return "/movie?imdb=" + url.QueryEscape(m.IMDBID)
 	}
-	return m.IMDBURL
+	return ""
 }
 
 // titlePath returns the address of a title's page under dir: its id, then

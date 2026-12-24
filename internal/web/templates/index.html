@@ -224,7 +224,11 @@
     <h2>Filmed in {{.PlaceHit.Name}}</h2>
     <div class="shelf">
       {{range .AtMovies}}
-      <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if .Unlisted}} on IMDB{{end}}">
+      {{if .Link}}
+      <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      {{else}}
+      <div class="shelf-card shelf-flat">
+      {{end}}
         <div class="shelf-art">
           {{if .PosterURL}}
           <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
@@ -234,7 +238,7 @@
           {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
         </div>
         <span class="shelf-title">{{.Title}}</span>
-      </a>
+      {{if .Link}}</a>{{else}}</div>{{end}}
       {{end}}
     </div>
     <p class="muted"><a href="{{.PlaceHit.URL}}">See everything filmed here →</a></p>
@@ -659,7 +663,11 @@
         {{range $i, $m := .PlaceMovies}}
         {{if and $.ContradictedNote (eq $i $.ContradictedFrom)}}<h2 class="shelf-note">{{$.ContradictedNote}}</h2>{{end}}
         {{if .CategoryURL}}<div class="shelf-cell">{{end}}
-        <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if .Unlisted}} on IMDB{{end}}">
+        {{if .Link}}
+        <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        {{else}}
+        <div class="shelf-card shelf-flat">
+        {{end}}
           <div class="shelf-art">
             {{if .PosterURL}}
             <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
@@ -669,7 +677,7 @@
             {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
           </div>
           <span class="shelf-title">{{.Title}}</span>
-        </a>
+        {{if .Link}}</a>{{else}}</div>{{end}}
         {{if .CategoryURL}}<a class="loc-src" href="{{.CategoryURL}}" target="_blank" rel="noopener" title="The title's article does not say it was shot here">Wikipedia category only ↗</a></div>{{end}}
         {{end}}
       </div>

@@ -32,8 +32,8 @@ type titleFact struct {
 	Type string `json:"@type"`
 	// Name is the title.
 	Name string `json:"name"`
-	// URL is the title's page on the site, or on IMDB when it has none here.
-	URL string `json:"url"`
+	// URL is the title's page on the site, empty when it has none here.
+	URL string `json:"url,omitempty"`
 	// Image is the poster.
 	Image string `json:"image,omitempty"`
 	// Created is the release date.
@@ -108,17 +108,17 @@ func briefFact(m model.Movie) titleFact {
 	if m.IsTV() {
 		kind = "TVSeries"
 	}
-	address := siteURL + m.Path()
 	if m.TMDBID == 0 {
 		// Only its name and year are known.
-		kind, address = "CreativeWork", m.IMDBURL
-		if !m.Unlisted {
-			address = siteURL + m.Link()
-		}
+		kind = "CreativeWork"
 	}
-	return titleFact{
-		Type: kind, Name: m.Title, URL: address, Image: m.PosterURL, Created: m.ReleaseDate,
+	fact := titleFact{Type: kind, Name: m.Title, Image: m.PosterURL, Created: m.ReleaseDate}
+	if link := m.Link(); link != "" {
+		fact.URL = siteURL + link
+	} else {
+		fact.SameAs = m.IMDBURL
 	}
+	return fact
 }
 
 // placeNames names each place once, leaving out a country that only paid for

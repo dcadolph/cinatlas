@@ -441,7 +441,7 @@ func TestMovieLink(t *testing.T) {
 		WantResult: "/movie?imdb=tt0113277",
 	}, { // Test 3: A title TMDB lacks.
 		Name: "unlisted", In: Movie{Title: "Heat", IMDBID: "tt0113277", IMDBURL: imdbURL, Unlisted: true},
-		WantResult: imdbURL,
+		WantResult: "",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("%d_%s", testNum, test.Name), func(t *testing.T) {

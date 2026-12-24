@@ -18,9 +18,8 @@ type placeFilm struct {
 	// Key names the title for streaming lookups: its TMDB id for a film, "tv"
 	// and the id for a series, or empty when TMDB does not know the title.
 	Key string `json:"key"`
-	// Link is the title's page on this site, or its IMDB page when TMDB has no
-	// such title.
-	Link string `json:"link"`
+	// Link is the title's page on this site, empty when TMDB has no such title.
+	Link string `json:"link,omitempty"`
 	// Title is the title's name.
 	Title string `json:"title"`
 	// Year is the first release year, zero when unknown.
