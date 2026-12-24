@@ -46,6 +46,8 @@ func TestParseQuestion(t *testing.T) {
 		In: "The Godfather filming locations", WantResult: question{askTitle, "The Godfather"}, WantOK: true,
 	}, { // Test 12: Everywhere a person has filmed.
 		In: "Everywhere Bryan Cranston has filmed", WantResult: question{askCareer, "Bryan Cranston"}, WantOK: true,
+	}, { // Test 12b: Where a person's titles were filmed, as the home page asks it.
+		In: "Where Bryan Cranston's titles were filmed", WantResult: question{askCareer, "Bryan Cranston"}, WantOK: true,
 	}, { // Test 13: Where a person has filmed.
 		In: "where has Emma Stone filmed?", WantResult: question{askCareer, "Emma Stone"}, WantOK: true,
 	}, { // Test 14: A city name alone searches as typed.

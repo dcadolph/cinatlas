@@ -162,7 +162,7 @@ func TestFixedPrompts(t *testing.T) {
 		{Before: "What has ", Subject: "Vancouver", After: " pretended to be?", URL: "/doubles?q=Vancouver"},
 		{Before: "Which cities have played ", Subject: "New York", After: "?",
 			URL: "/doubles?q=New+York+City&reverse=1"},
-		{Before: "Everywhere ", Subject: "Bryan Cranston", After: " has filmed",
+		{Before: "Where ", Subject: "Bryan Cranston", After: "'s titles were filmed",
 			URL: "/globe?q=Bryan+Cranston"},
 		{Before: "Where was ", Subject: "Saving Private Ryan", After: " really filmed?",
 			URL: "/movie?q=Saving+Private+Ryan"},

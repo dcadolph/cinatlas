@@ -18,7 +18,7 @@ const (
 	askStandIns = "standins"
 	// askTitle asks where a film or series was filmed.
 	askTitle = "title"
-	// askCareer asks everywhere a person has filmed.
+	// askCareer asks where a person's films and series were shot.
 	askCareer = "career"
 )
 
@@ -68,6 +68,8 @@ var questionPatterns = []questionPattern{
 		`(?:in|at|on|around|near) (.+)$`)},
 	{askCareer, regexp.MustCompile(`^(?:everywhere|every place|all the places|where) (.+?) ` +
 		`(?:has|have|had|did|ever) (?:ever )?(?:filmed|shot|worked)$`)},
+	{askCareer, regexp.MustCompile(`^(?:everywhere|where) (?:was |were )?(.+?)'s? (?:titles|films|movies|series|shows|work)` +
+		`(?: were| was)? (?:filmed|shot)$`)},
 	{askCareer, regexp.MustCompile(`^where (?:has|have|did) (.+?) (?:ever )?(?:filmed|film|shot|shoot|worked|work)$`)},
 	{askTitle, regexp.MustCompile(`^where (?:was|were|is|are) (.+?) (?:really |actually )?(?:filmed|shot|made)$`)},
 	{askTitle, regexp.MustCompile(`^where (?:did they|do they) (?:film|shoot) (.+)$`)},

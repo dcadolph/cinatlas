@@ -83,7 +83,7 @@ type promptPools struct {
 	StoodIn []promptEntry `toml:"stood_in"`
 	// PlayedBy feeds "Which cities have played <city>?".
 	PlayedBy []promptEntry `toml:"played_by"`
-	// Person feeds "Everywhere <person> has filmed".
+	// Person feeds "Where <person>'s titles were filmed".
 	Person []promptEntry `toml:"person"`
 	// Title feeds "Where was <title> really filmed?".
 	Title []promptEntry `toml:"title"`
@@ -354,7 +354,7 @@ var homePromptSlots = [promptSlots]promptSlot{
 	{Key: "played_by", Before: "Which cities have played ", After: "?", Path: "/doubles",
 		Suffix: "&reverse=1", Fixed: promptEntry{Name: "New York", Query: "New York City"},
 		Reverse: true, Spare: promptEntry{Name: "Dubrovnik"}},
-	{Key: "person", Before: "Everywhere ", After: " has filmed", Path: "/globe",
+	{Key: "person", Before: "Where ", After: "'s titles were filmed", Path: "/globe",
 		Fixed: promptEntry{Name: "Bryan Cranston"}},
 	{Key: "title", Before: "Where was ", After: " really filmed?", Path: "/movie",
 		Fixed: promptEntry{Name: "Saving Private Ryan"}},
