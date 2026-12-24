@@ -12,10 +12,8 @@ const staticMaxAge = "public, max-age=86400"
 
 // robotsTxt keeps crawlers out of the search pages, whose addresses never
 // end, out of the globe, which is the most expensive page to serve, out of
-// After dark, and out of every address with a question mark. The place pages
-// are closed too, until a refresh on the host has been seen to leave memory for
-// the crawlers they will bring. The other pages with an address of their own
-// are open, and the sitemap lists them.
+// After dark, and out of every address with a question mark. The pages with an
+// address of their own are open, and the sitemap lists them.
 const robotsTxt = `User-agent: *
 Allow: /static/
 Disallow: /search
@@ -25,7 +23,6 @@ Disallow: /watch
 Disallow: /sin
 Disallow: /globe
 Disallow: /people
-Disallow: /place
 Disallow: /play/day
 Disallow: /play/guess
 Disallow: /play/share
