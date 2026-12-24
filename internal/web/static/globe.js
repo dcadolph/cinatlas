@@ -35,6 +35,10 @@
   // Camera timings for the opening move, in milliseconds.
   var turnMs = 1600;
   var diveMs = 1800;
+  // filterTurnMs is how long the globe takes to turn to the pins a filter
+  // leaves, and filterWaitMs how long typing must rest before it sets off.
+  var filterTurnMs = 900;
+  var filterWaitMs = 300;
   // Milliseconds a pin's card stays open after the pointer leaves the pin.
   var cardGraceMs = 250;
   // Zoom below which the street map's labels stay hidden.
@@ -418,6 +422,77 @@
     return Math.max(map.getMinZoom(), Math.log2((0.9 * side * Math.PI * shrink) / 512));
   }
 
+  // openBox returns the padding around the part of the map no panel covers.
+  function openBox() {
+    if (mode !== "person") {
+      return { top: 90, bottom: 90, left: 90, right: 90 };
+    }
+    return window.innerWidth > 720 ? { top: 90, bottom: 90, left: 380, right: 90 }
+      : { top: Math.round(mount.getBoundingClientRect().bottom) + 24, bottom: 50, left: 40, right: 40 };
+  }
+
+  // framing returns the view that shows every pin, clear of any panel.
+  function framing(pins, bounds) {
+    var none = { top: 0, bottom: 0, left: 0, right: 0 };
+    if (pins.length === 1) {
+      // Close enough to show the streets around the spot.
+      return { center: [pins[0].lon, pins[0].lat], zoom: 9, padding: none };
+    }
+    var box = openBox();
+    var close = map.cameraForBounds(bounds, { padding: box, maxZoom: 10 });
+    var middle = centroid(pins);
+    var whole = globeZoom(box, middle[1]);
+    if (!close || close.zoom < whole) {
+      // Pins spread over much of the world cannot be framed closer than the
+      // whole Earth, and fitting them anyway shrinks the globe to a dot. Face
+      // their middle with the globe filling the open space. Padding keeps the
+      // camera's true center on the pins: an offset would move it toward a
+      // pole, where the globe draws far larger.
+      return { center: middle, zoom: whole, pitch: 0, padding: box };
+    }
+    return { center: close.center, zoom: close.zoom, bearing: close.bearing,
+      pitch: mode === "person" ? 12 : 0, padding: none };
+  }
+
+  // turnTo centers the globe on pins, one pin itself or the middle of several.
+  // It keeps the zoom, and pulls back only when the pins would not fit. The
+  // reader's event goes with the move, so an opening flight gives way to it.
+  function turnTo(pins, event) {
+    if (!map || flatOnly || !pins.length) {
+      return;
+    }
+    spin.stop();
+    if (world.aim) {
+      world.aim();
+    }
+    var box = openBox();
+    var center = pins.length === 1 ? [pins[0].lon, pins[0].lat] : centroid(pins);
+    var zoom = Math.min(map.getZoom(), Math.max(globeZoom(box, center[1]), fitZoom(pins, center, box)));
+    map.easeTo({ center: center, zoom: zoom, padding: box, duration: reduceMotion ? 0 : filterTurnMs,
+      essential: true }, { originalEvent: event });
+  }
+
+  // fitZoom returns the closest zoom at which every pin falls inside box with
+  // center in its middle.
+  function fitZoom(pins, center, box) {
+    var middle = maplibregl.MercatorCoordinate.fromLngLat(center);
+    var w = (mapEl.clientWidth || window.innerWidth) - box.left - box.right;
+    var h = (mapEl.clientHeight || window.innerHeight) - box.top - box.bottom;
+    var zoom = map.getMaxZoom();
+    pins.forEach(function (pin) {
+      var at = maplibregl.MercatorCoordinate.fromLngLat([pin.lon, pin.lat]);
+      var dx = Math.abs(at.x - middle.x);
+      dx = Math.min(dx, 1 - dx);
+      var dy = Math.abs(at.y - middle.y);
+      [[dx, w], [dy, h]].forEach(function (side) {
+        if (side[0] > 0) {
+          zoom = Math.min(zoom, Math.log2(Math.max(80, side[1] / 2) / (512 * side[0])));
+        }
+      });
+    });
+    return zoom;
+  }
+
   // startCenter faces a title's pins from the first frame, so its globe dives
   // straight down to them as soon as it loads, with no turn first.
   function startCenter() {
@@ -505,7 +580,7 @@
   // and, pressed again from there, returns to the pins. It stays hidden until
   // the pins have a home view to return to.
   function newWorldControl() {
-    var ctl = { home: null, box: null, btn: null };
+    var ctl = { home: null, aim: null, box: null, btn: null };
     ctl.onAdd = function () {
       ctl.box = document.createElement("div");
       ctl.box.className = "maplibregl-ctrl maplibregl-ctrl-group";
@@ -578,7 +653,15 @@
           applyFilter(entries, filterEl ? filterEl.value : "", countEl, data);
         };
         if (filterEl) {
-          filterEl.addEventListener("input", refresh);
+          var typed = 0;
+          filterEl.addEventListener("input", function (e) {
+            refresh();
+            clearTimeout(typed);
+            typed = setTimeout(function () {
+              turnTo(entries.filter(function (entry) { return entry.match; })
+                .map(function (entry) { return entry.pin; }), e);
+            }, filterWaitMs);
+          });
         }
         refresh();
         // The server answers after a few seconds with what it has, and keeps
@@ -1768,7 +1851,6 @@
       return;
     }
     var focus = centroid(pins);
-    var person = mode === "person";
     // A press stops a camera flight even when it moves nothing, which used to
     // strand the globe partway down. Unless the reader goes on to move the
     // camera, the dive picks back up.
@@ -1807,6 +1889,17 @@
       Object.keys(presses).forEach(function (ev) { map.off(ev, presses[ev]); });
       land();
     };
+    // aim works out the view that frames every pin. The map adds the padding
+    // an earlier move left behind to any new framing, so the view is worked
+    // out while there is none and kept for the way back.
+    var aimed = null;
+    var aim = function () {
+      var kept = map.getPadding();
+      if (!aimed || !(kept.top || kept.bottom || kept.left || kept.right)) {
+        aimed = framing(pins, bounds);
+      }
+      return aimed;
+    };
     var dive = function (animate) {
       var ms = animate && !reduceMotion ? diveMs : 0;
       if (!arrived) {
@@ -1816,32 +1909,10 @@
           setTimeout(function () { decide(cut); }, 300);
         });
       }
-      if (pins.length > 1) {
-        var pad = 90;
-        if (person) {
-          pad = window.innerWidth > 720 ? { top: 90, bottom: 90, left: 380, right: 90 }
-            : { top: Math.round(mount.getBoundingClientRect().bottom) + 24, bottom: 50, left: 40, right: 40 };
-        }
-        var box = typeof pad === "number" ? { top: pad, bottom: pad, left: pad, right: pad } : pad;
-        var close = map.cameraForBounds(bounds, { padding: pad, maxZoom: 10 });
-        var middle = centroid(pins);
-        var whole = globeZoom(box, middle[1]);
-        if (!close || close.zoom < whole) {
-          // Pins spread over much of the world cannot be framed closer than
-          // the whole Earth, and fitting them anyway shrinks the globe to a
-          // dot. Face their middle with the globe filling the open space.
-          // Padding keeps the camera's true center on the pins: an offset
-          // would move it toward a pole, where the globe draws far larger.
-          map.flyTo({ center: middle, zoom: whole, pitch: 0, padding: box, duration: ms, essential: true });
-        } else {
-          map.fitBounds(bounds, { padding: pad, maxZoom: 10, pitch: person ? 12 : 0, duration: ms, essential: true });
-        }
-      } else {
-        // Close enough to show the streets around the spot.
-        map.flyTo({ center: [pins[0].lon, pins[0].lat], zoom: 9, duration: ms, essential: true });
-      }
+      map.flyTo(Object.assign({ duration: ms, essential: true }, aim()));
     };
     world.home = dive;
+    world.aim = aim;
     world.label();
     if (reduceMotion) {
       dive(false);
