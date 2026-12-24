@@ -695,7 +695,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 	}
 	var id int
 	var err error
-	if imdbID := strings.TrimSpace(r.URL.Query().Get("imdb")); media == "" && imdbID != "" {
+	if imdbID := strings.TrimSpace(r.URL.Query().Get("imdb")); imdbID != "" {
 		// An IMDB id is what Wikidata records, so links from the doubles page
 		// carry one. It can name a series as well as a film. The redirect is
 		// temporary because TMDB can remap ids.
