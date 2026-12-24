@@ -42,6 +42,8 @@ const tmpMaxAge = time.Hour
 const (
 	// tmpPrefix starts the name of a file still being written.
 	tmpPrefix = ".tmp-"
+	// entryExt ends the name of every entry's file.
+	entryExt = ".json"
 	// sweepBatch is how many names a sweep reads at a time.
 	sweepBatch = 512
 )
@@ -250,7 +252,7 @@ func (t *Transport) storedTrip(req *http.Request, stored *Stored) (*http.Respons
 
 // entryPath returns the file that holds the answer to u.
 func (t *Transport) entryPath(u *url.URL) string {
-	return filepath.Join(t.dir, cacheKey(u)+".json")
+	return filepath.Join(t.dir, cacheKey(u)+entryExt)
 }
 
 // maybeSweep sweeps when the interval since the last sweep has passed. The
@@ -354,6 +356,12 @@ func (t *Transport) sweep(now time.Time) {
 	}
 }
 
+// isEntry reports whether name is an entry's file, which is named for a hash.
+// Other files kept in the directory are never the sweep's to remove.
+func isEntry(name string) bool {
+	return len(name) == hex.EncodedLen(sha256.Size)+len(entryExt) && strings.HasSuffix(name, entryExt)
+}
+
 // eachFile calls visit with every entry and temp file in the directory,
 // reading sweepBatch names at a time so the whole listing is never held.
 func (t *Transport) eachFile(visit func(path string, info os.FileInfo)) {
@@ -365,7 +373,7 @@ func (t *Transport) eachFile(visit func(path string, info os.FileInfo)) {
 	for {
 		dirents, err := dir.ReadDir(sweepBatch)
 		for _, d := range dirents {
-			if !strings.HasPrefix(d.Name(), tmpPrefix) && !strings.HasSuffix(d.Name(), ".json") {
+			if !strings.HasPrefix(d.Name(), tmpPrefix) && !isEntry(d.Name()) {
 				continue
 			}
 			if info, err := d.Info(); err == nil {

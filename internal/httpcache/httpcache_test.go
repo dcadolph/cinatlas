@@ -701,3 +701,32 @@ type testRoundTripper func(r *http.Request) (*http.Response, error)
 
 // RoundTrip calls f.
 func (f testRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestSweepLeavesOtherFiles checks a full volume never costs a file that is
+// not an entry, however old it is.
+func TestSweepLeavesOtherFiles(t *testing.T) {
+	t.Parallel()
+	srv, _ := newBackend(t, http.StatusOK, "x")
+	dir := t.TempDir()
+	tr := New(dir, time.Hour, WithMinFree(0.1), WithSweepEvery(0))
+	tr.statVolume = func(string) (volume, error) { return volume{totalBytes: 1 << 40, totalFiles: 100}, nil }
+	old := time.Now().Add(-365 * 24 * time.Hour)
+	names := []string{"adult.json", "atlas.json.gz", "prompts.history"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(dir, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get(t, tr, srv.URL+"/a")
+	if _, err := os.Stat(entryPath(t, dir, srv.URL+"/a")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the entry on a full volume: %v, want it gone", err)
+	}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s: %v, want it kept", name, err)
+		}
+	}
+}
