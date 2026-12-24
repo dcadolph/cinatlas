@@ -2278,6 +2278,9 @@ p.country { padding-left: 15px; }
   columns: 4 200px;
 }
 .country-places li { padding: 3px 0; break-inside: avoid; font-size: 14px; }
+.people-names { columns: 4 150px; }
+.people-names a { color: inherit; }
+.people-names a:hover { color: var(--gold); }
 
 .fakes {
   display: grid;

@@ -28,13 +28,14 @@
         aria-label="Person name" data-hints>
       <button class="btn-primary" type="submit">Find them</button>
     </form>
-    <p class="find-sub places-seed">
-      Try
-      <a href="/person?q=Meryl+Streep">Meryl Streep</a>,
-      <a href="/person?q=Denzel+Washington">Denzel Washington</a>,
-      <a href="/person?q=Greta+Gerwig">Greta Gerwig</a>, or
-      <a href="/person?q=Christopher+Nolan">Christopher Nolan</a>.
-    </p>
+  </section>
+
+  <section class="place-index">
+    <h2>Start with one of these</h2>
+    <ul class="country-places people-names">
+      {{range .FirstPeople}}<li><a href="{{person .ID}}">{{.Name}}</a></li>
+      {{end}}
+    </ul>
   </section>
 </main>
 <script defer src="{{asset "hints.js"}}"></script>

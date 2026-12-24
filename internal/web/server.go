@@ -432,6 +432,8 @@ type pageData struct {
 	SearchMovies []model.Movie
 	// SearchPeople are unified-search person matches in relevance order.
 	SearchPeople []model.Person
+	// FirstPeople are the listed people the People page links to.
+	FirstPeople []listedPerson
 	// NamedPeople are the people a search named outright, each with a row of
 	// their films shown above the title matches.
 	NamedPeople []personFilms
@@ -1135,6 +1137,7 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	data := pageData{Query: query}
 	if query == "" && r.URL.Query().Get("id") == "" {
+		data.FirstPeople = rankedPeople()[:firstPeople]
 		s.render(w, http.StatusOK, "people.html", data)
 		return
 	}

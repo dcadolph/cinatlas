@@ -19,6 +19,9 @@ import (
 //go:embed people.tsv
 var peopleTSV string
 
+// firstPeople is how many of the listed people the People page links to.
+const firstPeople = 100
+
 // listedPerson is one person whose page has an address of its own.
 type listedPerson struct {
 	// ID is the TMDB number.
