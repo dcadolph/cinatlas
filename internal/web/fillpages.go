@@ -11,6 +11,7 @@ import (
 
 	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/throttle"
+	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
@@ -25,6 +26,9 @@ const (
 	// fillTitleFail is the rest after a title fails. A source that turns one
 	// away would turn the next away too.
 	fillTitleFail = time.Minute
+	// fillMissingRun is how many titles in a row TMDB may say it lacks before
+	// the answers are doubted instead.
+	fillMissingRun = 10
 	// fillPlaceRest is the least rest between place pages.
 	fillPlaceRest = 10 * time.Millisecond
 	// fillPlaceBusy is how many times as long as a place page took to draw
@@ -51,7 +55,8 @@ const (
 	fillRenew = 5 * 24 * time.Hour
 	// fillRetry is how long a page that failed to build is left alone.
 	fillRetry = 6 * time.Hour
-	// fillSkip is how long a title that does not belong is left alone.
+	// fillSkip is how long a title that does not belong, or that TMDB lacks,
+	// is left alone.
 	fillSkip = 7 * 24 * time.Hour
 	// fillTimeout bounds one page's lookups.
 	fillTimeout = 5 * time.Minute
@@ -114,8 +119,10 @@ type pageFiller struct {
 	catalog PageCatalog
 	// failed remembers the keys whose page just failed.
 	failed *memo[struct{}]
-	// skipped remembers the titles that do not belong.
+	// skipped remembers the titles that do not belong and those TMDB lacks.
 	skipped *memo[struct{}]
+	// missing lists the titles TMDB said it lacks since it last knew one.
+	missing []string
 	// spare returns the machine's spare memory, false when it is not known.
 	spare func() (int64, bool)
 	// linked holds the titles the place pages link, as of linkedAt.
@@ -267,6 +274,13 @@ func (f *pageFiller) step(ctx context.Context, job fillJob) bool {
 	ctx, cancel := context.WithTimeout(ctx, fillTimeout)
 	defer cancel()
 	path, err := f.address(ctx, job)
+	if errors.Is(err, tmdb.ErrNotFound) {
+		f.lacks(job)
+		return false
+	}
+	if err == nil && job.path == "" {
+		f.settle()
+	}
 	if err == nil && path == "" {
 		f.skipped.Put(job.key, struct{}{})
 		f.server.pages.Remove(job.key)
@@ -278,6 +292,38 @@ func (f *pageFiller) step(ctx context.Context, job fillJob) bool {
 		err = f.build(ctx, job.key, path, false)
 	}
 	return f.kept(job, err)
+}
+
+// lacks leaves a title TMDB has no record of alone for fillSkip. Once
+// fillMissingRun come in a row the answers are doubted, and every title of the
+// run is a failure like any other until TMDB knows one again.
+func (f *pageFiller) lacks(job fillJob) {
+	f.missing = append(f.missing, job.key)
+	f.server.log.Info("title not on tmdb", "key", job.key)
+	if len(f.missing) < fillMissingRun {
+		f.skipped.Put(job.key, struct{}{})
+		return
+	}
+	if len(f.missing) == fillMissingRun {
+		f.server.log.Warn("tmdb lacks too many titles in a row: slowing down", "titles", len(f.missing))
+	}
+	for _, key := range f.missing {
+		if _, skipped := f.skipped.Get(key); skipped || key == job.key {
+			f.skipped.Delete(key)
+			f.failed.Put(key, struct{}{})
+		}
+	}
+}
+
+// settle ends a run of missing titles once TMDB knows one. The pages saved for
+// a run too short to doubt go.
+func (f *pageFiller) settle() {
+	if len(f.missing) < fillMissingRun {
+		for _, key := range f.missing {
+			f.server.pages.Remove(key)
+		}
+	}
+	f.missing = nil
 }
 
 // kept reports whether a page was built, and leaves one that was not alone

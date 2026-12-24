@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -306,6 +307,149 @@ func TestFillerLeavesFailuresAlone(t *testing.T) {
 	now = now.Add(fillRenew + time.Minute)
 	if stepNext(t, filler) || len(server.pages.All()) != 0 {
 		t.Errorf("pages = %v, want none once the title is explicit", storePaths(server.pages))
+	}
+}
+
+// tmdbAnswering returns base with every lookup by IMDB id answered by answer.
+func tmdbAnswering(answer func() (*http.Response, error)) func(http.RoundTripper) http.RoundTripper {
+	return func(base http.RoundTripper) http.RoundTripper {
+		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.HasPrefix(r.URL.Path, "/find/") {
+				return answer()
+			}
+			return base.RoundTrip(r)
+		})
+	}
+}
+
+// TestFillerRestsAfterFailures checks a title TMDB lacks costs the normal rest
+// and is left alone for fillSkip, and that every other failure costs the long
+// rest and is tried again after fillRetry.
+func TestFillerRestsAfterFailures(t *testing.T) {
+	t.Parallel()
+	reply := func(status int, body string) func() (*http.Response, error) {
+		return func() (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+	}
+	tests := []struct {
+		Name     string
+		Answer   func() (*http.Response, error)
+		WantRest time.Duration
+		WantLeft time.Duration
+	}{{ // Test 0: TMDB finds nothing under the id.
+		Name: "none", Answer: reply(http.StatusOK, `{"movie_results":[],"tv_results":[]}`),
+		WantRest: fillTitleBusy, WantLeft: fillSkip,
+	}, { // Test 1: TMDB answers 404.
+		Name: "404", Answer: reply(http.StatusNotFound, `{}`), WantRest: fillTitleBusy, WantLeft: fillSkip,
+	}, { // Test 2: The lookup times out.
+		Name: "timeout", Answer: func() (*http.Response, error) { return nil, context.DeadlineExceeded },
+		WantRest: fillTitleFail, WantLeft: fillRetry,
+	}, { // Test 3: TMDB is asked too often.
+		Name: "429", Answer: reply(http.StatusTooManyRequests, `{}`), WantRest: fillTitleFail, WantLeft: fillRetry,
+	}, { // Test 4: TMDB is down.
+		Name: "503", Answer: reply(http.StatusServiceUnavailable, `{}`), WantRest: fillTitleFail, WantLeft: fillRetry,
+	}, { // Test 5: The key is refused.
+		Name: "401", Answer: reply(http.StatusUnauthorized, `{}`), WantRest: fillTitleFail, WantLeft: fillRetry,
+	}, { // Test 6: The answer cannot be read.
+		Name: "unreadable", Answer: reply(http.StatusOK, `<html>`), WantRest: fillTitleFail, WantLeft: fillRetry,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("%d_%s", testNum, test.Name), func(t *testing.T) {
+			t.Parallel()
+			server := newTestServerOver(t, tmdbAnswering(test.Answer))
+			if err := server.UsePageStore(t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			server.lastVisit.Store(server.now().Unix())
+			filler := newPageFiller(server, testCatalog{titles: []string{"tt404"}})
+			start := time.Now()
+			now := start
+			clock := func() time.Time { return now }
+			filler.failed.now, filler.skipped.now = clock, clock
+			if got := filler.drawTurn(t.Context()); got != test.WantRest {
+				t.Errorf("rest = %v, want %v", got, test.WantRest)
+			}
+			now = start.Add(test.WantLeft - time.Minute)
+			if job, ok := filler.next(); ok {
+				t.Errorf("next = %+v before %v, want none", job, test.WantLeft)
+			}
+			now = start.Add(test.WantLeft + time.Minute)
+			if _, ok := filler.next(); !ok {
+				t.Errorf("the title is not tried again after %v", test.WantLeft)
+			}
+		})
+	}
+}
+
+// TestFillerDoubtsMissingRuns checks a long run of titles TMDB says it lacks
+// is treated as trouble at TMDB, and that one title it knows ends the run.
+func TestFillerDoubtsMissingRuns(t *testing.T) {
+	t.Parallel()
+	server, _ := newCachedTestServer(t)
+	server.UsePlaceAddresses(testAddresses{})
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	var lacking []string
+	for i := range fillMissingRun + 1 {
+		lacking = append(lacking, fmt.Sprintf("tt404%02d", i))
+	}
+	filler := newPageFiller(server, testCatalog{titles: append(slices.Clone(lacking), heatIMDB, "tt40499")})
+	for i, key := range lacking {
+		want := fillTitlePause
+		if i+1 >= fillMissingRun {
+			want = fillTitleFail
+		}
+		if got := filler.drawTurn(t.Context()); got != want {
+			t.Errorf("rest after %s = %v, want %v", key, got, want)
+		}
+	}
+	for _, key := range lacking {
+		_, failed := filler.failed.Get(key)
+		if _, skipped := filler.skipped.Get(key); skipped || !failed {
+			t.Errorf("%s skipped = %v, failed = %v, want only failed", key, skipped, failed)
+		}
+	}
+	if got := filler.drawTurn(t.Context()); got != fillTitlePause || len(filler.missing) != 0 {
+		t.Errorf("rest = %v with %d missing after a known title, want %v and none", got, len(filler.missing), fillTitlePause)
+	}
+	if got := filler.drawTurn(t.Context()); got != fillTitlePause {
+		t.Errorf("rest after a new run starts = %v, want %v", got, fillTitlePause)
+	}
+	if _, skipped := filler.skipped.Get("tt40499"); !skipped {
+		t.Error("the first title of a new run is not left alone")
+	}
+}
+
+// TestMissingTitleLosesPage checks a title TMDB no longer has loses its saved
+// page and its line in the sitemap once TMDB knows another title, and that its
+// address answers 404 to people and crawlers.
+func TestMissingTitleLosesPage(t *testing.T) {
+	t.Parallel()
+	server, _ := newCachedTestServer(t)
+	server.UsePlaceAddresses(testAddresses{})
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	const gone, path = "tt40400", "/movie/404-gone"
+	if err := server.pages.Put(path, gone, []byte("page"), false); err != nil {
+		t.Fatal(err)
+	}
+	filler := newPageFiller(server, testCatalog{})
+	filler.step(t.Context(), fillJob{key: gone})
+	if _, ok := server.pages.Find(gone); !ok {
+		t.Error("the page went before TMDB was known to answer")
+	}
+	filler.step(t.Context(), fillJob{key: heatIMDB})
+	routes := server.Routes()
+	if body := get(t, routes, "/sitemap.xml", "Safari").Body.String(); strings.Contains(body, path) || !strings.Contains(body, "/movie/1-heat") {
+		t.Errorf("the sitemap still lists %s, or lacks Heat", path)
+	}
+	for _, agent := range []string{"Safari", googlebot} {
+		if rec := get(t, routes, "/movie?imdb="+gone, agent); rec.Code != http.StatusNotFound {
+			t.Errorf("status for %s = %d, want 404", agent, rec.Code)
+		}
 	}
 }
 
