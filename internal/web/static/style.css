@@ -2017,6 +2017,9 @@ a.chip-sin-active:hover { color: var(--bg); }
 }
 
 .sin-card { display: flex; flex-direction: column; }
+#sin-count { white-space: nowrap; letter-spacing: 0; text-transform: none; }
+.sin-more { margin: 26px 0 0; text-align: center; }
+.sin-more [aria-busy] { opacity: 0.6; cursor: progress; }
 
 .cert-badge {
   position: absolute;

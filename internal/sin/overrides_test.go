@@ -129,7 +129,7 @@ func TestFindStrongShelf(t *testing.T) {
 		t.Fatalf("Find: %v", err)
 	}
 	var titles []string
-	for _, r := range got {
+	for _, r := range got.Results {
 		titles = append(titles, fmt.Sprintf("%s %d", r.Movie.Title, r.Score))
 	}
 	if diff := cmp.Diff([]string{"Listed 8", "Two Anchors 3"}, titles); diff != "" {

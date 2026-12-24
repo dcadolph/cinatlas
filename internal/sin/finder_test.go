@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/cinatlas/internal/httpcache"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
@@ -100,10 +103,10 @@ func TestFindCullsAndRanks(t *testing.T) {
 	if wg := discoverQuery.Get("without_genres"); wg != "10751" {
 		t.Errorf("without_genres = %q, want 10751", wg)
 	}
-	if len(got) != 1 {
-		t.Fatalf("got %d results, want 1: %+v", len(got), got)
+	if len(got.Results) != 1 {
+		t.Fatalf("got %d results, want 1: %+v", len(got.Results), got)
 	}
-	r := got[0]
+	r := got.Results[0]
 	if r.Movie.Title != "Basic Instinct" || r.Score != 6 {
 		t.Errorf("survivor = %q score %d, want Basic Instinct score 6", r.Movie.Title, r.Score)
 	}
@@ -125,13 +128,13 @@ func TestFindRankOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("got %d results, want 3", len(got))
+	if len(got.Results) != 3 {
+		t.Fatalf("got %d results, want 3", len(got.Results))
 	}
 	want := []string{"Basic Instinct", "Beach Landing", "Quiet Affair"}
 	for i, title := range want {
-		if got[i].Movie.Title != title {
-			t.Errorf("rank %d = %q, want %q", i, got[i].Movie.Title, title)
+		if got.Results[i].Movie.Title != title {
+			t.Errorf("rank %d = %q, want %q", i, got.Results[i].Movie.Title, title)
 		}
 	}
 }
@@ -169,7 +172,7 @@ func TestFindPeakBreaksTies(t *testing.T) {
 		t.Fatalf("Find: %v", err)
 	}
 	var titles []string
-	for _, r := range got {
+	for _, r := range got.Results {
 		titles = append(titles, fmt.Sprintf("%s %d", r.Movie.Title, r.Score))
 	}
 	if diff := cmp.Diff([]string{"One Explicit 5", "Mild Stack 5"}, titles); diff != "" {
@@ -213,11 +216,12 @@ func TestFindAll(t *testing.T) {
 	finder := newFinder(t, backend)
 
 	tests := []struct {
-		All       bool
-		WantCount int
+		All         bool
+		WantCount   int
+		WantCounted bool
 	}{{ // Test 0: Every film on all four pages that passes.
-		All: true, WantCount: 40,
-	}, { // Test 1: Only the first two pages are read.
+		All: true, WantCount: 40, WantCounted: true,
+	}, { // Test 1: Only the first two pages are read, so there may be more.
 		All: false, WantCount: 20,
 	}}
 	for testNum, test := range tests {
@@ -229,12 +233,106 @@ func TestFindAll(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Find: %v", err)
 			}
-			if len(got) != test.WantCount {
-				t.Errorf("got %d films, want %d", len(got), test.WantCount)
+			if len(got.Results) != test.WantCount || got.Counted != test.WantCounted || got.Failed {
+				t.Errorf("got %d films, counted %v, failed %v, want %d, %v, false",
+					len(got.Results), got.Counted, got.Failed, test.WantCount, test.WantCounted)
 			}
 		})
 	}
 }
+
+// TestFindFailures checks that a page or a film TMDB cannot be asked about is
+// taken from the stored answer, that without one the films read are still
+// shown but not counted, and that a title TMDB flags adult never passes.
+func TestFindFailures(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/keyword", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[{"id":501,"name":"eroticism"}]}`))
+	})
+	mux.HandleFunc("/discover/movie", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "":
+			_, _ = w.Write([]byte(`{"results":[{"id":1,"title":"First"},{"id":2,"title":"Flagged"}]}`))
+		case "2":
+			_, _ = w.Write([]byte(`{"results":[{"id":3,"title":"Second"}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"results":[]}`))
+		}
+	})
+	mux.HandleFunc("/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"id":%s,"adult":%v,"keywords":{"keywords":[{"name":"Erotica"}]}}`,
+			r.PathValue("id"), r.PathValue("id") == "2")
+	})
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+	tests := []struct {
+		WantTitles  []string
+		Down        string
+		Stored      bool
+		WantCounted bool
+	}{{ // Test 0: With TMDB up, all but the adult one.
+		WantTitles: []string{"First", "Second"}, WantCounted: true,
+	}, { // Test 1: A page that fails comes from its stored answer.
+		Down: "/discover/movie?page=2", Stored: true, WantTitles: []string{"First", "Second"}, WantCounted: true,
+	}, { // Test 2: With none stored, what was read is shown and not counted.
+		Down: "/discover/movie?page=2", WantTitles: []string{"First"},
+	}, { // Test 3: A film that fails comes from its stored answer.
+		Down: "/movie/3", Stored: true, WantTitles: []string{"First", "Second"}, WantCounted: true,
+	}, { // Test 4: With none stored, the film is missing and the rest is not counted.
+		Down: "/movie/3", WantTitles: []string{"First"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			down := ""
+			base := roundTripper(func(req *http.Request) (*http.Response, error) {
+				at := req.URL.Path
+				if page := req.URL.Query().Get("page"); page != "" {
+					at += "?page=" + page
+				}
+				if down != "" && at == down {
+					return nil, errors.New("tmdb is down")
+				}
+				return http.DefaultTransport.RoundTrip(req)
+			})
+			// Every answer is out of date at once, so each query asks again.
+			cache := httpcache.New(t.TempDir(), time.Nanosecond, httpcache.WithBase(base), httpcache.WithSweepEvery(time.Hour))
+			client, err := tmdb.New("testkey", tmdb.WithBaseURL(backend.URL), tmdb.WithHTTPClient(&http.Client{Transport: cache}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			query := Query{Terms: []string{"eroticism"}, MinScore: DefaultMinScore, All: true}
+			if test.Stored {
+				if _, err := New(client, logutil.New("error")).Find(t.Context(), query); err != nil {
+					t.Fatal(err)
+				}
+			}
+			down = test.Down
+			got, err := New(client, logutil.New("error")).Find(t.Context(), query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var titles []string
+			for _, r := range got.Results {
+				titles = append(titles, r.Movie.Title)
+			}
+			slices.Sort(titles)
+			if diff := cmp.Diff(test.WantTitles, titles); diff != "" {
+				t.Errorf("titles mismatch (-want +got):\n%s", diff)
+			}
+			if got.Counted != test.WantCounted || got.Failed == test.WantCounted {
+				t.Errorf("counted %v, failed %v, want counted %v", got.Counted, got.Failed, test.WantCounted)
+			}
+		})
+	}
+}
+
+// roundTripper answers requests with a function.
+type roundTripper func(*http.Request) (*http.Response, error)
+
+// RoundTrip calls the function.
+func (f roundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // TestFindNoAnchors checks an unresolvable vocabulary is an explicit error,
 // never a silent shelf of unfiltered popular films.

@@ -96,12 +96,51 @@
     shelf.innerHTML = '<p class="find-empty">Opening the back room…</p>';
     fetch(shelf.getAttribute("data-src"), { credentials: "same-origin" })
       .then(function (r) { return r.text(); })
-      .then(function (html) { shelf.innerHTML = html; })
+      .then(function (html) {
+        shelf.innerHTML = html;
+        shelf.setAttribute("aria-live", "off");
+      })
       .catch(function () {
         loaded = false;
         shelf.innerHTML = '<section class="card notice"><p>The back room is jammed. Try again.</p></section>';
       });
   }
+  /* Adds the films the longer shelf has and this one does not, below the ones
+     already here, and moves the focus to the first of them. */
+  function add(html) {
+    var next = document.createElement("div");
+    next.innerHTML = html;
+    var grid = shelf.querySelector(".shelf");
+    var have = {};
+    var first = null;
+    if (!next.querySelector(".sin-card")) { throw new Error("no films"); }
+    grid.querySelectorAll("a.shelf-card").forEach(function (a) { have[a.getAttribute("href")] = true; });
+    next.querySelectorAll(".sin-card").forEach(function (card) {
+      var link = card.querySelector("a.shelf-card");
+      if (have[link.getAttribute("href")]) { return; }
+      grid.appendChild(card);
+      first = first || link;
+    });
+    ["sin-count", "sin-more"].forEach(function (id) {
+      var old = document.getElementById(id);
+      var now = next.querySelector("#" + id);
+      if (old && now && id === "sin-count") { old.textContent = now.textContent; }
+      else if (old && now) { old.replaceWith(now); }
+      else if (old) { old.remove(); }
+    });
+    if (first) { first.focus({ preventScroll: true }); }
+  }
+  shelf.addEventListener("click", function (ev) {
+    var more = ev.target.closest("#sin-more");
+    if (!more || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) { return; }
+    ev.preventDefault();
+    if (more.getAttribute("aria-busy")) { return; }
+    more.setAttribute("aria-busy", "true");
+    fetch(more.getAttribute("data-src"), { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.text(); })
+      .then(add)
+      .catch(function () { location.href = more.href; });
+  });
   function unlock() {
     gate.hidden = true;
     setInert(false);
@@ -152,7 +191,7 @@
   <section class="find-results">
     {{if .Results}}
     <section class="search-section">
-      <h2>{{if .PersonName}}The sinful filmography{{else if .ActiveLabel}}{{.ActiveLabel}}{{else}}Ranked by heat{{end}} <span class="count">{{len .Results}}</span></h2>
+      <h2>{{if .PersonName}}The sinful filmography{{else if .ActiveLabel}}{{.ActiveLabel}}{{else}}Ranked by heat{{end}}{{with .CountLine}} <span class="count" id="sin-count" aria-live="polite">{{.}}</span>{{end}}</h2>
       <div class="shelf">
         {{range .Results}}
         <div class="sin-card">
@@ -176,6 +215,7 @@
         </div>
         {{end}}
       </div>
+      {{if .MoreURL}}<p class="sin-more"><a class="btn-ghost" id="sin-more" href="{{.MoreURL}}" data-src="{{.MoreShelfURL}}">Show more</a></p>{{end}}
     </section>
     {{else}}
     <p class="find-empty">Even the back room came up empty. Try another shade of trouble.</p>

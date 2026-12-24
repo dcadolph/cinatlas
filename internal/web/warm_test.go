@@ -76,8 +76,14 @@ func TestWarmOnceStopsWhenCanceled(t *testing.T) {
 // routes, so a renamed route cannot silently stop warming.
 func TestWarmPagesAnswer(t *testing.T) {
 	t.Parallel()
-	routes := newTestServer(t).Routes()
+	routes, sinSite := newTestServer(t).Routes(), newSinSite(t)
 	for _, path := range warmPages(time.Now(), fixedPrompts(homePromptSlots)) {
+		if strings.HasPrefix(path, "/sin/") {
+			if status, _ := fetch(t, sinSite, path); status != http.StatusOK {
+				t.Errorf("GET %s = %d, want 200", path, status)
+			}
+			continue
+		}
 		rec := httptest.NewRecorder()
 		routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {

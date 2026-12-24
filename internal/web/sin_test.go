@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -249,5 +251,104 @@ func TestPageCacheHeader(t *testing.T) {
 				t.Errorf("%s mismatch (-want +got):\n%s", test.Path, diff)
 			}
 		})
+	}
+}
+
+// newLongSinSite builds a site whose every shelf has the given number of
+// films, in pages of 20, the least voted ones last.
+func newLongSinSite(t *testing.T, films int) *httptest.Server {
+	t.Helper()
+	const perPage = 20
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/keyword", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"results":[{"id":700,"name":%q}]}`, r.URL.Query().Get("query"))
+	})
+	mux.HandleFunc("/discover/movie", func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		first := (max(page, 1) - 1) * perPage
+		var out []string
+		for i := first; i < min(first+perPage, films); i++ {
+			out = append(out, fmt.Sprintf(`{"id":%d,"title":"Film %d"}`, i+1, i+1))
+		}
+		_, _ = fmt.Fprintf(w, `{"results":[%s]}`, strings.Join(out, ","))
+	})
+	mux.HandleFunc("/movie/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		_, _ = fmt.Fprintf(w, `{"id":%d,"vote_count":%d,"keywords":{"keywords":[{"name":"erotica"}]}}`, id, 10_000-id)
+	})
+	backend := httptest.NewServer(mux)
+	t.Cleanup(backend.Close)
+	client, err := tmdb.New("testkey", tmdb.WithBaseURL(backend.URL), tmdb.WithHTTPClient(backend.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(client, fakeAtlas{}, nil, logutil.New("error"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := httptest.NewServer(server.Routes())
+	t.Cleanup(site.Close)
+	return site
+}
+
+// sinFilm finds the address of each film on a shelf.
+var sinFilm = regexp.MustCompile(`class="shelf-card" href="([^"]+)"`)
+
+// TestSinShelfLength checks a shelf of up to 100 films shows them all and a
+// longer one opens with 60 and a link to more, which adds 60 at a time, holds
+// no film twice, and goes once all are shown.
+func TestSinShelfLength(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Path      string
+		WantLine  string
+		WantMore  string
+		Films     int
+		WantShown int
+	}{{ // Test 0: One film.
+		Films: 1, Path: "/sin/shelf?chip=steamy", WantShown: 1, WantLine: ">1 film<",
+	}, { // Test 1: A shelf of 100 is shown whole.
+		Films: 100, Path: "/sin/shelf?chip=steamy", WantShown: 100, WantLine: ">100 films<",
+	}, { // Test 2: One more opens with 60.
+		Films: 101, Path: "/sin/shelf?chip=queer", WantShown: 60, WantLine: ">Showing 60 of 101<",
+		WantMore: `href="/sin?chip=queer&amp;show=120" data-src="/sin/shelf?chip=queer&amp;show=120"`,
+	}, { // Test 3: More adds the next 60.
+		Films: 193, Path: "/sin/shelf?chip=queer&show=120", WantShown: 120, WantLine: ">Showing 120 of 193<",
+		WantMore: `href="/sin?chip=queer&amp;show=180"`,
+	}, { // Test 4: The end has no way to more.
+		Films: 193, Path: "/sin/shelf?chip=queer&show=240", WantShown: 193, WantLine: ">193 films<",
+	}, { // Test 5: A count that is no whole step is rounded up to one.
+		Films: 193, Path: "/sin/shelf?show=61", WantShown: 120, WantLine: ">Showing 120 of 193<",
+		WantMore: `href="/sin?show=180"`,
+	}, { // Test 6: A count that is no number is the opening one.
+		Films: 193, Path: "/sin/shelf?show=lots", WantShown: 60, WantLine: ">Showing 60 of 193<",
+		WantMore: `href="/sin?show=120"`,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			_, body := fetch(t, newLongSinSite(t, test.Films), test.Path)
+			seen := map[string]bool{}
+			films := sinFilm.FindAllStringSubmatch(body, -1)
+			for _, film := range films {
+				seen[film[1]] = true
+			}
+			if len(films) != test.WantShown || len(seen) != test.WantShown {
+				t.Errorf("%d films shown, %d different, want %d", len(films), len(seen), test.WantShown)
+			}
+			if !strings.Contains(body, test.WantLine) {
+				t.Errorf("shelf lacks the line %q", test.WantLine)
+			}
+			if test.WantMore == "" && strings.Contains(body, "sin-more") {
+				t.Error("shelf has a way to more with every film shown")
+			}
+			if !strings.Contains(body, test.WantMore) {
+				t.Errorf("shelf lacks %q", test.WantMore)
+			}
+		})
+	}
+	_, body := fetch(t, newLongSinSite(t, 1), "/sin?chip=queer&show=120")
+	if want := `data-src="/sin/shelf?chip=queer&amp;show=120"`; !strings.Contains(body, want) {
+		t.Errorf("the page behind the link lacks %s", want)
 	}
 }

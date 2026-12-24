@@ -232,7 +232,7 @@ func ChipBySlug(slug string) (Chip, bool) {
 }
 
 // PersonQuery builds the query behind a person's devil: their billed films
-// carrying anchor tags, gated at the default bar and ranked by heat. No vote
+// carrying anchor tags, every one of them, gated at the default bar and ranked by heat. No vote
 // floor applies, since an actor's obscure sleaze is half the fun.
 func PersonQuery(personID int) Query {
 	return Query{
@@ -242,6 +242,7 @@ func PersonQuery(personID int) Query {
 			SortBy:   sortVoted,
 		},
 		MinScore: DefaultMinScore,
+		All:      true,
 	}
 }
 
@@ -271,7 +272,8 @@ func RoomQuery() Query {
 	}
 }
 
-// Query converts the chip into a runnable sin query.
+// Query converts the chip into a runnable sin query for every film that
+// belongs on its shelf.
 func (c Chip) Query() Query {
 	q := Query{
 		Terms: c.Terms,
@@ -281,6 +283,7 @@ func (c Chip) Query() Query {
 			SortBy:           sortVoted,
 		},
 		MinScore: c.MinScore,
+		All:      true,
 	}
 	if c.Comedy {
 		q.Discover.WithGenres = []int{genreComedy}

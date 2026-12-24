@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -21,6 +22,14 @@ const sinGenreRomance = 10749
 // sin mode. Without one of these in the query, Romance came from the sexy
 // vocabulary and would slant every search away from the thrillers.
 var sinRomanceWords = []string{"romance", "romantic", "love story", "date night"}
+
+const (
+	// sinWhole is the most films a shelf shows all at once.
+	sinWhole = 100
+	// sinStep is how many films a longer shelf opens with, and how many each
+	// press of its button adds.
+	sinStep = 60
+)
 
 // sinData is everything the sin page render needs.
 type sinData struct {
@@ -46,8 +55,16 @@ type sinData struct {
 	// ShelfURL is where the page fetches its shelf once the visitor confirms
 	// their age, so the first response carries no posters or titles.
 	ShelfURL string
-	// Results are the passing films, hottest first.
+	// Results are the films shown, hottest first.
 	Results []sin.Result
+	// CountLine says how many films there are, empty when that is not known.
+	CountLine string
+	// MoreURL is the page with the next films added, empty when all are shown.
+	MoreURL string
+	// MoreShelfURL is where the page fetches that longer shelf.
+	MoreShelfURL string
+	// show is how many films a long shelf was asked to show.
+	show int
 	// Error is a human-readable failure to show instead of results.
 	Error string
 }
@@ -64,6 +81,15 @@ func (s *Server) handleSin(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "sin.html", data)
 }
 
+// sinShelfPaths lists the back room's opening shelf and every curated one.
+func sinShelfPaths() []string {
+	paths := []string{"/sin/shelf"}
+	for _, chip := range sin.Chips() {
+		paths = append(paths, "/sin/shelf?chip="+chip.Slug)
+	}
+	return paths
+}
+
 // handleSinShelf renders the films behind the gate for the same parameters as
 // the page: curated shelves, a free-text mood read through the keyword
 // scoring, a person's films, or with none of those the general shelf, so a
@@ -75,15 +101,57 @@ func (s *Server) handleSinShelf(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	results, err := s.sin.Find(r.Context(), query)
+	found, err := s.sin.Find(r.Context(), query)
 	if err != nil {
 		s.log.Error("sin find failed", "chip", data.Active, "query", data.Query, "err", err)
 		data.Error = "The back room is jammed. Try again."
 		s.render(w, http.StatusBadGateway, "sin-shelf", data)
 		return
 	}
-	data.Results = results
+	if found.Failed {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	data.fill(found, r.URL.Query())
 	s.render(w, http.StatusOK, "sin-shelf", data)
+}
+
+// fill puts the films found on the shelf: all of them up to sinWhole, else as
+// many as were asked for with the way to more. params are the request's.
+func (d *sinData) fill(found sin.Shelf, params url.Values) {
+	total := len(found.Results)
+	shown := total
+	if total > sinWhole {
+		shown = min(d.show, total)
+	}
+	d.Results = found.Results[:shown]
+	if shown < total {
+		more := url.Values{"show": {strconv.Itoa(shown + sinStep)}}
+		for _, name := range []string{"chip", "person", "q"} {
+			if v := params.Get(name); v != "" {
+				more.Set(name, v)
+			}
+		}
+		d.MoreURL, d.MoreShelfURL = "/sin?"+more.Encode(), "/sin/shelf?"+more.Encode()
+	}
+	switch {
+	case !found.Counted:
+	case shown < total:
+		d.CountLine = fmt.Sprintf("Showing %d of %d", shown, total)
+	case total == 1:
+		d.CountLine = "1 film"
+	default:
+		d.CountLine = fmt.Sprintf("%d films", total)
+	}
+}
+
+// sinShow reads how many films a long shelf is asked to show, in whole steps
+// and at least one.
+func sinShow(params url.Values) int {
+	asked, err := strconv.Atoi(params.Get("show"))
+	if err != nil || asked <= sinStep || asked > math.MaxInt32 {
+		return sinStep
+	}
+	return (asked + sinStep - 1) / sinStep * sinStep
 }
 
 // sinRequest reads the back room parameters shared by the page and its shelf
@@ -91,7 +159,7 @@ func (s *Server) handleSinShelf(w http.ResponseWriter, r *http.Request) {
 // 404 itself and reports false, so the caller stops.
 func (s *Server) sinRequest(w http.ResponseWriter, r *http.Request) (sinData, sin.Query, bool) {
 	ctx := r.Context()
-	data := sinData{Chips: sin.Chips()}
+	data := sinData{Chips: sin.Chips(), show: sinShow(r.URL.Query())}
 	slug := strings.TrimSpace(r.URL.Query().Get("chip"))
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	shelf := url.Values{}
@@ -130,6 +198,9 @@ func (s *Server) sinRequest(w http.ResponseWriter, r *http.Request) (sinData, si
 		query = s.sinQuery(ctx, &data)
 	default:
 		query = sin.RoomQuery()
+	}
+	if data.show > sinStep {
+		shelf.Set("show", strconv.Itoa(data.show))
 	}
 	data.ShelfURL = "/sin/shelf"
 	if len(shelf) > 0 {

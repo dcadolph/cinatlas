@@ -22,8 +22,8 @@ const (
 
 // warmPages lists the pages a first-time visitor reaches in one click: the
 // home page, the day's prompts, the place behind every pin the home globe
-// carries as of now, and the stand-ins examples. None of them asks the
-// content warning service, whose monthly quota is small.
+// carries as of now, the stand-ins examples, and the back room's shelves. None
+// of them asks the content warning service, whose monthly quota is small.
 func warmPages(now time.Time, prompts []homePrompt) []string {
 	pages := []string{
 		"/",
@@ -36,7 +36,7 @@ func warmPages(now time.Time, prompts []homePrompt) []string {
 	for _, spot := range buildHomePins(now, nil).Spots {
 		pages = append(pages, spot.Place)
 	}
-	return pages
+	return append(pages, sinShelfPaths()...)
 }
 
 // warmPeople lists the names the search boxes suggest, matching hints.js, so
