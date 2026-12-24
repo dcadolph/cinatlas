@@ -591,7 +591,8 @@ func TestSweepWarnsOnTransportLogger(t *testing.T) {
 	}
 	get(t, tr, srv.URL+"/a")
 	got := out.String()
-	for _, want := range []string{"level=WARN", "cache volume low on room", "evicted=1"} {
+	for _, want := range []string{"level=WARN", "cache volume low on room", "evicted=1",
+		"slots=100 slots_free=0 bytes=1000 bytes_free=500"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("log missing %q:\n%s", want, got)
 		}

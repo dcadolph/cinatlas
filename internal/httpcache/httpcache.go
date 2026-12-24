@@ -321,7 +321,7 @@ func (t *Transport) sweep(now time.Time) {
 		total += size
 	})
 	t.answers.Store(int64(len(files)))
-	needBytes, needFiles := t.shortfall()
+	room, needBytes, needFiles := t.shortfall()
 	short := needBytes > 0 || needFiles > 0
 	if t.maxBytes > 0 {
 		needBytes = max(needBytes, total-t.maxBytes)
@@ -357,7 +357,8 @@ func (t *Transport) sweep(now time.Time) {
 	t.answers.Add(-int64(evicted))
 	if short {
 		t.log.Warn("cache volume low on room: evicted oldest entries", "evicted", evicted,
-			"still_short_bytes", max(needBytes, 0), "still_short_files", max(needFiles, 0))
+			"still_short_bytes", max(needBytes, 0), "still_short_files", max(needFiles, 0),
+			"slots", room.totalFiles, "slots_free", room.freeFiles, "bytes", room.totalBytes, "bytes_free", room.freeBytes)
 	}
 }
 
@@ -392,18 +393,19 @@ func (t *Transport) eachFile(visit func(path string, info os.FileInfo)) {
 }
 
 // shortfall returns how many bytes and file slots the sweep must free to keep
-// the volume's free floor, zero for both when there is no floor or the volume
-// cannot be measured.
-func (t *Transport) shortfall() (bytes, files int64) {
+// the volume's free floor, and the volume as it was measured. All are zero when
+// there is no floor or the volume cannot be measured.
+func (t *Transport) shortfall() (v volume, bytes, files int64) {
 	if t.minFree <= 0 {
-		return 0, 0
+		return volume{}, 0, 0
 	}
 	v, err := t.statVolume(t.dir)
 	if err != nil {
 		t.log.Debug("cache volume not measured: keeping to the byte cap", "err", err)
-		return 0, 0
+		return volume{}, 0, 0
 	}
-	return v.shortfall(t.minFree)
+	bytes, files = v.shortfall(t.minFree)
+	return v, bytes, files
 }
 
 // load reads a cache file and rebuilds the response. It reports false for
