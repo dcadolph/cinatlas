@@ -385,7 +385,7 @@ func TestPages(t *testing.T) {
 		WantContains: []string{"--gold"},
 	}, { // Test 6: Unknown paths render the styled 404.
 		Path: "/bogus", WantStatus: http.StatusNotFound,
-		WantContains: []string{"That reel does not exist"},
+		WantContains: []string{"That reel does not exist", `<h1 class="sr-only">Nothing to show here</h1>`},
 	}, { // Test 7: Globe page renders every resolved pin for the map script.
 		Path: "/globe?id=1", WantStatus: http.StatusOK,
 		WantContains: []string{

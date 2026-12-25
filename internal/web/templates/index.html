@@ -83,7 +83,7 @@
   {{if and .Query (not .Movie) (not .Person) (not .Place) (not .TryLater)}}<h1 class="sr-only">Search results for {{.Query}}</h1>{{end}}
   {{if .Error}}
   <section class="card notice">
-    {{with .TryLater}}<h1>{{.Heading}}</h1>{{end}}
+    {{with .TryLater}}<h1>{{.Heading}}</h1>{{else}}{{if not .Query}}<h1 class="sr-only">Nothing to show here</h1>{{end}}{{end}}
     <p>{{.Error}}</p>
     {{with .TryLater}}<a class="btn-primary" href="{{.Again}}">Try again</a>{{end}}
   </section>
