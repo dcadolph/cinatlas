@@ -119,8 +119,8 @@ func (d *atlasData) coverFilms(item string) []Film {
 }
 
 // Covers returns up to n places worth a card, most filmed first: cities and
-// sights, never a country, a state, a studio, or a place that is mostly one
-// smaller place. Each continent gets its share, no country gets more than
+// sights, never a country, a state, a studio, a disputed place, or a place that
+// is mostly one smaller place. Each continent gets its share, no country gets more than
 // coverCountry, and no card's place lies inside another's.
 func (a *Atlas) Covers(n int) []PlaceCover {
 	data := a.loaded()
@@ -143,7 +143,7 @@ func (a *Atlas) Covers(n int) []PlaceCover {
 		within := data.spotOf(int32(i)).Within
 		country, continent := countryOf(within)
 		_, isDivision := divisions()[addr.Item]
-		if isDivision || country == "" || left[continent] == 0 || perCountry[country] == coverCountry ||
+		if isDivision || country == "" || disputed(within) || left[continent] == 0 || perCountry[country] == coverCountry ||
 			hulls[int32(i)] || holding[addr.Item] || formerStates[addr.Item] ||
 			slices.ContainsFunc(within, func(item string) bool { return taken[item] }) ||
 			isStudio(addr.Name) {

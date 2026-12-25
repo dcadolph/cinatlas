@@ -65,6 +65,9 @@ type placeView struct {
 	Query string
 	// Also links the other places that share the name.
 	Also []placeLink
+	// Under names the countries a disputed place is listed under, such as
+	// "Russia and Ukraine", empty for any other place.
+	Under string
 }
 
 // url returns the page's address with params, leaving out the empty ones.
@@ -146,7 +149,7 @@ func (s *Server) handlePlaceAddress(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, placeView{Path: addr.Path()}.url(placeParams(r)), http.StatusMovedPermanently)
 		return
 	}
-	view := placeView{Key: addr.Item, Name: addr.Name, Path: addr.Path()}
+	view := placeView{Key: addr.Item, Name: addr.Name, Path: addr.Path(), Under: listNames(addr.Disputed)}
 	for _, other := range s.addresses.AlsoNamed(addr.Item) {
 		if len(view.Also) == maxAlsoNamed {
 			break

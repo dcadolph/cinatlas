@@ -598,6 +598,7 @@
           <div class="hero-text">
             <h1><span class="eyebrow">Movies filmed in</span> {{.Place.Name}}</h1>
             <p class="tagline-line">{{.Coverage.Line}}</p>
+            {{with .Place.Under}}<p class="place-also">Listed under {{.}}</p>{{end}}
             {{with .Place.Also}}<p class="place-also">Also: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="{{$n.URL}}">{{$n.Name}}</a>{{end}}</p>{{end}}
             <button type="button" class="btn-ghost share-btn" data-share="{{.Canonical}}" data-title="{{.Title}}" hidden>Share</button>
           </div>

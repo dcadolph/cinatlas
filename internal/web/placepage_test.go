@@ -281,3 +281,45 @@ func (a testAddresses) Similar(name string, _, _ int) []wikidata.Address {
 	}
 	return austins[:1]
 }
+
+// disputedAddress is testAddresses with its first place under two countries.
+type disputedAddress struct{ testAddresses }
+
+// AddressBySlug answers the first Austin as a disputed place.
+func (disputedAddress) AddressBySlug(string) (wikidata.Address, bool, bool) {
+	addr := austins[0]
+	addr.Disputed = []string{"Russia", "Ukraine"}
+	return addr, true, true
+}
+
+// TestDisputedPlacePage checks only a disputed place's page names the countries
+// it is listed under.
+func TestDisputedPlacePage(t *testing.T) {
+	t.Parallel()
+	const line = `<p class="place-also">Listed under Russia and Ukraine</p>`
+	tests := []struct {
+		Addresses PlaceAddresses
+		WantLine  bool
+	}{
+		{Addresses: disputedAddress{}, WantLine: true}, // Test 0: A disputed place.
+		{Addresses: testAddresses{}, WantLine: false},  // Test 1: Any other.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			s := newTestServer(t)
+			s.UsePlaceAddresses(test.Addresses)
+			rec := httptest.NewRecorder()
+			s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/place/austin-texas", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d", rec.Code)
+			}
+			if got := strings.Contains(rec.Body.String(), line); got != test.WantLine {
+				t.Errorf("page has the line = %v, want %v", got, test.WantLine)
+			}
+			if !test.WantLine && strings.Contains(rec.Body.String(), "Listed under") {
+				t.Error("a plain place says what it is listed under")
+			}
+		})
+	}
+}

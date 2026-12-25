@@ -251,7 +251,6 @@ confirmed_pairs = [
   { title = "tt0120689", place = "Q23197", reason = "The Green Mile was filmed at the old Tennessee State Prison in Nashville.", article = "https://en.wikipedia.org/wiki/The_Green_Mile_(film)" },
   { title = "tt0081505", place = "Q1212", reason = "The Shining shot its opening aerials in Glacier National Park, Montana.", article = "https://en.wikipedia.org/wiki/The_Shining_(film)" },
   { title = "tt1981115", place = "Q6673670", reason = "Thor: The Dark World was filmed at Longcross Studios.", article = "https://en.wikipedia.org/wiki/Thor:_The_Dark_World" },
-  { title = "tt0108052", place = "Q801", reason = "Schindler's List filmed its epilogue at Schindler's grave in Jerusalem.", article = "https://en.wikipedia.org/wiki/Schindler's_List" },
   { title = "tt0120815", place = "Q23183", reason = "Saving Private Ryan filmed the Ryan farmhouse near West Kennet, Wiltshire.", article = "https://en.wikipedia.org/wiki/Saving_Private_Ryan" },
   { title = "tt6320628", place = "Q19835", reason = "Spider-Man: Far From Home was shot at Leavesden Studios.", article = "https://en.wikipedia.org/wiki/Spider-Man:_Far_From_Home" },
   { title = "tt6320628", place = "Q23240", reason = "Spider-Man: Far From Home was filmed at London Stansted Airport in Essex.", article = "https://en.wikipedia.org/wiki/Spider-Man:_Far_From_Home" },

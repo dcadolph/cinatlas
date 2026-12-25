@@ -31,6 +31,9 @@ type Address struct {
 	Where string
 	// Region is the state or country in Name, empty when Name has none.
 	Region string
+	// Disputed names the countries a disputed place is listed under, in
+	// alphabetical order. It is nil for any other place.
+	Disputed []string
 	// Films counts the titles filmed within the place, without those whose
 	// articles name other places instead.
 	Films int
@@ -271,7 +274,7 @@ func newAddressBook(d *atlasData) addressBook {
 		if spot.Label == "" || len(spot.Within) == 0 {
 			continue
 		}
-		addr := Address{Item: spot.Within[0], Kind: spot.Kind}
+		addr := Address{Item: spot.Within[0], Kind: spot.Kind, Disputed: listedUnder(spot.Within)}
 		var rank int
 		addr.Label, addr.Region, rank = spotName(spot)
 		addr.Name = addr.Label

@@ -82,3 +82,59 @@ func TestLogNewTies(t *testing.T) {
 		})
 	}
 }
+
+// TestListedUnder checks a disputed place names its countries, and a place in
+// one country or over a plain border names none.
+func TestListedUnder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Within     []string
+		WantResult []string
+	}{{ // Test 0: Simferopol, in Crimea.
+		Within: []string{"Q19566", "Q212", "Q7835", "Q159"}, WantResult: []string{"Russia", "Ukraine"},
+	}, { // Test 1: Kashmir itself, in three.
+		Within: []string{"Q43100", "Q668", "Q843", "Q148"}, WantResult: []string{"China", "India", "Pakistan"},
+	}, { // Test 2: The Tatra Mountains cross a border nobody disputes.
+		Within: []string{"Q194263", "Q36", "Q214"},
+	}, { // Test 3: Sevastopol, recorded in one country only.
+		Within: []string{"Q7525", "Q212"},
+	}, { // Test 4: A place in no country.
+		Within: []string{"Q9999905"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, listedUnder(test.Within)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestCoversDisputed checks a disputed place gets no card, though its record
+// gives one country, and that its address still leads to it.
+func TestCoversDisputed(t *testing.T) {
+	t.Parallel()
+	d := &atlasData{Spots: []atlasSpot{
+		{Label: "Sevastopol", Within: []string{"Q7525", "Q212"}, Kind: "city"},
+		{Label: "Odesa", Within: []string{"Q1874", "Q212"}, Kind: "city"},
+		{Label: "Yalta", Within: []string{"Q128499", "Q7835", "Q159", "Q212"}, Kind: "city"},
+	}}
+	for i := range 9 {
+		d.Films = append(d.Films, atlasFilm{Title: fmt.Sprint(i), IMDBID: fmt.Sprintf("tt%d", i), Spots: []int32{int32(i % 3)}})
+	}
+	d.index()
+	a := NewAtlas(New())
+	a.swap(d)
+	var got []string
+	for _, c := range a.Covers(coverWhole) {
+		got = append(got, c.Label)
+	}
+	if diff := cmp.Diff([]string{"Odesa"}, got); diff != "" {
+		t.Errorf("cards mismatch (-want +got):\n%s", diff)
+	}
+	addr, found, _ := a.AddressBySlug("yalta")
+	if !found || !cmp.Equal(addr.Disputed, []string{"Russia", "Ukraine"}) {
+		t.Errorf("Yalta = %+v, %v, want a page listed under both", addr, found)
+	}
+}
