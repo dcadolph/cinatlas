@@ -925,6 +925,7 @@ func (a *Atlas) refresh(ctx context.Context) error {
 	}
 	data.Same = p.same
 	data.index()
+	logNewTies(ctx, a.loaded(), data)
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("atlas: %w", err)
 	}
@@ -1218,13 +1219,14 @@ const (
 // spotWithin returns the places a spot lies within, itself always first and
 // none twice. The island of Ireland is recorded as lying in both its
 // countries, which would put the whole Republic in the United Kingdom, so only
-// a spot in Northern Ireland keeps that one through it.
+// a spot in Northern Ireland keeps that one through it. A country notIn gives
+// for the spot is left out.
 func spotWithin(spot string, places []string) []string {
 	throughIsland := (spot == irelandIsland || slices.Contains(places, irelandIsland)) &&
 		slices.Contains(places, irelandItem) && spot != northernIreland && !slices.Contains(places, northernIreland)
 	out := []string{spot}
 	for _, p := range places {
-		if throughIsland && p == ukItem {
+		if (throughIsland && p == ukItem) || (p != "" && p == notIn[spot]) {
 			continue
 		}
 		if p != spot && !slices.Contains(out, p) {
