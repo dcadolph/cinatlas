@@ -302,6 +302,7 @@ func Enrich(ctx context.Context, finder IMDBFinder, hits []wikidata.Film) []mode
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
+			movies[i] = hitMovie(hit, false)
 			continue
 		}
 		wg.Add(1)
@@ -369,18 +370,24 @@ func enrichHit(ctx context.Context, finder IMDBFinder, log *slog.Logger, hit wik
 		if err != nil {
 			log.Debug("tmdb find failed", "imdbId", hit.IMDBID, "err", err)
 		}
-		return model.Movie{
-			Title:    hit.Title,
-			Year:     hit.Year,
-			IMDBID:   hit.IMDBID,
-			IMDBURL:  imdb.TitleURL(hit.IMDBID),
-			Unlisted: err == nil || errors.Is(err, tmdb.ErrNotFound),
-		}
+		return hitMovie(hit, err == nil || errors.Is(err, tmdb.ErrNotFound))
 	}
 	if movie.Year == 0 {
 		movie.Year = hit.Year
 	}
 	return *movie
+}
+
+// hitMovie returns the title as Wikidata records it. Unlisted says TMDB
+// answered that it has none.
+func hitMovie(hit wikidata.Film, unlisted bool) model.Movie {
+	return model.Movie{
+		Title:    hit.Title,
+		Year:     hit.Year,
+		IMDBID:   hit.IMDBID,
+		IMDBURL:  imdb.TitleURL(hit.IMDBID),
+		Unlisted: unlisted,
+	}
 }
 
 // Locate merges every source for one film. Wikipedia is best effort: a

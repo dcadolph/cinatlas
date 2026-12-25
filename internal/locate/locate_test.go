@@ -546,3 +546,20 @@ func TestEnrichHitUnlisted(t *testing.T) {
 		})
 	}
 }
+
+// TestEnrichOutOfTime checks every title keeps its recorded facts, and none is
+// called missing from TMDB, when time runs out before it is asked about.
+func TestEnrichOutOfTime(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	hits := make([]wikidata.Film, 10*findWorkers)
+	for i := range hits {
+		hits[i] = wikidata.Film{Title: fmt.Sprintf("Film %d", i), Year: 1962, IMDBID: fmt.Sprintf("tt%07d", i+1)}
+	}
+	for i, got := range Enrich(ctx, failFinder{err: context.Canceled}, hits) {
+		if got.Title != hits[i].Title || got.IMDBID != hits[i].IMDBID || got.Unlisted {
+			t.Errorf("title %d = %+v, want the recorded facts", i, got)
+		}
+	}
+}

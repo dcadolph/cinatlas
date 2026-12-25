@@ -621,6 +621,9 @@ func (f *pageFiller) save(ctx context.Context, key, path string, bare bool) erro
 		return fmt.Errorf("%w: %w", ErrPageBuild, err)
 	}
 	drawn := storedRender(f.routes, req)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: time ran out: %w", ErrPageBuild, err)
+	}
 	if !drawn.OK || drawn.Code != http.StatusOK {
 		return fmt.Errorf("%w: stored page: status %d", ErrPageBuild, drawn.Code)
 	}

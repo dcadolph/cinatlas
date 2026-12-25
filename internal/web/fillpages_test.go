@@ -609,3 +609,22 @@ func TestFillerSavesPeople(t *testing.T) {
 		t.Errorf("next = %+v with every page fresh, want none", job)
 	}
 }
+
+// TestFillerSaveOutOfTime checks a page drawn after its time ran out is not
+// kept, since what it lacks may only not have been asked for.
+func TestFillerSaveOutOfTime(t *testing.T) {
+	t.Parallel()
+	server, _ := newPlaceServer(t)
+	if err := server.UsePageStore(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	filler := newPageFiller(server, testCatalog{places: austins[:1]})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := filler.save(ctx, "Q16559", "/place/austin-texas", true); !errors.Is(err, context.Canceled) {
+		t.Errorf("save = %v, want the ended context", err)
+	}
+	if _, ok := server.pages.Find("Q16559"); ok {
+		t.Error("a page drawn out of time was kept")
+	}
+}
