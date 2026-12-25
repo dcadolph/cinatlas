@@ -407,3 +407,19 @@ func TestThrottleNamesPauseEnd(t *testing.T) {
 		}
 	}
 }
+
+// TestWaitResumeLonger checks a pause made longer while a request waits holds
+// that request too.
+func TestWaitResumeLonger(t *testing.T) {
+	t.Parallel()
+	th := New(http.DefaultTransport, "www.wikidata.org")
+	th.pause(50 * time.Millisecond)
+	longer := time.Now().Add(300 * time.Millisecond)
+	time.AfterFunc(10*time.Millisecond, func() { th.pause(time.Until(longer)) })
+	if err := th.waitResume(context.Background(), time.Now().Add(time.Minute)); err != nil {
+		t.Fatalf("waitResume: %v", err)
+	}
+	if early := time.Until(longer); early > 5*time.Millisecond {
+		t.Errorf("went on %v before the longer pause ended", early)
+	}
+}

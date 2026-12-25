@@ -177,26 +177,27 @@ func (t *Throttle) acquire(ctx context.Context, giveUp time.Time) error {
 	}
 }
 
-// waitResume waits out the pause the hosts asked for. It fails with ErrBusy
-// at once when the pause ends after giveUp.
+// waitResume waits out the pause the hosts asked for, and any longer one asked
+// for meanwhile. It fails with ErrBusy at once when the pause ends after giveUp.
 func (t *Throttle) waitResume(ctx context.Context, giveUp time.Time) error {
-	t.mu.Lock()
-	resume := t.resume
-	t.mu.Unlock()
-	wait := time.Until(resume)
-	if wait <= 0 {
-		return nil
-	}
-	if resume.After(giveUp) {
-		return &BusyError{Until: resume}
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	for {
+		t.mu.Lock()
+		resume := t.resume
+		t.mu.Unlock()
+		wait := time.Until(resume)
+		if wait <= 0 {
+			return nil
+		}
+		if resume.After(giveUp) {
+			return &BusyError{Until: resume}
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		}
 	}
 }
 
