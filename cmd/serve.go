@@ -2,13 +2,16 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/dcadolph/cinatlas/internal/logutil"
@@ -43,7 +46,8 @@ func runServe(ctx context.Context, args []string) int {
 		return CodeUsage
 	}
 	log := logutil.New(opt.LogLevel)
-	ctx = logutil.WithLogger(ctx, log)
+	ctx, stop := signal.NotifyContext(logutil.WithLogger(ctx, log), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	httpClient, direct := newHTTPClients(opt)
 	client, code := loadTMDB(httpClient, opt.Region)
@@ -117,11 +121,49 @@ func runServe(ctx context.Context, args []string) int {
 	go crawlers.Run(ctx, log)
 	handler := web.RequireOrigin(secret, crawlers.Count(
 		web.LimitVisitors(secret != "", server.NoteVisits(server.Routes()))))
-	if err := http.Serve(listener, handler); err != nil {
+	if err := serveUntil(ctx, listener, handler); err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas serve:", err)
 		return CodeError
 	}
 	return CodeOK
+}
+
+const (
+	// headerWait is how long a connection has to send a request's headers.
+	headerWait = 5 * time.Second
+	// idleWait is how long a kept connection may sit between requests.
+	idleWait = 2 * time.Minute
+	// headerMaxBytes caps a request's headers.
+	headerMaxBytes = 64 << 10
+	// stopWait is how long requests in hand have to finish once the site is
+	// told to stop. The host ends the process 5 seconds after its signal.
+	stopWait = 4 * time.Second
+)
+
+// serveUntil answers requests on listener until ctx ends, then takes no new
+// ones and lets those in hand finish within stopWait. A whole request has no
+// read limit, since one that passes ends the page still being drawn for it.
+func serveUntil(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: headerWait,
+		IdleTimeout:       idleWait,
+		MaxHeaderBytes:    headerMaxBytes,
+	}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	logutil.FromContext(ctx).Info("cinatlas stopping")
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
+	defer cancel()
+	if err := server.Shutdown(stopCtx); err != nil {
+		return errors.Join(err, server.Close())
+	}
+	return nil
 }
 
 // openBrowser opens the URL in the platform browser, best effort.
