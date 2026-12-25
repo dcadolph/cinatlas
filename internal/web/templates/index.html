@@ -80,6 +80,7 @@
   </section>
   {{end}}
 
+  {{if and .Query (not .Movie) (not .Person) (not .Place) (not .TryLater)}}<h1 class="sr-only">Search results for {{.Query}}</h1>{{end}}
   {{if .Error}}
   <section class="card notice">
     {{with .TryLater}}<h1>{{.Heading}}</h1>{{end}}

@@ -73,7 +73,8 @@ func TestPlaceNotes(t *testing.T) {
 		Want: []string{"We could not find a place called &#34;Zzyzxland&#34;."}, WantNone: []string{"Muleshoe", "Did you mean"},
 	}, { // Test 5: A search for a place with films puts them first, under its full name.
 		Path: "/search?q=Austin", WantStatus: http.StatusOK,
-		Want: []string{"Filmed in Austin, Texas", `href="/place/austin-texas"`, "Slacker"}, WantNone: []string{"place-note"},
+		Want:     []string{"Filmed in Austin, Texas", `href="/place/austin-texas"`, "Slacker", ">Search results for Austin</h1>"},
+		WantNone: []string{"place-note"},
 	}, { // Test 6: So does one whose name lookup was refused, from the site's own list.
 		Path: "/search?q=Austin", WantStatus: http.StatusOK, Refused: errors.New("refused"),
 		Want: []string{"Filmed in Austin, Texas", "Slacker"}, WantNone: []string{"place-note"},
