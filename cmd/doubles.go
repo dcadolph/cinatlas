@@ -22,10 +22,11 @@ func runDoubles(ctx context.Context, args []string) int {
 	fs := newFlagSet("doubles", &opt)
 	limit := fs.Int("limit", defaultDoublesLimit, "max pairings to print, 0 for all")
 	reverse := fs.Bool("played-by", false, "flip the question: where films set in this place were also shot")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	words, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
-	place := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	place := strings.TrimSpace(strings.Join(words, " "))
 	if place == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas doubles:", ErrNoSubject)
 		return CodeUsage

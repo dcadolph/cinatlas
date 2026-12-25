@@ -2,17 +2,20 @@
 package cmd
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
-	"log/slog"
-
 	"github.com/dcadolph/cinatlas/internal/ddd"
 	"github.com/dcadolph/cinatlas/internal/jsonutil"
+	"github.com/dcadolph/cinatlas/internal/locate"
+	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 )
 
@@ -92,6 +95,41 @@ func newFlagSet(name string, opt *options) *flag.FlagSet {
 	fs.StringVar(&opt.Services, "services", os.Getenv("CINATLAS_SERVICES"), "your streaming services, comma-separated")
 	fs.BoolVar(&opt.TV, "tv", false, "treat the subject as a television series")
 	return fs
+}
+
+// parseArgs reads flags from args, before or after the words of the subject,
+// and returns the words. Everything after a bare -- is a word. When ok is
+// false the command ends with code: help was asked for, or a flag is wrong.
+func parseArgs(fs *flag.FlagSet, opt *options, args []string) (words []string, code int, ok bool) {
+	for {
+		err := fs.Parse(args)
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, CodeOK, false
+		}
+		if err != nil {
+			return nil, CodeUsage, false
+		}
+		rest := fs.Args()
+		if at := len(args) - len(rest); at > 0 && args[at-1] == "--" {
+			words = append(words, rest...)
+			break
+		}
+		if len(rest) == 0 {
+			break
+		}
+		words, args = append(words, rest[0]), rest[1:]
+	}
+	if !logutil.KnownLevel(opt.LogLevel) {
+		fmt.Fprintf(os.Stderr, "cinatlas: unknown log level %q: use debug, info, warn, or error\n", opt.LogLevel)
+		return nil, CodeUsage, false
+	}
+	return words, CodeOK, true
+}
+
+// knownSort reports whether order is one the listing commands take. Empty is
+// fame.
+func knownSort(order string) bool {
+	return slices.Contains([]string{"", locate.SortFame, locate.SortAZ, locate.SortNew, locate.SortOld}, order)
 }
 
 // emit writes v to stdout as JSON and returns the success code.

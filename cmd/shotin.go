@@ -11,6 +11,7 @@ import (
 
 	"github.com/dcadolph/cinatlas/internal/shotin"
 	"github.com/dcadolph/cinatlas/internal/shotin/gather"
+	"github.com/dcadolph/cinatlas/internal/wikibulk"
 )
 
 const (
@@ -29,10 +30,11 @@ const (
 func runShotIn(ctx context.Context, args []string) int {
 	var opt options
 	fs := newFlagSet("shotin", &opt)
-	work := fs.String("work", "", "folder that keeps each stage's answers, empty for a fresh start")
+	work := fs.String("work", "", "folder that keeps each stage's answers")
 	out := fs.String("out", defaultShotInFile, "data file to write")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	_, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
 	if *work == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas shotin: name a work folder with --work")
@@ -60,7 +62,7 @@ func runShotIn(ctx context.Context, args []string) int {
 	}
 	for _, f := range files {
 		if err == nil {
-			err = os.WriteFile(f.path, f.raw, 0o644) //nolint:gosec // Public data.
+			err = wikibulk.WriteFile(f.path, f.raw)
 		}
 	}
 	if err != nil {

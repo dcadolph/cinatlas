@@ -34,6 +34,15 @@ func FromContext(ctx context.Context) *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+// KnownLevel reports whether New knows the level by name. Empty means info.
+func KnownLevel(level string) bool {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "", "debug", "info", "warn", "warning", "error":
+		return true
+	}
+	return false
+}
+
 // parseLevel maps a level name to a slog level, defaulting to info.
 func parseLevel(level string) slog.Level {
 	switch strings.ToLower(strings.TrimSpace(level)) {

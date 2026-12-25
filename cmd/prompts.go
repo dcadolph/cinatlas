@@ -8,6 +8,7 @@ import (
 
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/web"
+	"github.com/dcadolph/cinatlas/internal/wikibulk"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
@@ -21,8 +22,9 @@ func runPrompts(ctx context.Context, args []string) int {
 	var opt options
 	fs := newFlagSet("prompts", &opt)
 	out := fs.String("out", defaultPromptsFile, "pools file to write")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	_, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
 	log := logutil.New(opt.LogLevel)
 	ctx = logutil.WithLogger(ctx, log)
@@ -49,7 +51,7 @@ func runPrompts(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "cinatlas prompts:", err)
 		return CodeError
 	}
-	if err := os.WriteFile(*out, raw, 0o644); err != nil { //nolint:gosec // A source file in the repo.
+	if err := wikibulk.WriteFile(*out, raw); err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas prompts:", err)
 		return CodeError
 	}

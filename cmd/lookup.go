@@ -30,6 +30,7 @@ func resolveMovie(ctx context.Context, client *tmdb.HTTPClient, title string, tv
 	movie, err := fetch(ctx, results[0].TMDBID)
 	if err != nil {
 		if errors.Is(err, tmdb.ErrNotFound) {
+			fmt.Fprintf(os.Stderr, "cinatlas: TMDB no longer has the match for %q\n", title)
 			return nil, CodeNotFound
 		}
 		fmt.Fprintln(os.Stderr, "cinatlas: fetch failed:", err)
@@ -53,6 +54,7 @@ func resolvePerson(ctx context.Context, client *tmdb.HTTPClient, name string) (*
 	person, err := client.Person(ctx, results[0].TMDBID)
 	if err != nil {
 		if errors.Is(err, tmdb.ErrNotFound) {
+			fmt.Fprintf(os.Stderr, "cinatlas: TMDB no longer has the match for %q\n", name)
 			return nil, CodeNotFound
 		}
 		fmt.Fprintln(os.Stderr, "cinatlas: fetch failed:", err)

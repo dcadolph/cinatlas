@@ -11,6 +11,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/game"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/sin"
+	"github.com/dcadolph/cinatlas/internal/wikibulk"
 )
 
 const (
@@ -29,8 +30,9 @@ func runGame(ctx context.Context, args []string) int {
 	fs := newFlagSet("game", &opt)
 	filmsFile := fs.String("films", defaultFilmsFile, "film pool to deal from")
 	daysFile := fs.String("days", defaultDaysFile, "days file to extend")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	_, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
 	ctx = logutil.WithLogger(ctx, logutil.New(opt.LogLevel))
 	client, code := loadTMDB(newHTTPClient(opt), opt.Region)
@@ -77,7 +79,7 @@ func runGame(ctx context.Context, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	if err := os.WriteFile(*daysFile, encodeDays(longer), 0o644); err != nil { //nolint:gosec // A source file in the repo.
+	if err := wikibulk.WriteFile(*daysFile, encodeDays(longer)); err != nil {
 		return fail(err)
 	}
 	_, err = fmt.Fprintf(os.Stdout, "films in the pool: %d\ndays before: %d\ndays now: %d\n",

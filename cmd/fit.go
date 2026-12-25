@@ -18,8 +18,9 @@ func runFit(ctx context.Context, args []string) int {
 	fs := newFlagSet("fit", &opt)
 	profileFlag := fs.String("profile", "", "encoded profile payload from a fit share link")
 	ceiling := fs.String("ceiling", "", "single rating ceiling shortcut, e.g. PG")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	_, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
 	profile, code := fitProfile(*profileFlag, *ceiling)
 	if code != CodeOK {

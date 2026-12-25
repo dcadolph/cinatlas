@@ -16,10 +16,11 @@ import (
 func runWhere(ctx context.Context, args []string) int {
 	var opt options
 	fs := newFlagSet("where", &opt)
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	words, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
-	title := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	title := strings.TrimSpace(strings.Join(words, " "))
 	if title == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas where:", ErrNoSubject)
 		return CodeUsage
@@ -40,7 +41,8 @@ func runWhere(ctx context.Context, args []string) int {
 	if movie.IMDBID == "" {
 		log.Warn("no imdb id for title, cannot resolve locations", "title", movie.Title)
 	} else if located, err := locator.Locate(ctx, movie.IMDBID); err != nil {
-		log.Error("location lookup failed", "err", err)
+		fmt.Fprintln(os.Stderr, "cinatlas where: location lookup failed:", err)
+		return CodeError
 	} else {
 		movie.Locations = located.Filming
 		movie.SetIn = located.SetIn

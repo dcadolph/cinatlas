@@ -13,6 +13,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/standins/gather"
 	"github.com/dcadolph/cinatlas/internal/tmdb"
 	"github.com/dcadolph/cinatlas/internal/web"
+	"github.com/dcadolph/cinatlas/internal/wikibulk"
 )
 
 const (
@@ -30,8 +31,9 @@ func runStandIns(ctx context.Context, args []string) int {
 	work := fs.String("work", "", "folder that keeps each stage's answers")
 	out := fs.String("out", defaultStandInsFile, "data file to write")
 	offline := fs.Bool("offline", false, "read only the articles already in the work folder")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	_, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
 	if *work == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas standins: name a work folder with --work")
@@ -55,10 +57,10 @@ func runStandIns(ctx context.Context, args []string) int {
 		_, err = standins.Parse(raw)
 	}
 	if err == nil {
-		err = os.WriteFile(filepath.Join(*work, reviewFile), reviewTable(result.Readings), 0o644) //nolint:gosec // Public data.
+		err = wikibulk.WriteFile(filepath.Join(*work, reviewFile), reviewTable(result.Readings))
 	}
 	if err == nil {
-		err = os.WriteFile(*out, raw, 0o644) //nolint:gosec // A source file in the repo.
+		err = wikibulk.WriteFile(*out, raw)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas standins:", err)

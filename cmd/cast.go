@@ -15,10 +15,11 @@ import (
 func runCast(ctx context.Context, args []string) int {
 	var opt options
 	fs := newFlagSet("cast", &opt)
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	words, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
-	title := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	title := strings.TrimSpace(strings.Join(words, " "))
 	if title == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas cast:", ErrNoSubject)
 		return CodeUsage

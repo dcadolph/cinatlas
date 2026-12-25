@@ -18,10 +18,11 @@ const topCredits = 8
 func runWho(ctx context.Context, args []string) int {
 	var opt options
 	fs := newFlagSet("who", &opt)
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	words, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
-	name := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	name := strings.TrimSpace(strings.Join(words, " "))
 	if name == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas who:", ErrNoSubject)
 		return CodeUsage

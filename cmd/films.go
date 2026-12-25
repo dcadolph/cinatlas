@@ -21,10 +21,15 @@ func runFilms(ctx context.Context, args []string) int {
 	limit := fs.Int("limit", defaultFilmsLimit, "max credits to print, 0 for all")
 	sortOrder := fs.String("sort", "", "order: fame (default), az, new, old")
 	decade := fs.Int("decade", 0, "keep one release decade, such as 1990")
-	if err := fs.Parse(args); err != nil {
+	words, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
+	}
+	if !knownSort(*sortOrder) {
+		fmt.Fprintf(os.Stderr, "cinatlas: unknown --sort %q: use fame, az, new, or old\n", *sortOrder)
 		return CodeUsage
 	}
-	name := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	name := strings.TrimSpace(strings.Join(words, " "))
 	if name == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas films:", ErrNoSubject)
 		return CodeUsage

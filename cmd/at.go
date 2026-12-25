@@ -21,10 +21,15 @@ func runAt(ctx context.Context, args []string) int {
 	limit := fs.Int("limit", defaultAtLimit, "max films to print, 0 for all")
 	sortOrder := fs.String("sort", "", "order: fame (default), az, new, old")
 	decade := fs.Int("decade", 0, "keep one release decade, such as 1990")
-	if err := fs.Parse(args); err != nil {
+	words, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
+	}
+	if !knownSort(*sortOrder) {
+		fmt.Fprintf(os.Stderr, "cinatlas: unknown --sort %q: use fame, az, new, or old\n", *sortOrder)
 		return CodeUsage
 	}
-	place := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	place := strings.TrimSpace(strings.Join(words, " "))
 	if place == "" {
 		fmt.Fprintln(os.Stderr, "cinatlas at:", ErrNoSubject)
 		return CodeUsage
@@ -52,6 +57,14 @@ func runAt(ctx context.Context, args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas at:", err)
 		return CodeError
+	}
+	if country := len(result.CountryOnly); country > 0 {
+		if result.Total == 0 {
+			fmt.Fprintf(os.Stderr, "cinatlas: no film names a place in %q, these name only the country\n", place)
+			result.Movies, result.Total = result.CountryOnly, country
+		} else {
+			fmt.Fprintf(os.Stderr, "cinatlas: %d more name only the country\n", country)
+		}
 	}
 	if result.Total == 0 {
 		fmt.Fprintf(os.Stderr, "cinatlas: no films with recorded locations at %q\n", place)

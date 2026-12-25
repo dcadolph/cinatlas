@@ -42,8 +42,9 @@ func runServe(ctx context.Context, args []string) int {
 		defaultAddr = ":" + os.Getenv("PORT")
 	}
 	addr := fs.String("addr", defaultAddr, "listen address")
-	if err := fs.Parse(args); err != nil {
-		return CodeUsage
+	_, code, ok := parseArgs(fs, &opt, args)
+	if !ok {
+		return code
 	}
 	log := logutil.New(opt.LogLevel)
 	ctx, stop := signal.NotifyContext(logutil.WithLogger(ctx, log), os.Interrupt, syscall.SIGTERM)
