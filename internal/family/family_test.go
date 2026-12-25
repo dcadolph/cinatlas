@@ -77,7 +77,11 @@ func TestFit(t *testing.T) {
 		Profile:    Profile{Members: []Member{{Name: "Sam", Ceiling: " pg13 "}}},
 		Facts:      FilmFacts{Certification: "PG-13"},
 		WantResult: FitResult{Passed: true},
-	}, { // Test 7: The same trigger fails every member who vetoes it.
+	}, { // Test 7: An X, which NC-17 replaced, is over every lower ceiling.
+		Profile:    Profile{Members: []Member{{Name: "Sam", Ceiling: "R"}}},
+		Facts:      FilmFacts{Certification: "X"},
+		WantResult: FitResult{Failures: []string{"Fails Sam: rated X, ceiling R"}},
+	}, { // Test 8: The same trigger fails every member who vetoes it.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", HardVetoes: []string{"animal-death"}},
 			{Name: "Alex", HardVetoes: []string{"animal-death"}},
@@ -90,7 +94,7 @@ func TestFit(t *testing.T) {
 			Passed:   false,
 			Failures: []string{"Fails Sam: animal-death", "Fails Alex: animal-death"},
 		},
-	}, { // Test 8: Favorites in the cast boost and are named, without touching penalty.
+	}, { // Test 9: Favorites in the cast boost and are named, without touching penalty.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}, {ID: 99, Name: "Absent"}}},
 			{Name: "Alex", SoftVetoes: []string{"Comedy"}, Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}},
@@ -102,7 +106,7 @@ func TestFit(t *testing.T) {
 			Boost:   2,
 			Favored: []string{"Tom Hanks for Sam", "Tom Hanks for Alex"},
 		},
-	}, { // Test 9: A favorite never rescues a film that fails a hard limit.
+	}, { // Test 10: A favorite never rescues a film that fails a hard limit.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", Ceiling: "PG", Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}},
 		}},
@@ -113,11 +117,11 @@ func TestFit(t *testing.T) {
 			Boost:    1,
 			Favored:  []string{"Tom Hanks for Sam"},
 		},
-	}, { // Test 10: No cast data means no boost.
+	}, { // Test 11: No cast data means no boost.
 		Profile:    Profile{Members: []Member{{Name: "Sam", Favorites: []Favorite{{ID: 31, Name: "Tom Hanks"}}}}},
 		Facts:      FilmFacts{Certification: "G"},
 		WantResult: FitResult{Passed: true},
-	}, { // Test 11: Favorite directors and liked genres boost, listed after actors per member.
+	}, { // Test 12: Favorite directors and liked genres boost, listed after actors per member.
 		Profile: Profile{Members: []Member{
 			{
 				Name:      "Sam",
@@ -142,27 +146,27 @@ func TestFit(t *testing.T) {
 				"Greta Gerwig (director) for Alex",
 			},
 		},
-	}, { // Test 12: One member's skip and another's liked genre both count.
+	}, { // Test 13: One member's skip and another's liked genre both count.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", Genres: []string{"Horror"}},
 			{Name: "Alex", SoftVetoes: []string{"Horror"}},
 		}},
 		Facts:      FilmFacts{Certification: "PG", Genres: []string{"Horror"}},
 		WantResult: FitResult{Passed: true, Penalty: 1, GenreBoost: 1, Favored: []string{"Horror for Sam"}},
-	}, { // Test 13: A favorite director only counts when directing, not acting.
+	}, { // Test 14: A favorite director only counts when directing, not acting.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", Directors: []Favorite{{ID: 60, Name: "Clint Eastwood"}}},
 		}},
 		Facts:      FilmFacts{Certification: "PG", Cast: []int{60}},
 		WantResult: FitResult{Passed: true},
-	}, { // Test 14: A failed content lookup reports one unchecked reason, not missing data.
+	}, { // Test 15: A failed content lookup reports one unchecked reason, not missing data.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", HardVetoes: []string{"animal-death", "jump-scares"}},
 			{Name: "Alex", HardVetoes: []string{"animal-death"}},
 		}},
 		Facts:      FilmFacts{Certification: "PG", TriggersMissing: true},
 		WantResult: FitResult{Passed: true, Unverified: []string{ContentUnchecked}},
-	}, { // Test 15: A liked genre never rescues a film that fails a hard limit.
+	}, { // Test 16: A liked genre never rescues a film that fails a hard limit.
 		Profile: Profile{Members: []Member{
 			{Name: "Sam", Ceiling: "G", Genres: []string{"Animation"}},
 		}},

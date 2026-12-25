@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -187,20 +188,51 @@ func (c *HTTPClient) MovieThemes(ctx context.Context, id int) (Themes, error) {
 	return themes, nil
 }
 
-// usCertification returns the first non-empty US certification in a release
-// list, empty when none is on record.
+// usRatings are the labels the US rating board gives a film, today's and the
+// ones they replaced. NR and the like only say a release was not rated.
+var usRatings = []string{"G", "PG", "PG-13", "R", "NC-17", "X", "M", "GP"}
+
+// The release types whose rating counts first, as TMDB numbers them.
+const (
+	releaseLimited    = 2
+	releaseTheatrical = 3
+)
+
+// usCertification returns the film's US certification: a rating given to its
+// theatrical release, else to a limited one, else to any. A film no release
+// of which was rated keeps the first label on record, such as NR, and one
+// with no label is empty.
 func usCertification(results []releaseDatesDTO) string {
+	best, bestRank := "", 0
 	for _, r := range results {
 		if r.CountryCode != "US" {
 			continue
 		}
 		for _, rd := range r.ReleaseDates {
-			if rd.Certification != "" {
-				return rd.Certification
+			if rank := rd.rank(); rank > bestRank {
+				best, bestRank = strings.TrimSpace(rd.Certification), rank
 			}
 		}
 	}
-	return ""
+	return best
+}
+
+// rank orders a release by how well its label stands for the film, zero when
+// it has none.
+func (rd releaseDateDTO) rank() int {
+	label := strings.TrimSpace(rd.Certification)
+	switch {
+	case label == "":
+		return 0
+	case !slices.Contains(usRatings, label):
+		return 1
+	case rd.Type == releaseTheatrical:
+		return 4
+	case rd.Type == releaseLimited:
+		return 3
+	default:
+		return 2
+	}
 }
 
 // releaseDatesDTO is the per-country release list on the release dates endpoint.
@@ -215,4 +247,6 @@ type releaseDatesDTO struct {
 type releaseDateDTO struct {
 	// Certification is the rating body label, empty when unrated.
 	Certification string `json:"certification"`
+	// Type is the kind of release, such as limited or theatrical.
+	Type int `json:"type"`
 }

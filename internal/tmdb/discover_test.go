@@ -222,6 +222,26 @@ func TestCertification(t *testing.T) {
 	}, { // Test 2: A US entry with only blank certifications yields empty.
 		Body:     `{"results":[{"iso_3166_1":"US","release_dates":[{"certification":""}]}]}`,
 		WantCert: "",
+	}, { // Test 3: A rating wins over an NR listed before it.
+		Body: `{"results":[{"iso_3166_1":"US","release_dates":[
+			{"certification":"NR","type":3},{"certification":"R","type":4}]}]}`,
+		WantCert: "R",
+	}, { // Test 4: The theatrical rating wins over a limited and a disc one.
+		Body: `{"results":[{"iso_3166_1":"US","release_dates":[
+			{"certification":"PG","type":5},{"certification":"NC-17","type":2},{"certification":"R","type":3}]}]}`,
+		WantCert: "R",
+	}, { // Test 5: The limited rating wins over a disc one.
+		Body: `{"results":[{"iso_3166_1":"US","release_dates":[
+			{"certification":"PG","type":5},{"certification":"R","type":2}]}]}`,
+		WantCert: "R",
+	}, { // Test 6: NR stays when no release was rated.
+		Body: `{"results":[{"iso_3166_1":"US","release_dates":[
+			{"certification":"","type":3},{"certification":"NR","type":4}]}]}`,
+		WantCert: "NR",
+	}, { // Test 7: A label with stray spaces is still a rating.
+		Body: `{"results":[{"iso_3166_1":"US","release_dates":[
+			{"certification":"NR","type":3},{"certification":" PG-13 ","type":3}]}]}`,
+		WantCert: "PG-13",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

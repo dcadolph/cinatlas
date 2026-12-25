@@ -112,8 +112,9 @@ type Ranked struct {
 // ContentUnchecked is the unverified reason for a film whose content lookup failed.
 const ContentUnchecked = "Content not checked yet"
 
-// certRanks orders US certifications from mildest to strictest.
-var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5}
+// certRanks orders US certifications from mildest to strictest. X is the label
+// NC-17 replaced.
+var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5, "X": 5}
 
 // Fit evaluates a film's facts against every member of the profile. A film passes
 // when its certification is at or under every member's ceiling and no member's hard
