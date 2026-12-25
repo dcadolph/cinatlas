@@ -92,7 +92,7 @@ func TestTitlePageWithoutSpots(t *testing.T) {
 		Movie: model.Movie{Title: "V", Locations: []model.Location{usa}, SetIn: []model.Location{norway}},
 		WantContains: []string{"Only the country is recorded:", "United States", "wiki/Q1#P915",
 			"<h2>Set in</h2>"},
-		WantAbsent: []string{`data-mode="title"`, "See it on the globe", "No filming places on record"},
+		WantAbsent: []string{`data-mode="title"`, "See it on the globe", "No filming places recorded"},
 	}, { // Test 1: Animated.
 		Movie: model.Movie{Title: "V", Animated: true, SetIn: []model.Location{norway}},
 		WantContains: []string{"Animated, so there are no filming places.", "Where the story is set:",
@@ -100,8 +100,12 @@ func TestTitlePageWithoutSpots(t *testing.T) {
 		WantAbsent: []string{`data-mode="title"`, "See it on the globe", "<h2>Set in</h2>"},
 	}, { // Test 2: Nothing known.
 		Movie:        model.Movie{Title: "V"},
-		WantContains: []string{"No filming places on record for this one yet."},
-		WantAbsent:   []string{`data-mode="title"`, "See it on the globe"},
+		WantContains: []string{"No filming places recorded for this title yet."},
+		WantAbsent:   []string{`data-mode="title"`, "See it on the globe", "Not on the map yet"},
+	}, { // Test 3: Every named place lacks a point.
+		Movie:        model.Movie{Title: "V", Locations: []model.Location{model.UnresolvedLocation("Hotel Flanders", "wikidata")}},
+		WantContains: []string{`Hotel Flanders <span class="muted">Not on the map yet</span>`},
+		WantAbsent:   []string{`data-mode="title"`, "See it on the globe", "No filming places recorded"},
 	}}
 	s := newTestServer(t)
 	for testNum, test := range tests {
@@ -111,8 +115,11 @@ func TestTitlePageWithoutSpots(t *testing.T) {
 				t.Errorf("moviePins = %v, want none", pins)
 			}
 			rec := httptest.NewRecorder()
-			s.render(rec, http.StatusOK, "index.html",
-				pageData{Movie: &test.Movie, WideOnly: wideOnly(test.Movie.Locations)})
+			data := pageData{Movie: &test.Movie, WideOnly: wideOnly(test.Movie.Locations)}
+			if len(data.WideOnly) == 0 {
+				data.Places = groupPlaces(test.Movie.Locations)
+			}
+			s.render(rec, http.StatusOK, "index.html", data)
 			body := rec.Body.String()
 			for _, want := range test.WantContains {
 				if !strings.Contains(body, want) {

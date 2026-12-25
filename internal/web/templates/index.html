@@ -102,7 +102,7 @@
   {{define "placeGroup"}}
           <li{{if .Inside}} class="loc-group"{{end}}>
             <div class="loc-row">
-            <span class="loc-name">{{.Name}}{{with .Also}}, also known as {{.}}{{end}}{{template "placeSource" .}}</span>
+            <span class="loc-name">{{.Name}}{{with .Also}}, also known as {{.}}{{end}}{{if not .Resolved}} <span class="muted">Not on the map yet</span>{{end}}{{template "placeSource" .}}</span>
             <span class="loc-links">
               {{if .MapsURL}}<a href="{{.MapsURL}}">Maps ↗</a>{{end}}
               {{if .EarthURL}}<a href="{{.EarthURL}}">Earth ↗</a>{{end}}
@@ -351,7 +351,7 @@
       <p>Animated, so there are no filming places.{{if .SetIn}} Where the story is set:{{end}}</p>
       {{template "setIn" .SetIn}}
       {{else}}
-      <p class="muted">No filming places on record for this one yet.
+      <p class="muted">No filming places recorded for this title yet.
         {{if .IMDBLocationsURL}}<a href="{{.IMDBLocationsURL}}">Check IMDB filming locations ↗</a>{{end}}
       </p>
       {{end}}

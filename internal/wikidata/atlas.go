@@ -559,12 +559,14 @@ type atlasHit struct {
 	spot int32
 }
 
-// index leaves out the adult titles and joins the places recorded twice, then
+// index leaves out the adult titles, joins the places recorded twice, and
+// leaves out the titles with no named place, then
 // builds the place index and the per-spot title counts from the films and
 // spots.
 func (d *atlasData) index() {
 	d.dropAdult()
 	d.mergeSame(sameplace.All())
+	d.dropNameless()
 	d.places = map[string][]atlasHit{}
 	d.spotFilms = make([]int, len(d.Spots))
 	for fi, film := range d.Films {
@@ -629,6 +631,16 @@ func (d *atlasData) index() {
 	d.addresses = newAddressBook(d)
 	d.addresses.addSame(sameplace.All())
 	d.Owners = d.addresses.owners(true)
+}
+
+// dropNameless leaves out every title shot only at places without a name, which
+// no page could tell a visitor about. Its own page still answers.
+func (d *atlasData) dropNameless() {
+	d.Films = slices.DeleteFunc(d.Films, func(f atlasFilm) bool {
+		return len(f.Spots) > 0 && !slices.ContainsFunc(f.Spots, func(at int32) bool {
+			return int(at) < len(d.Spots) && d.Spots[at].Label != ""
+		})
+	})
 }
 
 // filmsAt answers the titles filmed within any of the given places, most

@@ -46,6 +46,28 @@ func TestSpotWithinSlips(t *testing.T) {
 	}
 }
 
+// TestDropNameless checks a title shot only at places without a name leaves the
+// counts and the pages, and one with a named place stays, point or none.
+func TestDropNameless(t *testing.T) {
+	t.Parallel()
+	d := &atlasData{Spots: []atlasSpot{
+		{Within: []string{"Q48758652", "Q142"}, At: &atlasPoint{49.1, 0.2}},
+		{Label: "Hotel Flanders", Within: []string{"Q9999905", "Q142"}},
+	}, Films: []atlasFilm{
+		{Title: "Nameless", IMDBID: "tt1", Spots: []int32{0}},
+		{Title: "Named", IMDBID: "tt2", Spots: []int32{1}},
+		{Title: "Both", IMDBID: "tt3", Spots: []int32{0, 1}},
+	}}
+	d.index()
+	var got []string
+	for _, f := range d.filmsAt([]string{"Q142"}) {
+		got = append(got, f.Title)
+	}
+	if diff := cmp.Diff([]string{"Named", "Both"}, got); diff != "" {
+		t.Errorf("titles in the country mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestLogNewTies checks only a spot newly in several countries is logged.
 func TestLogNewTies(t *testing.T) {
 	t.Parallel()
