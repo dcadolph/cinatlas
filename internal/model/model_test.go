@@ -452,3 +452,20 @@ func TestMovieLink(t *testing.T) {
 		})
 	}
 }
+
+// TestFoldAdTiersOrder checks two ad tiers of one service always add their
+// kinds in the order listed.
+func TestFoldAdTiersOrder(t *testing.T) {
+	t.Parallel()
+	for range 100 {
+		got := FoldAdTiers([]Availability{
+			{Provider: "Peacock", Kinds: []string{AccessStream}},
+			{Provider: "Peacock Premium with Ads", Kinds: []string{AccessAds}},
+			{Provider: "Peacock Basic with Ads", Kinds: []string{AccessRent}},
+		})
+		want := []Availability{{Provider: "Peacock", Kinds: []string{AccessStream, AccessAds, AccessRent}}}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("mismatch (-want +got):\n%s", diff)
+		}
+	}
+}

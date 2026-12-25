@@ -131,7 +131,10 @@ func (f *Finder) Find(ctx context.Context, query Query) (Shelf, error) {
 		if results[i].peak != results[j].peak {
 			return results[i].peak > results[j].peak
 		}
-		return results[i].votes > results[j].votes
+		if results[i].votes != results[j].votes {
+			return results[i].votes > results[j].votes
+		}
+		return results[i].Movie.TMDBID < results[j].Movie.TMDBID
 	})
 	shelf := Shelf{Results: results, Failed: termsFailed || found.failed || filmsFailed}
 	if !query.All {

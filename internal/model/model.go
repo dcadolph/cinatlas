@@ -517,15 +517,16 @@ func FoldAdTiers(av []Availability) []Availability {
 		base[strings.ToLower(a.Provider)] = i
 	}
 	out := make([]Availability, 0, len(av))
-	folded := make(map[int]int)
+	folded := make([][2]int, 0, len(av))
 	for i, a := range av {
 		if into, ok := adTierOf(a.Provider, base); ok && into != i {
-			folded[i] = into
+			folded = append(folded, [2]int{i, into})
 			continue
 		}
 		out = append(out, a)
 	}
-	for from, into := range folded {
+	for _, pair := range folded {
+		from, into := pair[0], pair[1]
 		name := av[into].Provider
 		for j := range out {
 			if out[j].Provider != name {
