@@ -119,3 +119,48 @@ func TestCheck(t *testing.T) {
 		})
 	}
 }
+
+// TestReplay checks the pool is played again after the last day dealt, that
+// the days dealt stay as they were, that films come back in the order they
+// were played, and that every day keeps the rules.
+func TestReplay(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Films     int
+		Count     int
+		WantRest  int
+		WantCheck error
+	}{
+		{Films: 500, Count: 150, WantRest: 90},                         // Test 0: Enough films for each to rest.
+		{Films: 100, Count: 200, WantRest: 15, WantCheck: ErrSchedule}, // Test 1: Too few, so they return sooner.
+	}
+	for testNum, test := range tests {
+		pool := testPool(test.Films)
+		days, err := Extend(pool, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := replay(pool, days, test.Count)
+		if len(all) != len(days)+test.Count {
+			t.Fatalf("test %d: %d days, want %d", testNum, len(all), len(days)+test.Count)
+		}
+		if diff := cmp.Diff(days, all[:len(days)]); diff != "" {
+			t.Errorf("test %d: days dealt changed (-want +got):\n%s", testNum, diff)
+		}
+		if err := Check(pool, all); !errors.Is(err, test.WantCheck) {
+			t.Errorf("test %d: Check = %v, want %v", testNum, err, test.WantCheck)
+		}
+		last := map[string]int{}
+		for n, day := range all {
+			if err := Check(pool, []Day{day}); err != nil {
+				t.Errorf("test %d: day %d: %v", testNum, n+1, err)
+			}
+			for _, id := range day {
+				if before, again := last[id]; again && n-before < test.WantRest {
+					t.Errorf("test %d: day %d: %s rested %d days, want %d", testNum, n+1, id, n-before, test.WantRest)
+				}
+				last[id] = n
+			}
+		}
+	}
+}

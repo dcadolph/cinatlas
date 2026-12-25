@@ -128,3 +128,25 @@ func TestParse(t *testing.T) {
 		t.Errorf("ParseDays = %v, want %v", err, ErrParse)
 	}
 }
+
+// TestDefaultNeverRunsDry checks the built-in game has a day ten years out,
+// and counts the days of new films left.
+func TestDefaultNeverRunsDry(t *testing.T) {
+	t.Parallel()
+	g := Default()
+	if films, ok := g.Day(g.dealt + replayDays); !ok || len(films) != Rounds {
+		t.Errorf("day %d has %d films, want %d", g.dealt+replayDays, len(films), Rounds)
+	}
+	for testNum, test := range []struct {
+		Now  time.Time
+		Want int
+	}{
+		{Now: launch, Want: g.dealt - 1},                  // Test 0: The first day.
+		{Now: launch.AddDate(0, 0, g.dealt-1), Want: 0},   // Test 1: The last day dealt.
+		{Now: launch.AddDate(0, 0, g.dealt+100), Want: 0}, // Test 2: Long after.
+	} {
+		if got := g.Left(test.Now); got != test.Want {
+			t.Errorf("test %d: Left = %d, want %d", testNum, got, test.Want)
+		}
+	}
+}

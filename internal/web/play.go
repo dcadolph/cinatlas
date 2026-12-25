@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -198,4 +199,27 @@ func (s *Server) writeGame(w http.ResponseWriter, status int, cache string, v an
 	w.Header().Set("Cache-Control", cache)
 	w.WriteHeader(status)
 	_, _ = w.Write(raw)
+}
+
+const (
+	// gameLogEvery is how often the days left are looked at.
+	gameLogEvery = time.Hour
+	// gameLowDays is how few days of new films are left when the log says so.
+	gameLowDays = 21
+)
+
+// RunGameLog logs one line once fewer than gameLowDays days of new films are
+// left, then stops. It also stops when ctx ends.
+func (s *Server) RunGameLog(ctx context.Context) {
+	for {
+		if left := s.game.Left(s.now()); left < gameLowDays {
+			s.log.Warn("daily game low on new films", "days_left", left)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(gameLogEvery):
+		}
+	}
 }

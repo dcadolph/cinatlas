@@ -37,8 +37,11 @@ type Game struct {
 	films []Film
 	// byID maps an IMDB id to its film.
 	byID map[string]Film
-	// days lists each day's films, the first day's first.
+	// days lists each day's films, the first day's first. Those past dealt
+	// play the pool again.
 	days []Day
+	// dealt is how many of the days were dealt from films not used before.
+	dealt int
 }
 
 // Default returns the game built into the program. The tests check its data,
@@ -97,15 +100,22 @@ func ParseDays(raw []byte) ([]Day, error) {
 }
 
 // New returns the game played with films on days, once the days pass Check.
+// After the last of them it plays the pool again, so there is a game each day.
 func New(films []Film, days []Day) (*Game, error) {
 	if err := Check(films, days); err != nil {
 		return nil, err
 	}
-	g := &Game{films: films, byID: make(map[string]Film, len(films)), days: days}
+	g := &Game{films: films, byID: make(map[string]Film, len(films)), days: replay(films, days, replayDays), dealt: len(days)}
 	for _, f := range films {
 		g.byID[f.IMDBID] = f
 	}
 	return g, nil
+}
+
+// Left returns how many days dealt from new films are still to come after the
+// day played at now, and 0 once the pool is played again.
+func (g *Game) Left(now time.Time) int {
+	return max(0, g.dealt-max(0, DayAt(now.UTC())))
 }
 
 // Launch returns the date of game 1.

@@ -13,6 +13,9 @@ const (
 	// scheduleTries is how many shuffles a schedule gets before it settles
 	// for one day fewer.
 	scheduleTries = 200
+	// replayDays is how many days the pool is played again for once the days
+	// dealt run out, about ten years.
+	replayDays = 3650
 )
 
 // Film is one film of the pool: its scene, and where the camera really was.
@@ -181,4 +184,46 @@ func deal(films []Film, count int, rng *rand.Rand) ([]Day, bool) {
 		}
 	}
 	return days, true
+}
+
+// replay returns days with count more added from films already played, the
+// ones longest unplayed first, so a film comes back within repeatDays only
+// when the pool has none that rested longer. Each day keeps the other rules
+// Check holds. It adds fewer days when the pool cannot fill one.
+func replay(pool []Film, days []Day, count int) []Day {
+	out := slices.Clone(days)
+	last := make(map[string]int, len(pool))
+	for n, day := range days {
+		for _, id := range day {
+			last[id] = n + 1
+		}
+	}
+	order := slices.Clone(pool)
+	for range count {
+		slices.SortFunc(order, func(a, b Film) int {
+			return cmp.Or(cmp.Compare(last[a.IMDBID], last[b.IMDBID]),
+				cmp.Compare(b.Votes, a.Votes), cmp.Compare(a.IMDBID, b.IMDBID))
+		})
+		abroad := slices.IndexFunc(order, func(f Film) bool { return f.Abroad })
+		if abroad < 0 {
+			return out
+		}
+		played := []Film{order[abroad]}
+		for _, f := range order {
+			if len(played) < Rounds && fits(f, played) {
+				played = append(played, f)
+			}
+		}
+		if len(played) < Rounds {
+			return out
+		}
+		slices.SortStableFunc(played, func(a, b Film) int { return cmp.Compare(b.Votes, a.Votes) })
+		day := make(Day, 0, Rounds)
+		for _, f := range played {
+			day = append(day, f.IMDBID)
+			last[f.IMDBID] = len(out) + 1
+		}
+		out = append(out, day)
+	}
+	return out
 }

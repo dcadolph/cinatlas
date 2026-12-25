@@ -109,6 +109,7 @@ func runServe(ctx context.Context, args []string) int {
 		go server.Warm(ctx, cacheTTL()/2)
 		go server.FillPages(ctx, atlas)
 		go server.RunRoomLog(ctx)
+		go server.RunGameLog(ctx)
 	}
 	// Behind the origin secret every request came through the edge proxy, so
 	// its word on the visitor's address holds.
