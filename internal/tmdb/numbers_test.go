@@ -142,3 +142,20 @@ func TestCreditsCounted(t *testing.T) {
 		t.Errorf("worked mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// TestCreditModelsKeepsMediaApart checks a film and a series that share a
+// number and a name stay two credits.
+func TestCreditModelsKeepsMediaApart(t *testing.T) {
+	t.Parallel()
+	credits := combinedCredited{Cast: []personCreditDTO{
+		{ID: 9, MediaType: "movie", Title: "Fargo", ReleaseDate: "1996-03-08", Character: "Jerry"},
+		{ID: 9, MediaType: "tv", Name: "Fargo", FirstAirDate: "2014-04-15", Character: "Lester"},
+	}}.creditModels(nil, "2026-01-01")
+	kinds := map[string]string{}
+	for _, c := range credits {
+		kinds[c.Kind] = c.Character
+	}
+	if diff := cmp.Diff(map[string]string{"movie": "Jerry", "tv": "Lester"}, kinds); diff != "" {
+		t.Errorf("credits mismatch (-want +got):\n%s", diff)
+	}
+}

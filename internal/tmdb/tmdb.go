@@ -848,7 +848,7 @@ func (c combinedCredited) creditModels(genres map[int]string, today string) []mo
 	credits := make([]model.Credit, 0, len(c.Cast)+len(c.Crew))
 	index := make(map[string]int, len(c.Cast)+len(c.Crew))
 	add := func(credit model.Credit) {
-		key := fmt.Sprintf("%d/%s", credit.TMDBID, credit.Title)
+		key := fmt.Sprintf("%s/%d/%s", credit.Kind, credit.TMDBID, credit.Title)
 		if at, ok := index[key]; ok {
 			merged := &credits[at]
 			if credit.Job != "" {
