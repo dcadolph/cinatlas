@@ -461,6 +461,10 @@ func (b addressBook) bestKnown(item, label string) bool {
 	return len(at) > 0 && b.all[at[0]].Item == item
 }
 
+// maxSlug is more bytes than any place's address has. A longer one is no
+// place, and looking for one inside it takes time that grows with its length.
+const maxSlug = 200
+
 // itemSuffix matches the item id at the end of an address.
 var itemSuffix = regexp.MustCompile(`-(q[0-9]+)$`)
 
@@ -470,6 +474,9 @@ var itemSuffix = regexp.MustCompile(`-(q[0-9]+)$`)
 func (b addressBook) at(slug string) (Address, bool) {
 	if at, ok := b.bySlug[slug]; ok {
 		return b.all[at], true
+	}
+	if len(slug) > maxSlug {
+		return Address{}, false
 	}
 	m := itemSuffix.FindStringSubmatch(slug)
 	if m == nil {

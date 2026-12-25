@@ -699,3 +699,16 @@ func TestRefusalNamesWait(t *testing.T) {
 		t.Errorf("error = %v, want a refusal of 90 seconds", err)
 	}
 }
+
+// TestAddressTooLong checks an address longer than any place's is no place, at
+// once, however many words it has.
+func TestAddressTooLong(t *testing.T) {
+	t.Parallel()
+	began := time.Now()
+	if at, ok := (addressBook{}).at(strings.Repeat("a-", 20_000) + "a"); ok {
+		t.Errorf("at = %+v, want none", at)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("the answer took %v", took)
+	}
+}
