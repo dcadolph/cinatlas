@@ -47,6 +47,15 @@ func TestKeepIDs(t *testing.T) {
 		Has:  []string{"tt1", "tt2"}, WantKept: map[string]string{"Q1": "tt1"},
 	}, { // Test 5: One id each, so TMDB is not asked.
 		Rows: []pulledFilm{{film: "Q1", imdbID: "tt1"}, {film: "Q2", imdbID: "tt2"}}, Err: errDown,
+	}, { // Test 6: The lower id is another title's own, so the title goes by the higher.
+		Rows: []pulledFilm{{film: "Q1", imdbID: "tt1"}, {film: "Q1", imdbID: "tt2"}, {film: "Q2", imdbID: "tt1"}},
+		Has:  []string{"tt1", "tt2"}, WantKept: map[string]string{"Q1": "tt2"},
+	}, { // Test 7: Both ids are shared, so the lower stands.
+		Rows: []pulledFilm{
+			{film: "Q1", imdbID: "tt1"}, {film: "Q1", imdbID: "tt2"},
+			{film: "Q2", imdbID: "tt1"}, {film: "Q3", imdbID: "tt2"},
+		},
+		Has: []string{"tt1", "tt2"}, WantKept: map[string]string{"Q1": "tt1"},
 	}}
 	for testNum, test := range tests {
 		a := NewAtlas(New(), WithTitleFinder(TitleFinderFunc(func(_ context.Context, id string) (bool, error) {

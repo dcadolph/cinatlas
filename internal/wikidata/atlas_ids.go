@@ -51,8 +51,9 @@ func (p *atlasPulls) leaveOutMusicVideos() int {
 }
 
 // keepIDs chooses the IMDB id each item with several goes by: the lowest one
-// TMDB has, or the lowest of all when it has none. When TMDB cannot be asked,
-// the id the last copy went by stands.
+// TMDB has, or the lowest of all when it has none. An id another item has too
+// is chosen only when the item has none of its own, so two titles never become
+// one. When TMDB cannot be asked, the id the last copy went by stands.
 func (a *Atlas) keepIDs(ctx context.Context, p *atlasPulls) {
 	of, owners := map[string][]string{}, map[string]map[string]bool{}
 	for _, row := range p.films {
@@ -78,7 +79,11 @@ func (a *Atlas) keepIDs(ctx context.Context, p *atlasPulls) {
 			}
 			return 1
 		})
-		kept := a.keptOf(ctx, ids)
+		own := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return len(owners[id]) > 1 })
+		if len(own) == 0 {
+			own = ids
+		}
+		kept := a.keptOf(ctx, own)
 		p.kept[film] = kept
 		for _, id := range ids {
 			// An id another item has too is that title's own.
