@@ -329,3 +329,26 @@ func TestFindTriggerLookups(t *testing.T) {
 		})
 	}
 }
+
+// TestFindRatingUnchecked checks a film whose rating could not be looked up
+// says so, rather than that it has none.
+func TestFindRatingUnchecked(t *testing.T) {
+	t.Parallel()
+	finder := newFinder(t, map[string]string{
+		"/discover/movie":   `{"results":[{"id":1,"title":"Gentle Film","release_date":"2020-01-01"}]}`,
+		"/genre/movie/list": `{"genres":[]}`,
+		"/genre/tv/list":    `{"genres":[]}`,
+		"/movie/1":          `{"id":1,"title":"Gentle Film"}`,
+	})
+	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
+	got, _, err := finder.Find(context.Background(), profile, Viewer{})
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if len(got) != 1 || !got[0].RatingUnchecked {
+		t.Fatalf("results = %+v, want one with its rating unchecked", got)
+	}
+	if diff := cmp.Diff([]string{family.RatingUnchecked}, got[0].Unverified); diff != "" {
+		t.Errorf("unverified mismatch (-want +got):\n%s", diff)
+	}
+}

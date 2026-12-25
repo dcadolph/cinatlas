@@ -64,6 +64,9 @@ type FilmFacts struct {
 	Title string
 	// Certification is the US certification, empty when unknown.
 	Certification string
+	// CertificationMissing reports the rating lookup failed, so ceilings are unchecked
+	// rather than known to have no rating.
+	CertificationMissing bool
 	// Genres lists the film's genre names.
 	Genres []string
 	// Triggers maps content topic keys to their crowdsourced state.
@@ -112,6 +115,9 @@ type Ranked struct {
 // ContentUnchecked is the unverified reason for a film whose content lookup failed.
 const ContentUnchecked = "Content not checked yet"
 
+// RatingUnchecked is the unverified reason for a film whose rating lookup failed.
+const RatingUnchecked = "Rating not checked yet"
+
 // certRanks orders US certifications from mildest to strictest. X is the label
 // NC-17 replaced.
 var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5, "X": 5}
@@ -131,7 +137,11 @@ func Fit(p Profile, f FilmFacts) FitResult {
 			case filmRank == 0:
 				if !seen["cert"] {
 					seen["cert"] = true
-					res.Unverified = append(res.Unverified, "Certification unknown")
+					why := "Certification unknown"
+					if f.CertificationMissing {
+						why = RatingUnchecked
+					}
+					res.Unverified = append(res.Unverified, why)
 				}
 			case filmRank > ceil:
 				res.Passed = false

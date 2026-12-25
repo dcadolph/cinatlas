@@ -85,12 +85,14 @@ func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Results, data.Excluded = results, excluded
+	unrated := false
 	for _, r := range results {
+		unrated = unrated || r.RatingUnchecked
 		if r.ContentUnchecked {
 			data.Unchecked++
 		}
 	}
-	if data.Unchecked > 0 {
+	if data.Unchecked > 0 || unrated {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	s.render(w, http.StatusOK, "fit.html", data)

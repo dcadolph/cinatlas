@@ -96,3 +96,18 @@ func TestDecodeProfile(t *testing.T) {
 		})
 	}
 }
+
+// TestDecodeProfileRating checks a rating nobody gives is refused, since it
+// would limit nothing.
+func TestDecodeProfileRating(t *testing.T) {
+	t.Parallel()
+	for ceiling, ok := range map[string]bool{"": true, "PG": true, "pg13": true, "PG 13": false, "TV-PG": false} {
+		raw, err := EncodeProfile(Profile{Version: SchemaVersion, Members: []Member{{Name: "Sam", Ceiling: ceiling}}})
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		if _, err := DecodeProfile(raw); (err == nil) != ok {
+			t.Errorf("DecodeProfile with ceiling %q = %v, want accepted %t", ceiling, err, ok)
+		}
+	}
+}

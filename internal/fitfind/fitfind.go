@@ -37,6 +37,8 @@ type Result struct {
 	Unverified []string `json:"unverified,omitempty"`
 	// ContentUnchecked reports the content lookup failed, so hard vetoes went unchecked.
 	ContentUnchecked bool `json:"contentUnchecked,omitempty"`
+	// RatingUnchecked reports the rating lookup failed, so ceilings went unchecked.
+	RatingUnchecked bool `json:"ratingUnchecked,omitempty"`
 	// Penalty counts soft veto hits, lower first.
 	Penalty int `json:"penalty,omitempty"`
 	// SubscriptionHits counts services the family already has carrying the film.
@@ -165,6 +167,8 @@ func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
 	}
 	wg.Wait()
 
+	// Films arrive in the order their lookups end, so ties need an order of their own.
+	sort.Slice(results, func(i, j int) bool { return results[i].Movie.TMDBID < results[j].Movie.TMDBID })
 	sort.SliceStable(results, func(i, j int) bool {
 		return family.Less(ranked(results[i]), ranked(results[j]))
 	})
@@ -266,10 +270,11 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		f.log.Error("certification fetch failed", "id", m.TMDBID, "err", err)
 	}
 	facts := family.FilmFacts{
-		Title:         m.Title,
-		Certification: cert,
-		Genres:        m.Genres,
-		Popularity:    m.Popularity,
+		Title:                m.Title,
+		Certification:        cert,
+		CertificationMissing: err != nil,
+		Genres:               m.Genres,
+		Popularity:           m.Popularity,
 	}
 	// A film over someone's rating ceiling fails whatever its content, so it spends
 	// none of the content lookup budget.
@@ -320,6 +325,7 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		Movie:            m,
 		Unverified:       fit.Unverified,
 		ContentUnchecked: facts.TriggersMissing,
+		RatingUnchecked:  facts.CertificationMissing,
 		Penalty:          fit.Penalty,
 		SubscriptionHits: hits,
 		Boost:            boost,

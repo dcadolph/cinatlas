@@ -42,5 +42,10 @@ func DecodeProfile(s string) (Profile, error) {
 	if len(p.Members) == 0 {
 		return Profile{}, ErrNoMembers
 	}
+	for _, m := range p.Members {
+		if strings.TrimSpace(m.Ceiling) != "" && certRank(m.Ceiling) == 0 {
+			return Profile{}, fmt.Errorf("%w: unknown rating %q", ErrDecode, m.Ceiling)
+		}
+	}
 	return p, nil
 }
