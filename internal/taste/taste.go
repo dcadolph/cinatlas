@@ -6,6 +6,8 @@
 package taste
 
 import (
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -89,16 +91,17 @@ type rule struct {
 	sort string
 }
 
-// lexicon is the hand-built vocabulary. Order does not matter: every matching
-// rule contributes, so blended moods like "funny and scary" stack genres.
+// lexicon is the hand-built vocabulary. Every matching rule contributes, so
+// blended moods like "funny and scary" stack genres. Of two that set an
+// order, the later one wins. Decades are read apart, by decades.
 var lexicon = []rule{
 	// Tone and feel. Feel-good leans comedy with warm-theme keywords rather than
 	// the Family genre, which skews the results toward children's animation.
 	{phrases: []string{"feel good", "feel-good", "feelgood", "heartwarming", "wholesome", "uplifting", "cozy", "cosy", "comforting", "comfort", "warm", "rainy day", "rainy-day", "curl up", "curled up"},
 		genres: []int{genreComedy}, exclude: []int{genreHorror}, keywords: []string{"feel-good", "heartwarming"}},
-	{phrases: []string{"sad", "tearjerker", "tear jerker", "cry", "emotional", "heartbreaking", "moving"},
+	{phrases: []string{"sad", "tearjerker", "tearjerkers", "tear jerker", "cry", "emotional", "heartbreaking", "moving"},
 		genres: []int{genreDrama}, keywords: []string{"tragedy", "melancholy"}},
-	{phrases: []string{"funny", "hilarious", "laugh", "comedy", "goofy", "silly", "lighthearted", "light-hearted"},
+	{phrases: []string{"funny", "hilarious", "laugh", "comedy", "comedies", "goofy", "silly", "lighthearted", "light-hearted"},
 		genres: []int{genreComedy}},
 	{phrases: []string{"dark", "gritty", "bleak", "grim"}, keywords: []string{"dark", "gritty"}},
 	{phrases: []string{"feel-bad", "disturbing", "unsettling"}, keywords: []string{"disturbing"}},
@@ -106,16 +109,16 @@ var lexicon = []rule{
 	// Energy and action.
 	{phrases: []string{"action", "explosions", "adrenaline", "high octane", "high-octane", "fast paced", "fast-paced"},
 		genres: []int{genreAction}},
-	{phrases: []string{"thriller", "suspense", "suspenseful", "edge of your seat", "tense", "gripping"},
+	{phrases: []string{"thriller", "thrillers", "suspense", "suspenseful", "edge of your seat", "tense", "gripping"},
 		genres: []int{genreThriller}},
-	{phrases: []string{"adventure", "journey", "quest", "epic", "expedition"}, genres: []int{genreAdventure}, keywords: []string{"epic"}},
-	{phrases: []string{"heist", "robbery"}, genres: []int{genreCrime}, keywords: []string{"heist"}},
+	{phrases: []string{"adventure", "adventures", "journey", "quest", "epic", "epics", "expedition"}, genres: []int{genreAdventure}, keywords: []string{"epic"}},
+	{phrases: []string{"heist", "heists", "robbery"}, genres: []int{genreCrime}, keywords: []string{"heist"}},
 	{phrases: []string{"revenge", "vengeance"}, keywords: []string{"revenge"}},
 	{phrases: []string{"survival", "stranded"}, keywords: []string{"survival"}},
 
 	// Romance and intimacy. Sexuality themes map plainly: someone asking for
 	// affairs or queer stories gets them, nothing here is sanitized away.
-	{phrases: []string{"romantic", "romance", "love story", "date night"}, genres: []int{genreRomance}},
+	{phrases: []string{"romantic", "romance", "romances", "love story", "love stories", "date night"}, genres: []int{genreRomance}},
 	{phrases: []string{"sexy", "steamy", "erotic", "sensual", "seductive", "sultry", "raunchy"},
 		genres: []int{genreRomance}, keywords: []string{"erotic", "sensuality", "seduction"}},
 	{phrases: []string{"cheating", "affair", "affairs", "infidelity", "adultery", "unfaithful"},
@@ -127,8 +130,8 @@ var lexicon = []rule{
 	// Fear and the strange.
 	{phrases: []string{"scary", "horror", "terrifying", "creepy", "frightening", "spooky", "haunting"},
 		genres: []int{genreHorror}},
-	{phrases: []string{"slasher", "gory", "gruesome", "bloody"}, genres: []int{genreHorror}, keywords: []string{"slasher", "gore"}},
-	{phrases: []string{"supernatural", "ghost", "haunted", "paranormal"}, genres: []int{genreHorror}, keywords: []string{"supernatural", "ghost"}},
+	{phrases: []string{"slasher", "slashers", "gory", "gruesome", "bloody"}, genres: []int{genreHorror}, keywords: []string{"slasher", "gore"}},
+	{phrases: []string{"supernatural", "ghost", "ghosts", "haunted", "paranormal"}, genres: []int{genreHorror}, keywords: []string{"supernatural", "ghost"}},
 
 	// Worlds and ideas.
 	{phrases: []string{"sci-fi", "scifi", "science fiction", "space", "aliens", "futuristic", "dystopian", "cyberpunk"},
@@ -136,36 +139,59 @@ var lexicon = []rule{
 	{phrases: []string{"fantasy", "magic", "wizards", "dragons", "mythical"}, genres: []int{genreFantasy}},
 	{phrases: []string{"mind bending", "mind-bending", "cerebral", "twist", "twisty", "psychological"},
 		genres: []int{genreMystery}, keywords: []string{"plot twist", "psychological"}},
-	{phrases: []string{"mystery", "whodunit", "detective", "noir"}, genres: []int{genreMystery}},
+	{phrases: []string{"animated", "animation", "cartoon", "cartoons", "anime"}, genres: []int{genreAnimation}},
+	{phrases: []string{"mystery", "mysteries", "whodunit", "whodunits", "detective", "detectives", "noir"}, genres: []int{genreMystery}},
 
 	// People and places.
 	{phrases: []string{"animals", "animal", "dogs", "dog", "cats", "pets", "wildlife"}, keywords: []string{"animal", "dog"}},
 	{phrases: []string{"family", "kids", "children", "for the whole family"}, genres: []int{genreFamily}, exclude: []int{genreHorror}},
 	{phrases: []string{"coming of age", "coming-of-age", "growing up", "teen"}, genres: []int{genreDrama}, keywords: []string{"coming-of-age"}},
-	{phrases: []string{"superhero", "comic book", "comic-book"}, genres: []int{genreAction}, keywords: []string{"superhero", "based on comic"}},
+	{phrases: []string{"superhero", "superheroes", "comic book", "comic-book"}, genres: []int{genreAction}, keywords: []string{"superhero", "based on comic"}},
 	{phrases: []string{"war", "wartime", "soldiers", "battlefield"}, genres: []int{genreWar}},
-	{phrases: []string{"western", "cowboys", "wild west"}, genres: []int{genreWestern}},
-	{phrases: []string{"musical", "music", "singing", "band"}, genres: []int{genreMusic}},
-	{phrases: []string{"true story", "based on a true story", "real events", "biopic", "biographical"},
+	{phrases: []string{"western", "westerns", "cowboy", "cowboys", "wild west"}, genres: []int{genreWestern}},
+	{phrases: []string{"musical", "musicals", "music", "singing", "band"}, genres: []int{genreMusic}},
+	{phrases: []string{"true story", "true stories", "based on a true story", "real events", "biopic", "biopics", "biographical"},
 		genres: []int{genreHistory}, keywords: []string{"based on true story", "biography"}},
-	{phrases: []string{"documentary", "docu", "real life"}, genres: []int{genreDocumentary}},
-	{phrases: []string{"crime", "gangster", "mafia", "mobster"}, genres: []int{genreCrime}},
+	{phrases: []string{"documentary", "documentaries", "docu", "real life"}, genres: []int{genreDocumentary}},
+	{phrases: []string{"crime", "gangster", "gangsters", "mafia", "mobster"}, genres: []int{genreCrime}},
 
 	// Memorability and quality.
-	{phrases: []string{"memorable", "iconic", "unforgettable", "classic", "timeless", "legendary"},
+	{phrases: []string{"memorable", "iconic", "unforgettable", "classic", "classics", "timeless", "legendary"},
 		minVotes: 3000, minRating: 7, sort: sortRated},
-	{phrases: []string{"acclaimed", "award winning", "award-winning", "critically acclaimed", "masterpiece", "best"},
+	{phrases: []string{"acclaimed", "award winning", "award-winning", "critically acclaimed", "masterpiece", "masterpieces", "best"},
 		minRating: 7.5, minVotes: 1500, sort: sortRated},
-	{phrases: []string{"underrated", "hidden gem", "overlooked", "underappreciated"}, minRating: 7, minVotes: 200},
-	{phrases: []string{"popular", "blockbuster", "crowd pleaser", "crowd-pleaser", "mainstream"}, minVotes: 2000, sort: sortPopular},
+	{phrases: []string{"underrated", "hidden gem", "hidden gems", "overlooked", "underappreciated"}, minRating: 7, minVotes: 200},
+	{phrases: []string{"popular", "blockbuster", "blockbusters", "crowd pleaser", "crowd-pleaser", "mainstream"}, minVotes: 2000, sort: sortPopular},
 
 	// Era.
-	{phrases: []string{"classic", "old", "golden age", "black and white", "black-and-white"}, yearTo: 1979},
+	{phrases: []string{"classic", "classics", "old", "golden age", "black and white", "black-and-white"}, yearTo: 1979},
 	{phrases: []string{"recent", "new", "modern", "latest"}, yearFrom: 2018, sort: sortRecent},
-	{phrases: []string{"90s", "nineties"}, yearFrom: 1990, yearTo: 1999},
-	{phrases: []string{"80s", "eighties"}, yearFrom: 1980, yearTo: 1989},
-	{phrases: []string{"2000s"}, yearFrom: 2000, yearTo: 2009},
 }
+
+// eraNames holds phrases whose "new" or "old" is part of a name or a person,
+// not when a film came out.
+var eraNames = []string{"new york", "new zealand", "new orleans", "new mexico", "new jersey", "new england",
+	"new hampshire", "new delhi", "new south wales", "new guinea", "new caledonia", "new year", "new years",
+	"old man", "old men", "old woman", "old women", "old lady", "old ladies", "old people", "old couple",
+	"old friend", "old friends", "old west", "old town", "old house", "old yeller"}
+
+// decadeWords gives the first year of each decade people name in words.
+var decadeWords = map[string]int{"twenties": 1920, "thirties": 1930, "forties": 1940, "fifties": 1950,
+	"sixties": 1960, "seventies": 1970, "eighties": 1980, "nineties": 1990}
+
+// decadePattern matches a decade in figures, such as 1980s, 80s, or 2010s.
+var decadePattern = regexp.MustCompile(`^(19|20)?(\d0)s$`)
+
+// ownAge holds the words before a decade that make it someone's age, as in "a
+// woman in her thirties".
+var ownAge = []string{"his", "her", "their", "my", "our", "your"}
+
+// negations holds the words that turn the mood after them around.
+var negations = []string{"not", "no", "non", "without", "never", "isnt", "arent", "nothing", "avoid"}
+
+// negationFillers holds the words that may stand between a negation and the
+// mood, as in "not too scary".
+var negationFillers = []string{"too", "very", "so", "that", "really", "any", "a", "an", "overly"}
 
 // baselineVotes keeps discovery from surfacing near-unrated obscurities when
 // the query implies nothing about how known a film should be.
@@ -222,9 +248,31 @@ func era(year int) string {
 // baseline rather than nothing.
 func Parse(query string) Intent {
 	q := normalizeText(query)
+	dated := q
+	for _, name := range eraNames {
+		dated = strings.TrimSpace(strings.ReplaceAll(" "+dated+" ", " "+name+" ", " "))
+	}
+	from, to := decades(q)
 	var intent Intent
 	for _, r := range lexicon {
-		if !matchesAny(q, r.phrases) {
+		isEra := r.yearFrom != 0 || r.yearTo != 0
+		// A named decade says when better than "old" or "new" does.
+		if isEra && from != 0 {
+			continue
+		}
+		text := q
+		if isEra {
+			text = dated
+		}
+		said, refused := matchesAny(text, r.phrases)
+		if refused && !said {
+			for _, g := range r.genres {
+				if genreBreadth[g] < 3 {
+					intent.ExcludeGenres = append(intent.ExcludeGenres, g)
+				}
+			}
+		}
+		if !said {
 			continue
 		}
 		intent.Genres = append(intent.Genres, r.genres...)
@@ -246,7 +294,48 @@ func Parse(query string) Intent {
 			intent.Sort = r.sort
 		}
 	}
+	if from != 0 {
+		intent.YearFrom, intent.YearTo = from, to
+	}
+	// "A modern classic" asks for both ends at once. The praise stands and the
+	// years, which no film could meet, do not.
+	if intent.YearTo != 0 && intent.YearFrom > intent.YearTo {
+		intent.YearFrom, intent.YearTo, intent.Sort = 0, 0, sortRated
+	}
 	return normalize(intent)
+}
+
+// decades returns the years a query's decades span, from the first named to
+// the last, or zeros when it names none. The 20s in figures could be either
+// century's, so they are not read.
+func decades(query string) (from, to int) {
+	words := strings.Fields(query)
+	for i, w := range words {
+		if i > 0 && slices.Contains(ownAge, words[i-1]) {
+			continue
+		}
+		start := decadeWords[w]
+		if m := decadePattern.FindStringSubmatch(w); m != nil {
+			century := m[1]
+			if century == "" && m[2] >= "30" {
+				century = "19"
+			}
+			if century == "" && m[2] <= "10" {
+				century = "20"
+			}
+			if century != "" {
+				start, _ = strconv.Atoi(century + m[2]) //nolint:errcheck // Four digits always parse.
+			}
+		}
+		if start == 0 {
+			continue
+		}
+		if from == 0 || start < from {
+			from = start
+		}
+		to = max(to, start+9)
+	}
+	return from, to
 }
 
 // normalize dedupes genre and keyword lists, drops excluded genres from the
@@ -275,28 +364,48 @@ func normalize(intent Intent) Intent {
 	return intent
 }
 
-// matchesAny reports whether any phrase appears in the normalized query as a
-// whole word or phrase, so "war" does not fire inside "warm".
-func matchesAny(query string, phrases []string) bool {
-	padded := " " + query + " "
+// matchesAny reports whether the normalized query says any phrase as a whole
+// word or phrase, so "war" does not fire inside "warm", and whether it says
+// one only to refuse it, as in "not scary".
+func matchesAny(query string, phrases []string) (said, refused bool) {
+	words := strings.Fields(query)
 	for _, p := range phrases {
-		if strings.Contains(padded, " "+normalizeText(p)+" ") {
-			return true
+		want := strings.Fields(normalizeText(p))
+		for at := 0; at+len(want) <= len(words); at++ {
+			if !slices.Equal(words[at:at+len(want)], want) {
+				continue
+			}
+			if negated(words[:at]) {
+				refused = true
+			} else {
+				said = true
+			}
 		}
 	}
-	return false
+	return said, refused
+}
+
+// negated reports whether the words before a mood turn it around.
+func negated(before []string) bool {
+	for len(before) > 0 && slices.Contains(negationFillers, before[len(before)-1]) {
+		before = before[:len(before)-1]
+	}
+	return len(before) > 0 && slices.Contains(negations, before[len(before)-1])
 }
 
 // normalizeText lowercases and reduces a string to space-separated words,
 // turning punctuation and hyphens into spaces so "feel-good", "feel good", and
-// "action, sexy" all match cleanly.
+// "action, sexy" all match cleanly. An apostrophe goes without a space, so
+// "90's" is "90s".
 func normalizeText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range strings.ToLower(s) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
 			b.WriteRune(r)
-		} else {
+		case r == '\'' || r == '\u2019':
+		default:
 			b.WriteRune(' ')
 		}
 	}

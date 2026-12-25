@@ -98,3 +98,56 @@ func TestParseSexualityThemes(t *testing.T) {
 		})
 	}
 }
+
+// TestParseReadings checks years, refusals, plurals, and names that only look
+// like an era.
+func TestParseReadings(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Query        string
+		WantFrom     int
+		WantTo       int
+		WantGenres   []int
+		WantExcludes []int
+	}{ // Test 0: Both ends at once ask for no years.
+		{Query: "a modern classic"},
+		// Tests 1 to 3: A name is not an era.
+		{Query: "something set in New York"},
+		{Query: "new zealand adventure", WantGenres: []int{genreAdventure}},
+		{Query: "old man and the sea"},
+		// Tests 4 and 5: The plain words still are.
+		{Query: "new action", WantFrom: 2018, WantGenres: []int{genreAction}},
+		{Query: "old westerns", WantTo: 1979, WantGenres: []int{genreWestern}},
+		// Tests 6 to 11: Decades, alone, together, and in words.
+		{Query: "80s and 90s action", WantFrom: 1980, WantTo: 1999, WantGenres: []int{genreAction}},
+		{Query: "1980s action", WantFrom: 1980, WantTo: 1989, WantGenres: []int{genreAction}},
+		{Query: "90's comedy", WantFrom: 1990, WantTo: 1999, WantGenres: []int{genreComedy}},
+		{Query: "2010s romance", WantFrom: 2010, WantTo: 2019, WantGenres: []int{genreRomance}},
+		{Query: "classic noir from the fifties", WantFrom: 1950, WantTo: 1959, WantGenres: []int{genreMystery}},
+		{Query: "2000s thrillers", WantFrom: 2000, WantTo: 2009, WantGenres: []int{genreThriller}},
+		// Test 12: An age is not a decade.
+		{Query: "a woman in her 30s"},
+		// Tests 13 to 16: What is refused is left out, not asked for.
+		{Query: "funny but not scary", WantGenres: []int{genreComedy}, WantExcludes: []int{genreHorror}},
+		{Query: "a mystery that isn't too scary", WantGenres: []int{genreMystery}, WantExcludes: []int{genreHorror}},
+		{Query: "comedies with no romance", WantGenres: []int{genreComedy}, WantExcludes: []int{genreRomance}},
+		{Query: "not sad"},
+		// Test 17: Animation is asked for.
+		{Query: "animated kids movie", WantGenres: []int{genreAnimation, genreFamily}, WantExcludes: []int{genreHorror}},
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := Parse(test.Query)
+			if got.YearFrom != test.WantFrom || got.YearTo != test.WantTo {
+				t.Errorf("%q years = %d to %d, want %d to %d", test.Query, got.YearFrom, got.YearTo, test.WantFrom, test.WantTo)
+			}
+			if !slices.Equal(got.Genres, test.WantGenres) {
+				t.Errorf("%q genres = %v, want %v", test.Query, got.Genres, test.WantGenres)
+			}
+			if !slices.Equal(got.ExcludeGenres, test.WantExcludes) {
+				t.Errorf("%q excludes = %v, want %v", test.Query, got.ExcludeGenres, test.WantExcludes)
+			}
+		})
+	}
+}
