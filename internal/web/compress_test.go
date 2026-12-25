@@ -72,8 +72,10 @@ func TestCompressAndCacheHeaders(t *testing.T) {
 			t.Errorf("robots.txt does not name %s, which crawlers are refused", path)
 		}
 	}
-	if strings.Contains(string(robots), "Disallow: /place") {
-		t.Error("robots.txt closes the place pages, which the sitemap lists")
+	for _, open := range []string{"/place", "/people"} {
+		if strings.Contains(string(robots), "Disallow: "+open+"\n") {
+			t.Errorf("robots.txt closes %s, whose pages the sitemap lists", open)
+		}
 	}
 	if got := plain.Header.Get("Cache-Control"); got != robotsMaxAge {
 		t.Errorf("robots.txt Cache-Control = %q, want %q", got, robotsMaxAge)

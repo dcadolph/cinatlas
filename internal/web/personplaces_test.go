@@ -205,8 +205,8 @@ func TestPersonAddress(t *testing.T) {
 			t.Errorf("test %d: %d to %q, want %d to %q", testNum, rec.Code, rec.Header().Get("Location"), test.WantStatus, test.WantLocation)
 		}
 	}
-	if rec := get(t, routes, eastwood, googlebot); rec.Code != http.StatusForbidden {
-		t.Errorf("a crawler got %d, want 403 until people pages open", rec.Code)
+	if rec := get(t, routes, eastwood, googlebot); rec.Code != http.StatusOK {
+		t.Errorf("a crawler got %d, want 200", rec.Code)
 	}
 }
 

@@ -589,8 +589,13 @@ func TestFillerSavesPeople(t *testing.T) {
 	if body, ok := server.pages.Get(clint); !ok || !strings.Contains(string(body), "Filming locations of their films and series") {
 		t.Errorf("no page saved at %s", clint)
 	}
-	if body := get(t, server.Routes(), "/sitemap.xml", "Safari").Body.String(); strings.Contains(body, "/people/") {
-		t.Error("the sitemap lists people while crawlers are kept out")
+	if body := get(t, server.Routes(), "/sitemap.xml", "Safari").Body.String(); !strings.Contains(body, siteURL+clint+"</loc>") {
+		t.Errorf("the sitemap does not list %s", clint)
+	}
+	for path, want := range map[string]int{clint: http.StatusOK, "/people/suggest": http.StatusForbidden} {
+		if got := get(t, server.Routes(), path, googlebot).Code; got != want {
+			t.Errorf("a crawler gets %d at %s, want %d", got, path, want)
+		}
 	}
 	now = now.Add(time.Hour)
 	filler.catalog = testCatalog{titles: []string{heatIMDB}, built: now.Add(-time.Minute)}

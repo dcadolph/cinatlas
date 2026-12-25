@@ -22,7 +22,7 @@ Disallow: /fit
 Disallow: /watch
 Disallow: /sin
 Disallow: /globe
-Disallow: /people
+Disallow: /people/suggest
 Disallow: /play/day
 Disallow: /play/guess
 Disallow: /play/share
