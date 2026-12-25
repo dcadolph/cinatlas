@@ -41,6 +41,11 @@ var pairs = []Pair{{
 	Names:  []string{"Cortijo Romero"},
 	Slugs:  []string{"cortijo-romero-spain"},
 	Source: "https://es.wikipedia.org/wiki/Casa_del_Cine",
+}, {
+	Goes: "Q18887912", Stays: "Q16683162", Name: "Warner Bros. Studios, Burbank", Lat: 34.148697, Lon: -118.337561,
+	Names:  []string{"Warner Brothers Burbank Studios"},
+	Slugs:  []string{"warner-brothers-burbank-studios-california", "warner-bros-studios-burbank-california"},
+	Source: "https://en.wikipedia.org/wiki/Warner_Bros._Studios_Burbank",
 }}
 
 // All returns every pair.
