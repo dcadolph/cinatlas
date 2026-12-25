@@ -84,7 +84,7 @@ const (
 	backingReadBatch = 10
 	// backingRules versions how verdicts are reached. Saved verdicts from
 	// another version are read again.
-	backingRules = 7
+	backingRules = 8
 	// backingRest is how many times as long as it worked the check rests
 	// after each article. It shares one small processor with the site, and a
 	// full read with no rests leaves visitors waiting until it ends.
@@ -286,8 +286,9 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 	b.mu.Unlock()
 
 	var local map[string]string
+	localized := true
 	if wiki != "en" && len(stale) > 0 {
-		local = b.localTitles(ctx, wiki, stale, byArticle, claims)
+		local, localized = b.localTitles(ctx, wiki, stale, byArticle, claims)
 	}
 	var aliases map[string][]string
 	aliased := true
@@ -334,7 +335,7 @@ func (b *Backing) backedIn(ctx context.Context, wiki string, byArticle map[strin
 				}
 				verdicts[i] = entry.verdict(c.key(), backed)
 			}
-			if aliased {
+			if aliased && localized {
 				b.mu.Lock()
 				b.cache[cacheKey(wiki, a)] = entry
 				b.mu.Unlock()
@@ -378,10 +379,11 @@ func titleBatches(titles []string, size int) [][]string {
 
 // localTitles returns, keyed by English article title, the title of each
 // claimed place's own article on the Wikipedia with language code wiki, for
-// the claims of the stale articles. A failed lookup leaves the places out,
-// so only their English names are matched.
+// the claims of the stale articles, and whether the lookup worked. A failed one
+// leaves the places out, so only their English names are matched, and what is
+// then found is not kept.
 func (b *Backing) localTitles(ctx context.Context, wiki string, stale []string, byArticle map[string][]int,
-	claims []Claim) map[string]string {
+	claims []Claim) (map[string]string, bool) {
 	seen := map[string]bool{}
 	var places []string
 	for _, a := range stale {
@@ -402,7 +404,7 @@ func (b *Backing) localTitles(ctx context.Context, wiki string, stale []string, 
 		logutil.FromContext(ctx).Warn("local place titles incomplete: matching English names only",
 			"wiki", wiki, "err", err)
 	}
-	return local
+	return local, err == nil
 }
 
 // cacheKey names an article's saved verdicts: its title alone in English,
@@ -573,9 +575,10 @@ func placeBacked(text string, links []sectionLink, shotIn map[string]bool, c Cla
 
 // shotInCategories returns the places named by an article's shot-in
 // categories, such as "Paris" for [[Category:Films shot in Paris|Sort key]].
+// One inside a hidden comment is not the article's.
 func shotInCategories(wikitext string) map[string]bool {
 	places := map[string]bool{}
-	for _, m := range categoryName.FindAllStringSubmatch(wikitext, -1) {
+	for _, m := range categoryName.FindAllStringSubmatch(hiddenComment.ReplaceAllString(wikitext, ""), -1) {
 		name := strings.Join(strings.Fields(strings.ReplaceAll(m[1], "_", " ")), " ")
 		if name == "" {
 			continue

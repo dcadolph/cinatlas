@@ -99,6 +99,9 @@ var (
 	// back the category.
 	categoryLink = regexp.MustCompile(`\[\[\s*[Cc]ategory\s*:[^\]]*\]\]`)
 
+	// hiddenComment matches a note to editors, which no reader sees.
+	hiddenComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+
 	// headingLine matches a section heading and captures its words.
 	headingLine = regexp.MustCompile(`(?m)^==+\s*(.*?)\s*==+\s*$`)
 
@@ -113,6 +116,14 @@ var (
 
 	// storyLead, just before a place, makes it where the story happens.
 	storyLead = regexp.MustCompile(`(?i)\b(set|takes? place|took place|story|depict\w*|portray\w*|travel\w*)\b`)
+
+	// otherEvent, before a place with no word of the shoot between them, makes
+	// it where the film was shown or run from, not where it was shot.
+	otherEvent = regexp.MustCompile(`(?i)\b(premiere\w*|screened|screenings?|released|festival|offices?|` +
+		`headquarter\w*|born)\b`)
+
+	// eventHere, just after a place, does the same.
+	eventHere = regexp.MustCompile(`(?i)^\W*(?:(?:world|international) )?((film )?festival|premiere|offices?|headquarters|screenings?)\b`)
 )
 
 // ShootText returns an article's wikitext as the plain text CategoryBacked
@@ -145,24 +156,54 @@ func backingText(wikitext string) string {
 	return text
 }
 
-// storyless returns the article's wikitext without its category tags or the
-// sections that retell the story.
+// storyless returns the article's wikitext without its category tags, its
+// hidden comments, or the sections that retell the story.
 func storyless(wikitext string) string {
-	wikitext = categoryLink.ReplaceAllString(wikitext, "")
+	wikitext = categoryLink.ReplaceAllString(hiddenComment.ReplaceAllString(wikitext, ""), "")
 	var b strings.Builder
-	keep := true
-	last := 0
-	for _, m := range headingLine.FindAllStringSubmatchIndex(wikitext, -1) {
-		if keep {
-			b.WriteString(wikitext[last:m[0]])
+	for _, s := range sections(wikitext) {
+		if s.story == "" {
+			b.WriteString(wikitext[s.start:s.end])
 		}
-		keep = !storySection.MatchString(wikitext[m[2]:m[3]])
-		last = m[0]
-	}
-	if keep {
-		b.WriteString(wikitext[last:])
 	}
 	return b.String()
+}
+
+// section is one heading of an article and the text under it, up to the next
+// heading of any level. The text before the first heading is one too.
+type section struct {
+	// story is the heading that makes the section part of the story, its own
+	// or that of the section it sits in. It is empty for the rest.
+	story string
+	// start is where the heading begins and body where the text under it does.
+	start, body int
+	// end is where the next heading begins.
+	end int
+}
+
+// sections splits an article at its headings. A section inside one that
+// retells the story, such as "Act one" under "Plot", is part of the story.
+func sections(wikitext string) []section {
+	out := []section{{}}
+	story, storyLevel := "", 0
+	for _, m := range headingLine.FindAllStringSubmatchIndex(wikitext, -1) {
+		out[len(out)-1].end = m[0]
+		line, heading := wikitext[m[0]:m[1]], wikitext[m[2]:m[3]]
+		level := len(line) - len(strings.TrimLeft(line, "="))
+		if story != "" && level <= storyLevel {
+			story = ""
+		}
+		own := story
+		if storySection.MatchString(heading) {
+			own = heading
+			if story == "" {
+				story, storyLevel = heading, level
+			}
+		}
+		out = append(out, section{story: own, start: m[0], body: m[1]})
+	}
+	out[len(out)-1].end = len(wikitext)
+	return out
 }
 
 // filmedNamed reports whether text names place in a sentence that agrees it
@@ -208,7 +249,8 @@ func filmedNamedWhole(text, name string) bool {
 
 // shootNear reports whether the sentence holding text[at:end] speaks of the
 // shoot, with nothing before the place saying the shoot did not happen and
-// nothing just before it making it the story's.
+// nothing just before it making it the story's or the place of something else,
+// such as a premiere.
 func shootNear(text string, at, end int) bool {
 	start := sentenceStart(text, at)
 	stop := len(text)
@@ -216,6 +258,13 @@ func shootNear(text string, at, end int) bool {
 		stop = end + m[0]
 	}
 	if notFilmed.MatchString(text[start:at]) || storyLead.MatchString(text[max(start, at-lookBack):at]) {
+		return false
+	}
+	lead := text[start:at]
+	if m := otherEvent.FindAllStringIndex(lead, -1); m != nil && !shootWord.MatchString(lead[m[len(m)-1][1]:]) {
+		return false
+	}
+	if eventHere.MatchString(text[end:stop]) {
 		return false
 	}
 	return shootWord.MatchString(text[start:stop])

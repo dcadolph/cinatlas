@@ -138,11 +138,13 @@ func (c *HTTPClient) foreignRead(ctx context.Context, wiki string, titles []stri
 	}
 
 	unique := map[string]bool{}
-	for title, list := range cats {
+	for _, list := range cats {
 		for _, cat := range list {
 			unique[cat] = true
 		}
-		for _, link := range pages[title].filmLinks {
+	}
+	for _, page := range pages {
+		for _, link := range page.filmLinks {
 			unique[link] = true
 		}
 	}

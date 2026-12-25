@@ -244,3 +244,60 @@ func TestFilmedNamed(t *testing.T) {
 		})
 	}
 }
+
+// TestSections checks which text retells the story: a section inside a story
+// section does too, and one after it at the same level does not.
+func TestSections(t *testing.T) {
+	t.Parallel()
+	const article = "Lead.\n== Plot ==\nPlot text.\n=== Act one ===\nAct text.\n==== Deep ====\nDeep text.\n" +
+		"=== Cast ===\nIn-plot cast.\n== Production ==\nProduction text.\n=== Story ===\nStory text.\n" +
+		"=== Filming ===\nFilming text.\n== Cast ==\nCast text.\n=== Guests ===\nGuest text.\n== Release ==\nEnd."
+	const wantShoot = "Lead.\n== Production ==\nProduction text.\n=== Filming ===\nFilming text.\n== Release ==\nEnd."
+	if diff := cmp.Diff(wantShoot, storyless(article)); diff != "" {
+		t.Errorf("storyless mismatch (-want +got):\n%s", diff)
+	}
+	const wantStory = "\nPlot text.\n\nAct text.\n\nDeep text.\n\nStory text.\n"
+	if diff := cmp.Diff(wantStory, storyOnly(article)); diff != "" {
+		t.Errorf("storyOnly mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestShotInCategoriesHidden checks a category in a hidden comment is not the
+// article's.
+func TestShotInCategoriesHidden(t *testing.T) {
+	t.Parallel()
+	got := shotInCategories("[[Category:Films shot in Rome]]\n<!-- unproven\n[[Category:Films shot in Paris]] -->")
+	if diff := cmp.Diff(map[string]bool{"Rome": true}, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestShotAtNameOtherEvents checks a place where the film was only shown or
+// run from is not read as where it was shot.
+func TestShotAtNameOtherEvents(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Text string
+		Want bool
+	}{{ // Test 0: Where it premiered, with the shoot named first.
+		Text: "After a long shoot the film premiered in Toronto.",
+	}, { // Test 1: The city's own festival.
+		Text: "Shooting ended weeks before the Toronto International Film Festival.",
+	}, { // Test 2: The office the shoot was run from.
+		Text: "The shoot was run from a production office in Toronto.",
+	}, { // Test 3: Shown first, and shot there.
+		Text: "The film premiered in May, and its locations include Toronto.", Want: true,
+	}, { // Test 4: A plain sentence about the shoot.
+		Text: "The shoot was based in Toronto.", Want: true,
+	}, { // Test 5: The place comes before the word for the shoot.
+		Text: "Toronto was the main location.", Want: true,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := ShotAtName(test.Text, "Toronto"); got != test.Want {
+				t.Errorf("ShotAtName(%q) = %t, want %t", test.Text, got, test.Want)
+			}
+		})
+	}
+}

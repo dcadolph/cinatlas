@@ -156,17 +156,10 @@ func ReadArticle(wikitext string) *Article {
 // cast left out, since a cast list names places in characters' titles.
 func storyOnly(wikitext string) string {
 	var b strings.Builder
-	keep, last := false, 0
-	for _, m := range headingLine.FindAllStringSubmatchIndex(wikitext, -1) {
-		if keep {
-			b.WriteString(wikitext[last:m[0]])
+	for _, s := range sections(wikitext) {
+		if s.story != "" && !strings.EqualFold(s.story, "cast") {
+			b.WriteString(wikitext[s.body:s.end])
 		}
-		heading := wikitext[m[2]:m[3]]
-		keep = storySection.MatchString(heading) && !strings.EqualFold(heading, "cast")
-		last = m[1]
-	}
-	if keep {
-		b.WriteString(wikitext[last:])
 	}
 	return b.String()
 }

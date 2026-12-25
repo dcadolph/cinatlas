@@ -323,7 +323,10 @@ func foreignServer(t *testing.T, content string, asks *atomic.Int32) *httptest.S
 			case q.Get("clcontinue") == "":
 				page["revisions"] = []map[string]any{{"revid": 7, "slots": map[string]any{
 					"main": map[string]string{"content": content}}}}
-				page["categories"] = []map[string]string{{"title": "Category:A"}}
+				if title != "Bare" {
+					page["categories"] = []map[string]string{{"title": "Category:A"}}
+				}
+			case title == "Bare":
 			default:
 				page["categories"] = []map[string]string{{"title": "Category:B"}}
 			}
@@ -682,5 +685,52 @@ func TestBackedSavesPartway(t *testing.T) {
 	}
 	if want := backingSaveEvery * backingReadBatch; saved != want {
 		t.Errorf("saved %d articles before the last read, want %d", saved, want)
+	}
+}
+
+// refuseLang is a transport that fails every lookup of local titles.
+type refuseLang struct {
+	// base answers everything else.
+	base http.RoundTripper
+}
+
+// RoundTrip fails a lookup of Korean titles.
+func (r refuseLang) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Query().Get("lllang") == "ko" {
+		return nil, errors.New("connection refused")
+	}
+	return r.base.RoundTrip(req)
+}
+
+// TestBackedForeignUnnamed checks a verdict reached without the places' local
+// titles is not kept, so the article is read again.
+func TestBackedForeignUnnamed(t *testing.T) {
+	t.Parallel()
+	var asks atomic.Int32
+	srv := foreignServer(t, "\ubd80\uc0b0 \ud574\uc6b4\ub300\uc5d0\uc11c \ucd2c\uc601\ub418\uc5c8\ub2e4.", &asks)
+	client := &http.Client{Transport: refuseLang{base: srv.Client().Transport}}
+	b := NewBacking(New(WithHTTPClient(client), WithEndpoint(srv.URL)), "")
+	b.endpointFor = func(string) string { return srv.URL }
+	if _, err := b.Backed(t.Context(), []Claim{{Article: "Wang", Wiki: "ko", Place: "Busan", Label: "Busan"}}); err != nil {
+		t.Fatalf("Backed: %v", err)
+	}
+	if entry, ok := b.cache["ko:Wang"]; ok {
+		t.Errorf("kept %+v without the local titles, want nothing kept", entry)
+	}
+}
+
+// TestForeignReadNoCategories checks an article with no categories keeps the
+// links its sentences about the shoot carry.
+func TestForeignReadNoCategories(t *testing.T) {
+	t.Parallel()
+	var asks atomic.Int32
+	srv := foreignServer(t, "[[\uc81c\uc8fc\ub3c4]]\uc5d0\uc11c\ub3c4 \ucd2c\uc601\ud588\ub2e4.", &asks)
+	c := New(WithHTTPClient(srv.Client()), WithEndpoint(srv.URL))
+	pages, err := c.foreignRead(t.Context(), "ko", []string{"Bare"})
+	if err != nil {
+		t.Fatalf("foreignRead: %v", err)
+	}
+	if diff := cmp.Diff([]string{"Jeju Island"}, pages["Bare"].mentioned); diff != "" {
+		t.Errorf("mentioned mismatch (-want +got):\n%s", diff)
 	}
 }
