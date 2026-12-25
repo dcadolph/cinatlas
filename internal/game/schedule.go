@@ -16,6 +16,9 @@ const (
 	// replayDays is how many days the pool is played again for once the days
 	// dealt run out, about ten years.
 	replayDays = 3650
+	// releaseDays is how many days may pass between dealing and the release
+	// that carries the deal. The replays of those days are written down too.
+	releaseDays = 3
 )
 
 // Film is one film of the pool: its scene, and where the camera really was.
@@ -68,7 +71,8 @@ func fits(film Film, day []Film) bool {
 
 // Check reports the first rule a schedule breaks: five films a day, easiest
 // first, one at least from abroad, no place twice in a day, and no film twice
-// within repeatDays.
+// within repeatDays. Only a day that plays the pool again, so one with no film
+// new to the game, may bring a film back sooner.
 func Check(pool []Film, days []Day) error {
 	films := make(map[string]Film, len(pool))
 	for _, f := range pool {
@@ -79,6 +83,7 @@ func Check(pool []Film, days []Day) error {
 		if len(day) != Rounds {
 			return fmt.Errorf("%w: day %d has %d films", ErrSchedule, n+1, len(day))
 		}
+		replayed := !slices.ContainsFunc(day, func(id string) bool { _, before := last[id]; return !before })
 		var played []Film
 		for _, id := range day {
 			film, ok := films[id]
@@ -91,7 +96,7 @@ func Check(pool []Film, days []Day) error {
 			if len(played) > 0 && played[len(played)-1].Votes < film.Votes {
 				return fmt.Errorf("%w: day %d: %s is easier than the film before it", ErrSchedule, n+1, id)
 			}
-			if before, again := last[id]; again && n-before < repeatDays {
+			if before, again := last[id]; again && !replayed && n-before < repeatDays {
 				return fmt.Errorf("%w: day %d: %s was played %d days before", ErrSchedule, n+1, id, n-before)
 			}
 			last[id] = n
@@ -106,10 +111,16 @@ func Check(pool []Film, days []Day) error {
 
 // Extend returns days with as many new days added as the films not yet
 // scheduled can fill. The days given never change, so a game already played
-// stays the game it was. The same films always give the same days.
-func Extend(pool []Film, days []Day) ([]Day, error) {
+// stays the game it was. When the pool is already played again by day opened,
+// the newest anyone may play, those days are written down first, along with the
+// few that open before a release. The same films always give the same days.
+func Extend(pool []Film, days []Day, opened int) ([]Day, error) {
 	if err := Check(pool, days); err != nil {
 		return nil, err
+	}
+	kept := days
+	if through := opened + releaseDays; len(days) > 0 && through > len(days) {
+		days = replay(pool, days, through-len(days))
 	}
 	used := map[string]bool{}
 	for _, day := range days {
@@ -134,7 +145,8 @@ func Extend(pool []Film, days []Day) ([]Day, error) {
 			}
 		}
 	}
-	return slices.Clone(days), nil
+	// With nothing to deal, the pool goes on playing again by itself.
+	return slices.Clone(kept), nil
 }
 
 // deal shares films out over count days. Each day gets one film from abroad,
@@ -188,8 +200,10 @@ func deal(films []Film, count int, rng *rand.Rand) ([]Day, bool) {
 
 // replay returns days with count more added from films already played, the
 // ones longest unplayed first, so a film comes back within repeatDays only
-// when the pool has none that rested longer. Each day keeps the other rules
-// Check holds. It adds fewer days when the pool cannot fill one.
+// when the pool has none that rested longer. A film no day has had yet stays
+// out, so the days added follow from days alone and a film joining the pool
+// changes none of them. Each day keeps the other rules Check holds. It adds
+// fewer days when the pool cannot fill one.
 func replay(pool []Film, days []Day, count int) []Day {
 	out := slices.Clone(days)
 	last := make(map[string]int, len(pool))
@@ -198,7 +212,7 @@ func replay(pool []Film, days []Day, count int) []Day {
 			last[id] = n + 1
 		}
 	}
-	order := slices.Clone(pool)
+	order := slices.DeleteFunc(slices.Clone(pool), func(f Film) bool { return last[f.IMDBID] == 0 })
 	for range count {
 		slices.SortFunc(order, func(a, b Film) int {
 			return cmp.Or(cmp.Compare(last[a.IMDBID], last[b.IMDBID]),

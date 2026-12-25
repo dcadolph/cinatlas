@@ -24,15 +24,15 @@ func testPool(n int) []Film {
 // never change, and that the result is the same every time.
 func TestExtend(t *testing.T) {
 	t.Parallel()
-	first, err := Extend(testPool(100), nil)
+	first, err := Extend(testPool(100), nil, 0)
 	if err != nil || len(first) != 20 {
 		t.Fatalf("Extend = %d days, %v, want 20", len(first), err)
 	}
-	again, _ := Extend(testPool(100), nil)
+	again, _ := Extend(testPool(100), nil, 0)
 	if diff := cmp.Diff(first, again); diff != "" {
 		t.Errorf("second build differs (-first +second):\n%s", diff)
 	}
-	longer, err := Extend(testPool(150), first)
+	longer, err := Extend(testPool(150), first, 0)
 	if err != nil || len(longer) != 30 {
 		t.Fatalf("Extend = %d days, %v, want 30", len(longer), err)
 	}
@@ -52,12 +52,12 @@ func TestExtendScarce(t *testing.T) {
 	for i := range pool {
 		pool[i].Abroad = i%5 == 0
 	}
-	days, err := Extend(pool, nil)
+	days, err := Extend(pool, nil, 0)
 	if err != nil || len(days) != 20 {
 		t.Errorf("Extend = %d days, %v, want 20", len(days), err)
 	}
 	pool[0].Abroad = false
-	days, err = Extend(pool, nil)
+	days, err = Extend(pool, nil, 0)
 	if err != nil || len(days) != 19 {
 		t.Errorf("Extend = %d days, %v, want 19", len(days), err)
 	}
@@ -74,7 +74,7 @@ func TestExtendShort(t *testing.T) {
 	for i := range pool {
 		pool[i].Real = []Spot{{Lat: 1, Lon: 1}}
 	}
-	days, err := Extend(pool, nil)
+	days, err := Extend(pool, nil, 0)
 	if err != nil || len(days) != 0 {
 		t.Errorf("Extend = %d days, %v, want none", len(days), err)
 	}
@@ -126,17 +126,16 @@ func TestCheck(t *testing.T) {
 func TestReplay(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		Films     int
-		Count     int
-		WantRest  int
-		WantCheck error
+		Films    int
+		Count    int
+		WantRest int
 	}{
-		{Films: 500, Count: 150, WantRest: 90},                         // Test 0: Enough films for each to rest.
-		{Films: 100, Count: 200, WantRest: 15, WantCheck: ErrSchedule}, // Test 1: Too few, so they return sooner.
+		{Films: 500, Count: 150, WantRest: 90}, // Test 0: Enough films for each to rest.
+		{Films: 100, Count: 200, WantRest: 15}, // Test 1: Too few, so they return sooner.
 	}
 	for testNum, test := range tests {
 		pool := testPool(test.Films)
-		days, err := Extend(pool, nil)
+		days, err := Extend(pool, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,8 +146,8 @@ func TestReplay(t *testing.T) {
 		if diff := cmp.Diff(days, all[:len(days)]); diff != "" {
 			t.Errorf("test %d: days dealt changed (-want +got):\n%s", testNum, diff)
 		}
-		if err := Check(pool, all); !errors.Is(err, test.WantCheck) {
-			t.Errorf("test %d: Check = %v, want %v", testNum, err, test.WantCheck)
+		if err := Check(pool, all); err != nil {
+			t.Errorf("test %d: Check = %v", testNum, err)
 		}
 		last := map[string]int{}
 		for n, day := range all {
@@ -160,6 +159,57 @@ func TestReplay(t *testing.T) {
 					t.Errorf("test %d: day %d: %s rested %d days, want %d", testNum, n+1, id, n-before, test.WantRest)
 				}
 				last[id] = n
+			}
+		}
+	}
+}
+
+// TestExtendAfterReplay checks that films joining once the pool is played again
+// change no day anyone may have played, and are dealt after those days.
+func TestExtendAfterReplay(t *testing.T) {
+	t.Parallel()
+	const opened = 30
+	pool := testPool(103)
+	days, err := Extend(pool, nil, 0)
+	if err != nil || len(days) != 20 {
+		t.Fatalf("Extend = %d days, %v, want 20", len(days), err)
+	}
+	before, err := New(pool, days)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := Extend(pool, days, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(days, same); diff != "" {
+		t.Errorf("with nothing to deal the days changed (-want +got):\n%s", diff)
+	}
+	bigger := testPool(150)
+	longer, err := Extend(bigger, days, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := New(bigger, longer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(before.days[:opened+releaseDays], after.days[:opened+releaseDays]); diff != "" {
+		t.Errorf("played days changed (-want +got):\n%s", diff)
+	}
+	if got := after.Left(launch.AddDate(0, 0, opened-1)); got != releaseDays+10 {
+		t.Errorf("Left = %d, want %d", got, releaseDays+10)
+	}
+	fresh := map[string]bool{}
+	for _, day := range longer[opened+releaseDays:] {
+		for _, id := range day {
+			fresh[id] = true
+		}
+	}
+	for _, day := range days {
+		for _, id := range day {
+			if fresh[id] {
+				t.Errorf("%s was dealt twice", id)
 			}
 		}
 	}

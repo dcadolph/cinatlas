@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/dcadolph/cinatlas/internal/game"
 	"github.com/dcadolph/cinatlas/internal/logutil"
@@ -23,7 +24,8 @@ const (
 )
 
 // runGame deals the films of the pool that no day has yet into new days and
-// adds them to the days file. The days already there never change. It deals
+// adds them to the days file. The days already there never change, and replays
+// that people may have played are written down before the new days. It deals
 // nothing while the pool holds a film too explicit for the general pages.
 func runGame(ctx context.Context, args []string) int {
 	var opt options
@@ -75,7 +77,7 @@ func runGame(ctx context.Context, args []string) int {
 	if len(explicit) > 0 {
 		return fail(fmt.Errorf("too explicit for the game: %s", strings.Join(explicit, ", ")))
 	}
-	longer, err := game.Extend(films, days)
+	longer, err := game.Extend(films, days, game.Newest(time.Now()))
 	if err != nil {
 		return fail(err)
 	}
