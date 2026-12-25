@@ -25,6 +25,9 @@ type placeFilm struct {
 	Title string `json:"title"`
 	// Year is the first release year, zero when unknown.
 	Year int `json:"year,omitempty"`
+	// DirectedBy is the director of a title that shares its name and year with
+	// another here, empty for any other.
+	DirectedBy string `json:"directedBy,omitempty"`
 	// Coming reports that the title is not out yet.
 	Coming bool `json:"coming,omitempty"`
 	// Poster is the poster image, empty when none exists.
@@ -77,6 +80,7 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "place lookup failed", http.StatusBadGateway)
 		return
 	}
+	s.nameDirectors(r.Context(), result.Movies)
 	answer := placeFilmsAnswer{Total: result.Total, Films: make([]placeFilm, 0, len(result.Movies))}
 	for i, m := range result.Movies {
 		film := toPlaceFilm(m)
@@ -91,7 +95,7 @@ func (s *Server) handlePlaceFilms(w http.ResponseWriter, r *http.Request) {
 // toPlaceFilm converts a title to its entry in a place's films answer.
 func toPlaceFilm(m model.Movie) placeFilm {
 	film := placeFilm{Title: m.Title, Year: m.Year, Coming: coming(m, time.Now()),
-		Poster: m.PosterURL, Link: m.Link(), Category: m.CategoryURL}
+		Poster: m.PosterURL, Link: m.Link(), Category: m.CategoryURL, DirectedBy: m.DirectedBy}
 	if m.TMDBID > 0 {
 		film.Key = strconv.Itoa(m.TMDBID)
 		if m.IsTV() {

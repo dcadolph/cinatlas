@@ -544,6 +544,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if data.Corrected == "" {
 		s.attachPersonFilms(ctx, query, data.PeopleFirst, &data)
 	}
+	s.tellApart(ctx, data.SearchMovies, data.AtMovies)
 	failure := failures.Err()
 	if failure != nil {
 		w.Header().Set("Cache-Control", "no-store")

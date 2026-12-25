@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dcadolph/cinatlas/internal/fold"
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/logutil"
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -247,13 +248,37 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 	if query.Offset < 0 || query.Offset >= result.Total {
 		return result, nil
 	}
+	twins := twinIDs(hits)
 	hits = hits[query.Offset:min(result.Total, query.Offset+query.Limit)]
 
 	result.Movies = Enrich(ctx, s.finder, hits)
 	for i, hit := range hits {
 		result.Movies[i].CategoryURL = s.categoryLink(hit)
+		result.Movies[i].Twin = twins[hit.IMDBID]
 	}
 	return result, nil
+}
+
+// twinIDs returns the IMDB ids of the titles that share their name and year
+// with another in the whole list, whichever pages the two fall on.
+func twinIDs(hits []wikidata.Film) map[string]bool {
+	type key struct {
+		name string
+		year int
+	}
+	first, twins := map[key]string{}, map[string]bool{}
+	for _, hit := range hits {
+		if hit.Year == 0 {
+			continue
+		}
+		k := key{name: fold.Name(hit.Title), year: hit.Year}
+		if other, ok := first[k]; !ok {
+			first[k] = hit.IMDBID
+		} else if other != hit.IMDBID {
+			twins[other], twins[hit.IMDBID] = true, true
+		}
+	}
+	return twins
 }
 
 // markedLast puts the titles only a category records at a place after the

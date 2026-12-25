@@ -37,6 +37,11 @@ type Movie struct {
 	ReleaseDate string `json:"releaseDate,omitempty"`
 	// Director is the credited director name, empty when unknown.
 	Director string `json:"director,omitempty"`
+	// Twin reports that another title in the same list has this name and year.
+	Twin bool `json:"-"`
+	// DirectedBy is the director a list shows beside the year to tell a twin
+	// apart, empty for any other title.
+	DirectedBy string `json:"-"`
 	// DirectorIDs lists the TMDB person ids of every credited director, empty when
 	// unknown.
 	DirectorIDs []int `json:"directorIds,omitempty"`

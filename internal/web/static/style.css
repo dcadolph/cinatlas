@@ -1232,6 +1232,9 @@ a.shelf-card:hover .shelf-art {
   position: absolute;
   top: 5px;
   left: 5px;
+  max-width: calc(100% - 10px);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: 1px 6px;
   font-size: 9.5px;
   font-weight: 700;

@@ -129,7 +129,7 @@
     var a = document.createElement("a");
     a.className = "shelf-card";
     a.href = film.link;
-    a.title = film.title + (film.year ? " (" + film.year + ")" : "");
+    a.title = film.title + (film.year ? " (" + film.year + (film.directedBy ? ", directed by " + film.directedBy : "") + ")" : "");
     var art = document.createElement("div");
     art.className = "shelf-art";
     if (film.poster) {
@@ -147,7 +147,7 @@
     if (film.year) {
       var year = document.createElement("span");
       year.className = "year-badge";
-      year.textContent = (film.coming ? "Coming " : "") + film.year;
+      year.textContent = (film.coming ? "Coming " : "") + film.year + (film.directedBy ? " · " + film.directedBy : "");
       art.appendChild(year);
     }
     var badge = document.createElement("span");

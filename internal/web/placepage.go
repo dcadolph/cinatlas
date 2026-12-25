@@ -215,6 +215,7 @@ func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeV
 	}
 	data.Place = &view
 	data.PlacePicture = <-pictureCh
+	s.nameDirectors(r.Context(), result.Movies)
 	data.PlaceMovies = result.Movies
 	data.PlaceTotal = result.Total
 	data.CountryOnly = result.CountryOnly

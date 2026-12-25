@@ -563,3 +563,32 @@ func TestEnrichOutOfTime(t *testing.T) {
 		}
 	}
 }
+
+// TestAtTwins checks two titles that share a name and year are marked though
+// they fall on different pages, and no other title is.
+func TestAtTwins(t *testing.T) {
+	t.Parallel()
+	svc := New(fixedResolver(&wikidata.Result{}), fixedPlaces([]wikidata.Film{
+		{Title: "David", Year: 2013, IMDBID: "tt1"},
+		{Title: "Heat", Year: 1995, IMDBID: "tt2"},
+		{Title: "Heat", Year: 1986, IMDBID: "tt3"},
+		{Title: "Undated", IMDBID: "tt4"},
+		{Title: "Undated", IMDBID: "tt5"},
+		{Title: "david", Year: 2013, IMDBID: "tt6"},
+	}), fixedDoubles(nil), fixedSections(nil, nil), fixedShotIn(nil, nil), fixedCompanies(nil, nil), mapFinder{})
+	got := map[string]bool{}
+	for _, offset := range []int{0, 3} {
+		result, err := svc.At(t.Context(), "Chennai", AtQuery{Offset: offset, Limit: 3})
+		if err != nil {
+			t.Fatalf("At: %v", err)
+		}
+		for _, m := range result.Movies {
+			if m.Twin {
+				got[m.IMDBID] = true
+			}
+		}
+	}
+	if want := map[string]bool{"tt1": true, "tt6": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("twins = %v, want %v", got, want)
+	}
+}

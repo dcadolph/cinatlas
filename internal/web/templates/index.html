@@ -145,14 +145,14 @@
     <h2>{{.Heading}} <span class="count">{{len .Titles}}</span></h2>
     <div class="shelf">
       {{range .Titles}}
-      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      <a class="shelf-card" href="{{.Path}}" title="{{.Title}}{{if .Year}} ({{.Year}}{{with .DirectedBy}}, directed by {{.}}{{end}}){{end}}">
         <div class="shelf-art">
           {{if .PosterURL}}
           <img src="{{.PosterURL}}" alt="{{.Title}}" loading="lazy">
           {{else}}
           <div class="art-empty art-title">{{.Title}}</div>
           {{end}}
-          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+          {{if .Year}}<span class="year-badge">{{.Year}}{{with .DirectedBy}} · {{.}}{{end}}</span>{{end}}
         </div>
         <span class="shelf-title">{{.Title}}</span>
       </a>
@@ -228,7 +228,7 @@
     <div class="shelf">
       {{range .AtMovies}}
       {{if .Link}}
-      <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}{{with .DirectedBy}}, directed by {{.}}{{end}}){{end}}">
       {{else}}
       <div class="shelf-card shelf-flat">
       {{end}}
@@ -238,7 +238,7 @@
           {{else}}
           <div class="art-empty art-title">{{.Title}}</div>
           {{end}}
-          {{if .Year}}<span class="year-badge">{{.Year}}</span>{{end}}
+          {{if .Year}}<span class="year-badge">{{.Year}}{{with .DirectedBy}} · {{.}}{{end}}</span>{{end}}
         </div>
         <span class="shelf-title">{{.Title}}</span>
       {{if .Link}}</a>{{else}}</div>{{end}}
@@ -684,7 +684,7 @@
         {{if and $.ContradictedNote (eq $i $.ContradictedFrom)}}<h2 class="shelf-note">{{$.ContradictedNote}}</h2>{{end}}
         {{if .CategoryURL}}<div class="shelf-cell">{{end}}
         {{if .Link}}
-        <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+        <a class="shelf-card" href="{{.Link}}" title="{{.Title}}{{if .Year}} ({{.Year}}{{with .DirectedBy}}, directed by {{.}}{{end}}){{end}}">
         {{else}}
         <div class="shelf-card shelf-flat">
         {{end}}
@@ -694,7 +694,7 @@
             {{else}}
             <div class="art-empty art-title">{{.Title}}</div>
             {{end}}
-            {{if .Year}}<span class="year-badge">{{yearOf .}}</span>{{end}}
+            {{if .Year}}<span class="year-badge">{{yearOf .}}{{with .DirectedBy}} · {{.}}{{end}}</span>{{end}}
           </div>
           <span class="shelf-title">{{.Title}}</span>
         {{if .Link}}</a>{{else}}</div>{{end}}
