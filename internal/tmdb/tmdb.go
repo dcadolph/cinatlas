@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/dcadolph/cinatlas/internal/imdb"
 	"github.com/dcadolph/cinatlas/internal/model"
@@ -282,6 +283,34 @@ func (c *HTTPClient) Keyword(ctx context.Context, term string) ([]KeywordMatch, 
 		return nil, err
 	}
 	return out.Results, nil
+}
+
+// KeywordIDs returns the ids of the matches that say term, an exact name first.
+// Case, spaces, and hyphens are ignored, since TMDB keeps "feel good" beside
+// "feelgood". TMDB also suggests tags that only start alike, and those say
+// something else, so they are left out.
+func KeywordIDs(matches []KeywordMatch, term string) []int {
+	want := bareWord(term)
+	var exact, near []int
+	for _, m := range matches {
+		switch {
+		case strings.EqualFold(m.Name, term):
+			exact = append(exact, m.ID)
+		case bareWord(m.Name) == want:
+			near = append(near, m.ID)
+		}
+	}
+	return append(exact, near...)
+}
+
+// bareWord returns s in lower case with only its letters and digits.
+func bareWord(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
 }
 
 // joinIDs renders ids as a separator-joined string for a query parameter.

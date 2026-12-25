@@ -104,7 +104,7 @@ var lexicon = []rule{
 	{phrases: []string{"funny", "hilarious", "laugh", "comedy", "comedies", "goofy", "silly", "lighthearted", "light-hearted"},
 		genres: []int{genreComedy}},
 	{phrases: []string{"dark", "gritty", "bleak", "grim"}, keywords: []string{"dark", "gritty"}},
-	{phrases: []string{"feel-bad", "disturbing", "unsettling"}, keywords: []string{"disturbing"}},
+	{phrases: []string{"feel-bad", "disturbing", "unsettling"}, keywords: []string{"disturbed", "unsettling"}},
 
 	// Energy and action.
 	{phrases: []string{"action", "explosions", "adrenaline", "high octane", "high-octane", "fast paced", "fast-paced"},

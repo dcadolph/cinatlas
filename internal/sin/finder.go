@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/dcadolph/cinatlas/internal/httpcache"
@@ -183,8 +182,8 @@ func (f *Finder) resolveTerms(ctx context.Context, terms []string) (ids []int, f
 	return ids, failed
 }
 
-// lookup resolves one term against the keyword search, preferring the
-// exact-name match over TMDB's first suggestion. It also reports whether the
+// lookup resolves one term to the tag that says it, and to none when TMDB only
+// suggests others. It also reports whether the
 // answer is durable; network failures are not, so a later query can retry.
 func (f *Finder) lookup(ctx context.Context, term string) (termID, bool) {
 	matches, err := orStored(ctx, func(ctx context.Context) ([]tmdb.KeywordMatch, error) {
@@ -194,13 +193,8 @@ func (f *Finder) lookup(ctx context.Context, term string) (termID, bool) {
 		f.log.Error("sin keyword resolve failed", "term", term, "err", err)
 		return termID{}, false
 	}
-	for _, m := range matches {
-		if strings.EqualFold(m.Name, term) {
-			return termID{id: m.ID, ok: true}, true
-		}
-	}
-	if len(matches) > 0 {
-		return termID{id: matches[0].ID, ok: true}, true
+	if ids := tmdb.KeywordIDs(matches, term); len(ids) > 0 {
+		return termID{id: ids[0], ok: true}, true
 	}
 	return termID{}, true
 }

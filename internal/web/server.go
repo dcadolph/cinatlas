@@ -1137,8 +1137,8 @@ func castChips(names, labels []string) []string {
 	return append(chips, labels...)
 }
 
-// resolveKeywords maps each theme term to its top TMDB keyword id, dropping
-// terms that resolve to nothing.
+// resolveKeywords maps each theme term to the ids of the TMDB keywords that say
+// it, dropping terms that none does.
 func (s *Server) resolveKeywords(ctx context.Context, terms []string) []int {
 	var ids []int
 	for _, term := range terms {
@@ -1148,9 +1148,7 @@ func (s *Server) resolveKeywords(ctx context.Context, terms []string) []int {
 			slipped(ctx, err)
 			continue
 		}
-		if len(matches) > 0 {
-			ids = append(ids, matches[0].ID)
-		}
+		ids = append(ids, tmdb.KeywordIDs(matches, term)...)
 	}
 	return ids
 }

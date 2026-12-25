@@ -327,3 +327,32 @@ func TestKeyword(t *testing.T) {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// TestKeywordIDs checks a term finds the tags that say it, the exact one
+// first, and never a tag that only starts alike.
+func TestKeywordIDs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Term    string
+		Matches []KeywordMatch
+		Want    []int
+	}{{ // Test 0: Spaces and hyphens do not matter.
+		Term:    "feel-good",
+		Matches: []KeywordMatch{{ID: 1, Name: "feel good"}, {ID: 2, Name: "feel good music"}, {ID: 3, Name: "feelgood"}},
+		Want:    []int{1, 3},
+	}, { // Test 1: The exact name comes first.
+		Term:    "coming of age",
+		Matches: []KeywordMatch{{ID: 1, Name: "Coming-of-Age"}, {ID: 2, Name: "Coming of Age"}},
+		Want:    []int{2, 1},
+	}, { // Test 2: Suggestions that say something else.
+		Term:    "disturbing",
+		Matches: []KeywordMatch{{ID: 1, Name: "disturbing currents"}, {ID: 2, Name: "disturbia"}},
+	}, { // Test 3: Nothing suggested.
+		Term: "heist",
+	}}
+	for testNum, test := range tests {
+		if diff := cmp.Diff(test.Want, KeywordIDs(test.Matches, test.Term)); diff != "" {
+			t.Errorf("test %d: ids mismatch (-want +got):\n%s", testNum, diff)
+		}
+	}
+}
