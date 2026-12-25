@@ -75,6 +75,16 @@ const atlasSpotPointsQuery = `SELECT DISTINCT ?spot ?coord WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb . ?spot wdt:P625 ?coord .
 }`
 
+// atlasSeatPointsQuery pulls where the filming spots with no point of their own
+// have their seat. Wikidata records a studio as a company, so its point is
+// often kept on its headquarters. A seat it has left does not count.
+const atlasSeatPointsQuery = `SELECT DISTINCT ?spot ?coord WHERE {
+  { SELECT DISTINCT ?spot WHERE { ?film wdt:P915 ?spot ; wdt:P345 ?imdb . } }
+  ?spot p:P159 ?seat . ?seat pq:P625 ?coord .
+  MINUS { ?seat pq:P582 ?left . }
+  FILTER NOT EXISTS { ?spot wdt:P625 [] . }
+}`
+
 // atlasSpotKindsQuery pulls what kind of place each filming spot is.
 const atlasSpotKindsQuery = `SELECT DISTINCT ?spot ?kind WHERE {
   ?film wdt:P915 ?spot ; wdt:P345 ?imdb . ?spot wdt:P31 ?kind .
@@ -861,6 +871,7 @@ func (a *Atlas) refresh(ctx context.Context) error {
 	if len(p.spotPoints) == 0 {
 		p.spotPoints = a.lastPoints()
 	}
+	p.placeSeats(a.lastPoints)
 	if len(p.spotKinds) == 0 {
 		p.spotKinds = a.lastKinds()
 	}
@@ -1142,6 +1153,20 @@ func (p *atlasPulls) filmIDs() map[string]string {
 		}
 	}
 	return ids
+}
+
+// placeSeats gives each spot with no point of its own the point of its seat.
+// With no seats pulled, such a spot keeps the point last had.
+func (p *atlasPulls) placeSeats(last func() map[string]atlasPoint) {
+	seats := p.seatPoints
+	if len(seats) == 0 {
+		seats = last()
+	}
+	for spot, at := range seats {
+		if _, ok := p.spotPoints[spot]; !ok {
+			p.spotPoints[spot] = at
+		}
+	}
 }
 
 // lowerID reports whether IMDB id a comes before b. Any id comes before none.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,8 @@ func atlasRows(query string) string {
 			`{"spot":{"value":"` + entityPrefix + `Q1"},"anc":{"value":"` + entityPrefix + `Q90"}},` +
 			`{"spot":{"value":"` + entityPrefix + `Q1"},"anc":{"value":"` + entityPrefix + `Q142"}},` +
 			`{"spot":{"value":"` + entityPrefix + `Q2"},"anc":{"value":"` + entityPrefix + `Q142"}}]}}`
+	case strings.Contains(query, "pq:P625"):
+		return `{"results":{"bindings":[]}}`
 	case strings.Contains(query, "?spot wdt:P625"):
 		return `{"results":{"bindings":[{"spot":{"value":"` + entityPrefix +
 			`Q1"},"coord":{"value":"Point(2.294 48.858)"}}]}}`
@@ -525,5 +528,35 @@ func TestAtlasRunNotSaved(t *testing.T) {
 	<-done
 	if built.IsZero() || !again.Equal(built) {
 		t.Errorf("built %v then %v, want one copy in use and no second pull", built, again)
+	}
+}
+
+// TestPlaceSeats checks that a spot with no point of its own takes its seat's,
+// and that a failed pull of seats leaves the points last had.
+func TestPlaceSeats(t *testing.T) {
+	t.Parallel()
+	own, seat, last := atlasPoint{48.8, 2.2}, atlasPoint{51.4, -0.4}, atlasPoint{52.3, 13.1}
+	tests := []struct {
+		Points map[string]atlasPoint
+		Seats  map[string]atlasPoint
+		Want   map[string]atlasPoint
+	}{{ // Test 0: A seat fills a gap, and the last points are not asked.
+		Points: map[string]atlasPoint{"Q1": own}, Seats: map[string]atlasPoint{"Q2": seat},
+		Want: map[string]atlasPoint{"Q1": own, "Q2": seat},
+	}, { // Test 1: A spot's own point stands.
+		Points: map[string]atlasPoint{"Q1": own}, Seats: map[string]atlasPoint{"Q1": seat},
+		Want: map[string]atlasPoint{"Q1": own},
+	}, { // Test 2: With no seats pulled, the point last had fills the gap.
+		Points: map[string]atlasPoint{"Q1": own}, Want: map[string]atlasPoint{"Q1": own, "Q2": last},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			p := &atlasPulls{spotPoints: test.Points, seatPoints: test.Seats}
+			p.placeSeats(func() map[string]atlasPoint { return map[string]atlasPoint{"Q1": last, "Q2": last} })
+			if !maps.Equal(p.spotPoints, test.Want) {
+				t.Errorf("points = %v, want %v", p.spotPoints, test.Want)
+			}
+		})
 	}
 }

@@ -66,6 +66,8 @@ type atlasPulls struct {
 	spotLabels map[string]string
 	// spotPoints maps a spot item to where it is.
 	spotPoints map[string]atlasPoint
+	// seatPoints maps a spot item with no point of its own to its seat.
+	seatPoints map[string]atlasPoint
 	// spotKinds maps a spot item to the plain word for what it is.
 	spotKinds map[string]string
 	// released maps a title item to its earliest release year.
@@ -106,8 +108,8 @@ type atlasPulls struct {
 func newAtlasPulls() *atlasPulls {
 	return &atlasPulls{
 		filmLabels: map[string]string{}, spotLabels: map[string]string{},
-		spotPoints: map[string]atlasPoint{}, spotKinds: map[string]string{}, released: map[string]int{},
-		series: map[string]pulledSeries{}, ancestry: map[string][]string{}, settings: map[string][]string{},
+		spotPoints: map[string]atlasPoint{}, seatPoints: map[string]atlasPoint{}, spotKinds: map[string]string{},
+		released: map[string]int{}, series: map[string]pulledSeries{}, ancestry: map[string][]string{}, settings: map[string][]string{},
 		settingAncestry: map[string][]string{}, articles: map[string]string{}, spotArticles: map[string]string{},
 		animated: map[string]bool{}, mixed: map[string]bool{}, nonfiction: map[string]bool{}, countryOnly: map[string]bool{},
 		ids: map[string]string{},
@@ -174,6 +176,17 @@ func (pull atlasPull) run(ctx context.Context, a *Atlas, p *atlasPulls, waits []
 	}
 }
 
+// addPoint puts the point coord names into points under spot, unless spot has
+// one already.
+func addPoint(points map[string]atlasPoint, spot, coord string) {
+	if _, ok := points[spot]; ok {
+		return
+	}
+	if lat, lon, ok := ParsePoint(coord); ok {
+		points[spot] = atlasPoint{lat, lon}
+	}
+}
+
 // atlasPullList returns every atlas pull in the order they run.
 func atlasPullList() []atlasPull {
 	return []atlasPull{
@@ -189,14 +202,13 @@ func atlasPullList() []atlasPull {
 			p.spotLabels[p.item(row, "spot")] = row["spotLabel"].Value
 		}, reset: func(p *atlasPulls) { p.spotLabels = map[string]string{} }},
 		{name: "spot points", query: atlasSpotPointsQuery, add: func(p *atlasPulls, row sparqlRow) {
-			spot := p.item(row, "spot")
-			if _, ok := p.spotPoints[spot]; ok {
-				return
-			}
-			if lat, lon, ok := ParsePoint(row["coord"].Value); ok {
-				p.spotPoints[spot] = atlasPoint{lat, lon}
-			}
+			addPoint(p.spotPoints, p.item(row, "spot"), row["coord"].Value)
 		}, reset: func(p *atlasPulls) { p.spotPoints = map[string]atlasPoint{} }, failed: func(*atlasPulls) {}},
+		{name: "seat points", query: atlasSeatPointsQuery, add: func(p *atlasPulls, row sparqlRow) {
+			addPoint(p.seatPoints, p.item(row, "spot"), row["coord"].Value)
+		}, reset: func(p *atlasPulls) { p.seatPoints = map[string]atlasPoint{} }, failed: func(p *atlasPulls) {
+			p.seatPoints = nil
+		}},
 		{name: "spot kinds", query: atlasSpotKindsQuery, add: func(p *atlasPulls, row sparqlRow) {
 			if word := kinds()[itemID(row["kind"].Value)]; word != "" {
 				spot := p.item(row, "spot")
