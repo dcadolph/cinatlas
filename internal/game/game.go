@@ -2,11 +2,14 @@ package game
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -152,14 +155,29 @@ func (g *Game) Day(number int) ([]Film, bool) {
 // Offered returns the places a player with no globe picks from for film on a
 // day: one right, the rest places other films of the pool were shot, all well
 // apart. The same day and film always give the same places in one order.
+// A film joining the pool leaves the rest in their order, so it changes few of
+// the choices.
 func (g *Game) Offered(number int, film Film) []Spot {
 	rng := rand.New(rand.NewPCG(uint64(number), uint64(film.TMDBID))) //nolint:gosec // A shuffle, not a secret.
 	out := []Spot{film.Real[0]}
-	for _, i := range rng.Perm(len(g.films)) {
+	type standing struct {
+		// at is where the film stands in line.
+		at uint64
+		// film is its place in the pool.
+		film int
+	}
+	order := make([]standing, len(g.films))
+	for i, other := range g.films {
+		order[i] = standing{at: draw(number, film, other), film: i}
+	}
+	slices.SortFunc(order, func(a, b standing) int {
+		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(g.films[a.film].IMDBID, g.films[b.film].IMDBID))
+	})
+	for _, next := range order {
 		if len(out) == Choices {
 			break
 		}
-		spot := g.films[i].Real[0]
+		spot := g.films[next.film].Real[0]
 		_, fromReal := Nearest(spot, film.Real)
 		_, fromOthers := Nearest(spot, out)
 		if min(fromReal, fromOthers) >= choiceKM {
@@ -168,4 +186,23 @@ func (g *Game) Offered(number int, film Film) []Spot {
 	}
 	rng.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
 	return slices.Clip(out)
+}
+
+// draw returns where another film of the pool stands in line to give a place
+// for film on a day.
+func draw(number int, film, other Film) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(strconv.Itoa(number) + "|" + film.IMDBID + "|" + other.IMDBID))
+	return rand.NewPCG(h.Sum64(), 0).Uint64()
+}
+
+// Place returns the place of the pool a player may pick by name, and false
+// when no film has it.
+func (g *Game) Place(name string) (Spot, bool) {
+	for _, f := range g.films {
+		if f.Real[0].Name == name {
+			return f.Real[0], true
+		}
+	}
+	return Spot{}, false
 }

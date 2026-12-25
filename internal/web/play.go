@@ -142,7 +142,8 @@ func (s *Server) handlePlayGuess(w http.ResponseWriter, r *http.Request) {
 }
 
 // guessSpot returns the point a guess stands for, and false when it names no
-// offered place or lies off the map.
+// place of the pool or lies off the map. A page opened before a release may
+// offer a place the round no longer does, and that pick still counts.
 func (s *Server) guessSpot(guess playGuess, film game.Film) (game.Spot, bool) {
 	if guess.Place != "" {
 		for _, spot := range s.game.Offered(guess.Day, film) {
@@ -150,7 +151,7 @@ func (s *Server) guessSpot(guess playGuess, film game.Film) (game.Spot, bool) {
 				return spot, true
 			}
 		}
-		return game.Spot{}, false
+		return s.game.Place(guess.Place)
 	}
 	if guess.Lat == nil || guess.Lon == nil || math.Abs(*guess.Lat) > 90 || math.Abs(*guess.Lon) > 180 {
 		return game.Spot{}, false

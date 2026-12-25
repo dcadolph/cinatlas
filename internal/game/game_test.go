@@ -150,3 +150,33 @@ func TestDefaultNeverRunsDry(t *testing.T) {
 		}
 	}
 }
+
+// TestOfferedHolds checks a film joining the pool leaves nearly every round's
+// choices as they were, and that a place once offered can still be picked.
+func TestOfferedHolds(t *testing.T) {
+	t.Parallel()
+	whole := Default()
+	fewer := &Game{films: whole.films[1:], byID: whole.byID, days: whole.days}
+	rounds, changed := 0, 0
+	for number := 1; number <= 23; number++ {
+		films, _ := whole.Day(number)
+		for _, film := range films {
+			before, after := fewer.Offered(number, film), whole.Offered(number, film)
+			rounds++
+			if !slices.Equal(before, after) {
+				changed++
+			}
+			for _, spot := range before {
+				if _, ok := whole.Place(spot.Name); !ok {
+					t.Errorf("day %d: %s can no longer be picked", number, spot.Name)
+				}
+			}
+		}
+	}
+	if changed*4 > rounds {
+		t.Errorf("one film changed %d of %d rounds, want few", changed, rounds)
+	}
+	if _, ok := whole.Place("Nowhere"); ok {
+		t.Error("a place no film has can be picked")
+	}
+}
