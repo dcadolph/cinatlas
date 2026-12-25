@@ -30,6 +30,8 @@ const (
 	laterPerson = "This person's page isn't loading right now"
 	// laterSearch heads a search for people.
 	laterSearch = "This search isn't loading right now"
+	// laterGlobe heads a globe.
+	laterGlobe = "This globe isn't loading right now"
 )
 
 // laterMedia returns the heading for a title page of the given medium.
@@ -71,6 +73,16 @@ func (s *Server) renderTryLater(w http.ResponseWriter, r *http.Request, data pag
 	w.Header().Set("Retry-After", strconv.Itoa(tryLaterSeconds(err)))
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, http.StatusServiceUnavailable, "index.html", data)
+}
+
+// renderMissing answers a page whose subject could not be had: a 404 when TMDB
+// says there is no such thing, else the page that asks to try later.
+func (s *Server) renderMissing(w http.ResponseWriter, r *http.Request, heading string, err error) {
+	if errors.Is(err, tmdb.ErrNotFound) {
+		s.handleNotFound(w, r)
+		return
+	}
+	s.renderTryLater(w, r, pageData{}, heading, err)
 }
 
 // tryLaterSeconds returns how many seconds to wait after err: tryLaterWait, or

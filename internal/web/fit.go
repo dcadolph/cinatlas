@@ -90,6 +90,9 @@ func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
 			data.Unchecked++
 		}
 	}
+	if data.Unchecked > 0 {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	s.render(w, http.StatusOK, "fit.html", data)
 }
 

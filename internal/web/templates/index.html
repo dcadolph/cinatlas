@@ -48,7 +48,7 @@
     <form class="search-form" action="/search" method="get">
       <div class="search-box">
         <input class="search-input" type="search" name="q" value="{{.Query}}" id="search-input"
-               placeholder="A place, a film, or a person. One box finds them all." data-hints
+               placeholder="A place, a film, or a person. One box finds them all." data-hints aria-label="Search for a film, a person, or a place"
                autocomplete="off" {{if not .Movie}}{{if not .Person}}autofocus{{end}}{{end}}>
         <button type="button" class="search-clear" id="search-clear" aria-label="Clear search" title="Clear" hidden>×</button>
       </div>
@@ -724,7 +724,7 @@
   </section>
   {{end}}
 
-  {{if and (not .Movie) (not .Person) (not .Place) (not .SearchMovies) (not .SearchPeople) (not .AtMovies) (not .PlaceNote) (not .Error)}}
+  {{if and (not .Movie) (not .Person) (not .Place) (not .SearchMovies) (not .SearchShows) (not .SearchPeople) (not .NamedPeople) (not .AtMovies) (not .PlaceNote) (not .Error)}}
   <section class="home-hero">
     <div class="home-head">
       <span class="eyebrow">Feature presentation</span>

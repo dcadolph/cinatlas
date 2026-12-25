@@ -60,7 +60,9 @@ func (s *Server) searchPlace(ctx context.Context, query string) (*placeHit, []mo
 		addr, ok, err := s.addresses.AddressFor(ctx, name)
 		if err != nil {
 			s.log.Warn("place address failed", "place", name, "err", err)
-			addr, ok = s.ownPlace(name)
+			if addr, ok = s.ownPlace(name); !ok {
+				slipped(ctx, err)
+			}
 		}
 		if ok {
 			key, hit = addr.Item, addressHit(addr)
@@ -69,6 +71,7 @@ func (s *Server) searchPlace(ctx context.Context, query string) (*placeHit, []mo
 	result, err := s.locator.At(ctx, key, locate.AtQuery{Limit: maxSimilar})
 	if err != nil {
 		s.log.Error("place search failed", "place", name, "err", err)
+		slipped(ctx, err)
 		return nil, nil
 	}
 	if len(result.Movies) == 0 {

@@ -165,10 +165,7 @@ func (s *Server) handlePlaceAddress(w http.ResponseWriter, r *http.Request) {
 // stays reachable through pagination, and nothing is hidden.
 func (s *Server) renderPlace(w http.ResponseWriter, r *http.Request, view placeView) {
 	params := placeParams(r)
-	page, err := strconv.Atoi(params.Get("page"))
-	if err != nil || page < 1 {
-		page = 1
-	}
+	page := pageNumber(params.Get("page"))
 	sortOrder := params.Get("sort")
 	decade, _ := strconv.Atoi(params.Get("decade"))
 	data := pageData{Query: view.Name}

@@ -505,7 +505,7 @@ func newShelf(heading string, titles []model.Movie) shelf {
 // handleSearch renders one query across every axis at once: movies, people,
 // and the query as a filming place, most relevant first.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, failures := watchSlips(r.Context())
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	data := pageData{Query: query}
 	if query == "" {
@@ -522,6 +522,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		multi, err := s.tmdb.SearchMulti(ctx, query)
 		if err != nil {
 			s.log.Error("multi search failed", "query", query, "err", err)
+			slipped(ctx, err)
 			return
 		}
 		data.applyMulti(query, multi)
@@ -539,7 +540,15 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if data.Corrected == "" {
 		s.attachPersonFilms(ctx, query, data.PeopleFirst, &data)
 	}
+	failure := failures.Err()
+	if failure != nil {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if !data.hasSearchResults() && data.PlaceNote == nil {
+		if failure != nil {
+			s.renderTryLater(w, r, data, laterSearch, failure)
+			return
+		}
 		data.Error = fmt.Sprintf("We could not find a film, a person, or a place called %q.", query)
 		s.render(w, http.StatusNotFound, "index.html", data)
 		return
@@ -565,6 +574,7 @@ func (s *Server) correctSearch(ctx context.Context, query string, data *pageData
 	result, err := s.locator.At(ctx, similar[0].Item, locate.AtQuery{Limit: maxSimilar})
 	if err != nil {
 		s.log.Error("place search failed", "place", similar[0].Name, "err", err)
+		slipped(ctx, err)
 		return
 	}
 	if len(result.Movies) > 0 {
@@ -583,6 +593,7 @@ func (s *Server) fuzzyFallback(ctx context.Context, query string, data *pageData
 		multi, err := s.tmdb.SearchMulti(ctx, variant)
 		if err != nil {
 			s.log.Error("fuzzy search failed", "variant", variant, "err", err)
+			slipped(ctx, err)
 			continue
 		}
 		if len(multi.Movies) == 0 && len(multi.Shows) == 0 && len(multi.People) == 0 {
@@ -635,6 +646,7 @@ func (s *Server) fuzzyPeople(ctx context.Context, query string) []model.Person {
 		results, err := s.tmdb.SearchPerson(ctx, variant)
 		if err != nil {
 			s.log.Error("fuzzy person search failed", "variant", variant, "err", err)
+			slipped(ctx, err)
 			continue
 		}
 		for _, p := range results {
@@ -980,7 +992,12 @@ func (s *Server) handleFind(w http.ResponseWriter, r *http.Request) {
 	data.Searched = true
 
 	// Pull any named cast out first so the remainder reads as pure mood.
+	ctx, failures := watchSlips(ctx)
 	castIDs, castNames, mood := s.castFilter(ctx, query)
+	if err := failures.Err(); err != nil {
+		s.renderTryLater(w, r, pageData{Query: query}, laterSearch, err)
+		return
+	}
 
 	intent := taste.Parse(mood)
 	data.Chips = castChips(castNames, intent.Labels())
@@ -990,6 +1007,9 @@ func (s *Server) handleFind(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("discover failed", "query", query, "err", err)
 		s.render(w, http.StatusBadGateway, "find.html", data)
 		return
+	}
+	if failures.Err() != nil {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	data.Movies = movies[:min(len(movies), maxFindResults)]
 	s.render(w, http.StatusOK, "find.html", data)
@@ -1123,6 +1143,7 @@ func (s *Server) resolveKeywords(ctx context.Context, terms []string) []int {
 		matches, err := s.tmdb.Keyword(ctx, term)
 		if err != nil {
 			s.log.Error("keyword resolve failed", "term", term, "err", err)
+			slipped(ctx, err)
 			continue
 		}
 		if len(matches) > 0 {
@@ -1182,10 +1203,7 @@ func (s *Server) renderPerson(w http.ResponseWriter, r *http.Request, id int, da
 		data.Query = person.Name
 	}
 
-	page, err := strconv.Atoi(r.URL.Query().Get("page"))
-	if err != nil || page < 1 {
-		page = 1
-	}
+	page := pageNumber(r.URL.Query().Get("page"))
 	data.Sort = r.URL.Query().Get("sort")
 	data.Decade, _ = strconv.Atoi(r.URL.Query().Get("decade"))
 	data.Media = r.URL.Query().Get("media")
@@ -1236,6 +1254,19 @@ func (s *Server) renderPerson(w http.ResponseWriter, r *http.Request, id int, da
 	s.render(w, http.StatusOK, "index.html", data)
 }
 
+// maxPage is the highest page number a list is asked for. No list comes near
+// it, and it keeps the arithmetic on page numbers from overflowing.
+const maxPage = 10_000
+
+// pageNumber reads a page number, which is 1 when raw names none.
+func pageNumber(raw string) int {
+	page, err := strconv.Atoi(raw)
+	if err != nil || page < 1 {
+		return 1
+	}
+	return min(page, maxPage)
+}
+
 // resolvePersonID picks the person id from the id parameter or the top search
 // match, filling alternates and the error message as it goes. It returns 0 when
 // there is none, and an error when TMDB could not be asked.
@@ -1260,7 +1291,11 @@ func (s *Server) resolvePersonID(ctx context.Context, r *http.Request, data *pag
 		return 0, err
 	}
 	if len(results) == 0 {
+		ctx, failures := watchSlips(ctx)
 		results = s.fuzzyPeople(ctx, data.Query)
+		if err := failures.Err(); err != nil && len(results) == 0 {
+			return 0, err
+		}
 	}
 	if len(results) == 0 {
 		data.Error = fmt.Sprintf("No person found for %q.", data.Query)
@@ -1420,10 +1455,12 @@ func (s *Server) movieGlobe(w http.ResponseWriter, r *http.Request) {
 	movie, err := fetch(ctx, id)
 	if err != nil {
 		s.log.Error("title fetch failed", "id", id, "err", err)
-		s.handleNotFound(w, r)
+		s.renderMissing(w, r, laterGlobe, err)
 		return
 	}
-	_ = s.attachPlaces(ctx, movie)
+	if s.attachPlaces(ctx, movie) {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	standIns := movie.StandIns
 	if standIns == nil {
 		standIns = []model.StandIn{}
@@ -1475,15 +1512,19 @@ func moviePins(m *model.Movie) []globePin {
 // finish.
 func (s *Server) personGlobe(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	id, ok := s.resolveGlobePerson(ctx, r)
-	if !ok {
+	id, err := s.resolveGlobePerson(ctx, r)
+	if err != nil {
+		s.renderMissing(w, r, laterGlobe, err)
+		return
+	}
+	if id <= 0 {
 		s.handleNotFound(w, r)
 		return
 	}
 	person, err := s.tmdb.Person(ctx, id)
 	if err != nil {
 		s.log.Error("person fetch failed", "id", id, "err", err)
-		s.handleNotFound(w, r)
+		s.renderMissing(w, r, laterGlobe, err)
 		return
 	}
 	scope := "focused"
@@ -1501,28 +1542,33 @@ func (s *Server) personGlobe(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolveGlobePerson picks the person id from the person parameter or the top
-// name-search match.
-func (s *Server) resolveGlobePerson(ctx context.Context, r *http.Request) (int, bool) {
+// name-search match. It returns 0 when there is none, and an error when TMDB
+// could not be asked.
+func (s *Server) resolveGlobePerson(ctx context.Context, r *http.Request) (int, error) {
 	if idStr := r.URL.Query().Get("person"); idStr != "" {
 		id, err := strconv.Atoi(idStr)
-		return id, err == nil
+		if err != nil {
+			return 0, nil //nolint:nilerr // A number that is none names no one.
+		}
+		return id, nil
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
-		return 0, false
+		return 0, nil
 	}
+	ctx, failures := watchSlips(ctx)
 	results, err := s.tmdb.SearchPerson(ctx, query)
 	if err != nil {
 		s.log.Error("globe person search failed", "query", query, "err", err)
-		return 0, false
+		return 0, err
 	}
 	if len(results) == 0 {
 		results = s.fuzzyPeople(ctx, query)
 	}
 	if len(results) == 0 {
-		return 0, false
+		return 0, failures.Err()
 	}
-	return results[0].TMDBID, true
+	return results[0].TMDBID, nil
 }
 
 // handleGlobePins resolves and returns every filming pin across a person's
@@ -1702,9 +1748,9 @@ func (s *Server) resolveCreditPins(ctx context.Context, credits []model.Credit) 
 // whether a failed source may have left the pins short, and reports false
 // when ctx ends while the title's place lookup is still running.
 func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, bool, bool) {
-	located, _, ok := s.creditLocated(ctx, c)
-	if !ok {
-		return nil, false, false
+	located, _, err := s.creditLocated(ctx, c)
+	if err != nil {
+		return nil, true, !errors.Is(err, errStillLooking)
 	}
 	if located == nil {
 		return nil, false, true
@@ -1729,22 +1775,33 @@ func (s *Server) titlePins(ctx context.Context, c model.Credit) ([]globePin, boo
 	return pins, located.Partial, true
 }
 
+var (
+	// errStillLooking means the caller stopped waiting for a title's places.
+	errStillLooking = errors.New("place lookup still running")
+	// errLookupFailed means a source failed to say where a title was shot.
+	errLookupFailed = errors.New("place lookup failed")
+)
+
 // creditLocated looks up the places of one film or series credit, sharing
 // the lookup with any globe already asking for the same title, and returns
-// them with the title's IMDB id. It returns nil places when the title has no
-// IMDB id or its lookup failed, and reports false when ctx ends while the
-// lookup is still running.
-func (s *Server) creditLocated(ctx context.Context, c model.Credit) (*locate.Located, string, bool) {
+// them with the title's IMDB id. It returns nil places when the title is
+// unknown or has no IMDB id, errLookupFailed when a source failed now or a
+// short while ago, and errStillLooking when ctx ends while the lookup is
+// still running.
+func (s *Server) creditLocated(ctx context.Context, c model.Credit) (*locate.Located, string, error) {
 	fetch := s.tmdb.Movie
 	if c.Kind == model.MediaTV {
 		fetch = s.tmdb.Show
 	}
 	movie, err := fetch(ctx, c.TMDBID)
+	if err != nil && !errors.Is(err, tmdb.ErrNotFound) {
+		return nil, "", fmt.Errorf("%w: %w", errLookupFailed, err)
+	}
 	if err != nil || movie.IMDBID == "" {
-		return nil, "", true
+		return nil, "", nil
 	}
 	if _, failed := s.failed.Get(movie.IMDBID); failed {
-		return nil, movie.IMDBID, true
+		return nil, movie.IMDBID, errLookupFailed
 	}
 	located, ok := s.titleLookups.Do(ctx, movie.IMDBID, func(ctx context.Context) *locate.Located {
 		located, err := s.locateTitle(ctx, movie.IMDBID, movie.Genres)
@@ -1758,7 +1815,13 @@ func (s *Server) creditLocated(ctx context.Context, c model.Credit) (*locate.Loc
 		}
 		return located
 	})
-	return located, movie.IMDBID, ok
+	switch {
+	case !ok:
+		return nil, movie.IMDBID, errStillLooking
+	case located == nil:
+		return nil, movie.IMDBID, errLookupFailed
+	}
+	return located, movie.IMDBID, nil
 }
 
 // writeJSON marshals a value as the JSON body of a successful response.

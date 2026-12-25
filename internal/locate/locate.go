@@ -244,7 +244,7 @@ func (s *Service) At(ctx context.Context, place string, query AtQuery) (*AtResul
 			result.Counted++
 		}
 	}
-	if query.Offset >= result.Total {
+	if query.Offset < 0 || query.Offset >= result.Total {
 		return result, nil
 	}
 	hits = hits[query.Offset:min(result.Total, query.Offset+query.Limit)]

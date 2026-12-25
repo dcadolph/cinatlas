@@ -202,8 +202,11 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 		return promptVerdict{}, fmt.Errorf("no country source")
 	}
 	req := &http.Request{URL: &url.URL{RawQuery: url.Values{"q": {query}}.Encode()}}
-	id, ok := s.resolveGlobePerson(ctx, req)
-	if !ok {
+	id, err := s.resolveGlobePerson(ctx, req)
+	if err != nil {
+		return promptVerdict{}, fmt.Errorf("person search failed: %w", err)
+	}
+	if id <= 0 {
 		return promptVerdict{Detail: "no person found"}, nil
 	}
 	person, err := s.tmdb.Person(ctx, id)
@@ -214,7 +217,7 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 	credits = credits[:min(len(credits), focusedTitleCap)]
 
 	var mu sync.Mutex
-	titles := 0
+	titles, failed := 0, 0
 	var imdbIDs, items []string
 	sem := make(chan struct{}, globeWorkers)
 	var wg sync.WaitGroup
@@ -228,8 +231,13 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 		go func(c model.Credit) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			located, imdbID, ok := s.creditLocated(ctx, c)
-			if !ok || located == nil {
+			located, imdbID, err := s.creditLocated(ctx, c)
+			if err != nil {
+				mu.Lock()
+				failed++
+				mu.Unlock()
+			}
+			if located == nil {
 				return
 			}
 			located = locate.Confirmed(located)
@@ -261,8 +269,12 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 	if err != nil {
 		return promptVerdict{}, fmt.Errorf("country lookup failed: %w", err)
 	}
+	pass := personMeetsFloor(titles, len(countries))
+	if !pass && failed > 0 {
+		return promptVerdict{}, fmt.Errorf("%w: %d of %d titles", errLookupFailed, failed, len(credits))
+	}
 	return promptVerdict{
-		Pass:   personMeetsFloor(titles, len(countries)),
+		Pass:   pass,
 		Score:  titles,
 		Detail: fmt.Sprintf("%d titles in %d countries", titles, len(countries)),
 	}, nil

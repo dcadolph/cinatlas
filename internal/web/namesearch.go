@@ -170,6 +170,7 @@ func (s *Server) attachPersonFilms(ctx context.Context, query string, peopleFirs
 			person, err := s.tmdb.Person(ctx, p.TMDBID)
 			if err != nil {
 				s.log.Error("search person fetch failed", "id", p.TMDBID, "err", err)
+				slipped(ctx, err)
 				return
 			}
 			films, both := filmRow(person.Credits)

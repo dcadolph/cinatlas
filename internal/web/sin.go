@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -81,11 +82,18 @@ func (s *Server) handleSin(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "sin.html", data)
 }
 
+const (
+	// sinShelfPath is where the back room's films load from.
+	sinShelfPath = "/sin/shelf"
+	// sinJammed is shown in place of films a source failed to list.
+	sinJammed = "The back room is jammed. Try again."
+)
+
 // sinShelfPaths lists the back room's opening shelf and every curated one.
 func sinShelfPaths() []string {
-	paths := []string{"/sin/shelf"}
+	paths := []string{sinShelfPath}
 	for _, chip := range sin.Chips() {
-		paths = append(paths, "/sin/shelf?chip="+chip.Slug)
+		paths = append(paths, sinShelfPath+"?chip="+chip.Slug)
 	}
 	return paths
 }
@@ -104,7 +112,7 @@ func (s *Server) handleSinShelf(w http.ResponseWriter, r *http.Request) {
 	found, err := s.sin.Find(r.Context(), query)
 	if err != nil {
 		s.log.Error("sin find failed", "chip", data.Active, "query", data.Query, "err", err)
-		data.Error = "The back room is jammed. Try again."
+		data.Error = sinJammed
 		s.render(w, http.StatusBadGateway, "sin-shelf", data)
 		return
 	}
@@ -175,7 +183,11 @@ func (s *Server) sinRequest(w http.ResponseWriter, r *http.Request) (sinData, si
 		person, err := s.tmdb.Person(ctx, personID)
 		if err != nil {
 			s.log.Error("sin person fetch failed", "id", personID, "err", err)
-			s.handleNotFound(w, r)
+			if r.URL.Path == sinShelfPath && !errors.Is(err, tmdb.ErrNotFound) {
+				s.render(w, http.StatusBadGateway, "sin-shelf", sinData{Error: sinJammed})
+				return sinData{}, sin.Query{}, false
+			}
+			s.renderMissing(w, r, laterPerson, err)
 			return sinData{}, sin.Query{}, false
 		}
 		data.PersonID = person.TMDBID
@@ -202,7 +214,7 @@ func (s *Server) sinRequest(w http.ResponseWriter, r *http.Request) (sinData, si
 	if data.show > sinStep {
 		shelf.Set("show", strconv.Itoa(data.show))
 	}
-	data.ShelfURL = "/sin/shelf"
+	data.ShelfURL = sinShelfPath
 	if len(shelf) > 0 {
 		data.ShelfURL += "?" + shelf.Encode()
 	}
