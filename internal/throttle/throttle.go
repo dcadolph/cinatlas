@@ -143,6 +143,7 @@ func (t *Throttle) RoundTrip(req *http.Request) (*http.Response, error) {
 			release()
 			return nil, err
 		}
+		resp.StatusCode = trueStatus(resp)
 		if refused(resp.StatusCode) {
 			t.pause(min(PauseFor(resp.Header.Get("Retry-After")), t.maxPause))
 		}
@@ -210,6 +211,26 @@ func (t *Throttle) pause(d time.Duration) {
 	if resume.After(t.resume) {
 		t.resume = resume
 	}
+}
+
+// apiErrorHeader names the error in a MediaWiki answer, which comes with
+// status 200 all the same.
+const apiErrorHeader = "MediaWiki-API-Error"
+
+// trueStatus returns the status an answer should have had. MediaWiki sends its
+// errors as 200, and one read or stored as an answer says there is nothing
+// where there may be plenty. A page or item that does not exist is an answer.
+func trueStatus(resp *http.Response) int {
+	if resp.StatusCode != http.StatusOK {
+		return resp.StatusCode
+	}
+	switch resp.Header.Get(apiErrorHeader) {
+	case "", "missingtitle", "invalidtitle", "no-such-entity":
+		return resp.StatusCode
+	case "maxlag", "ratelimited", "readonly":
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusBadGateway
 }
 
 // refused reports whether a status asks the client to back off and retry.

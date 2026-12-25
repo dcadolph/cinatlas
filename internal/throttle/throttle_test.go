@@ -423,3 +423,50 @@ func TestWaitResumeLonger(t *testing.T) {
 		t.Errorf("went on %v before the longer pause ended", early)
 	}
 }
+
+// TestThrottleReadsAPIErrors checks an error MediaWiki sends as a 200 is never
+// passed on or stored as an answer, and that a missing page still is.
+func TestThrottleReadsAPIErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Code       string
+		WantStatus int
+		WantCalls  int32
+	}{{ // Test 0: No error.
+		WantStatus: http.StatusOK, WantCalls: 1,
+	}, { // Test 1: A page that does not exist is an answer, and is stored.
+		Code: "missingtitle", WantStatus: http.StatusOK, WantCalls: 1,
+	}, { // Test 2: So is an item that does not exist.
+		Code: "no-such-entity", WantStatus: http.StatusOK, WantCalls: 1,
+	}, { // Test 3: A database that is behind is asked again, and never stored.
+		Code: "maxlag", WantStatus: http.StatusServiceUnavailable, WantCalls: 2 * (maxRetries + 1),
+	}, { // Test 4: An internal error is not stored.
+		Code: "internal_api_error_DBQueryError", WantStatus: http.StatusBadGateway, WantCalls: 2,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				if test.Code != "" {
+					w.Header().Set(apiErrorHeader, test.Code)
+					w.Header().Set("Retry-After", "0")
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			t.Cleanup(srv.Close)
+			th := New(srv.Client().Transport, srv.Listener.Addr().String())
+			client := &http.Client{Transport: httpcache.New(t.TempDir(), time.Hour, httpcache.WithBase(th))}
+			for range 2 {
+				status, err := fetch(context.Background(), client, srv.URL)
+				if err != nil || status != test.WantStatus {
+					t.Errorf("fetch = %d, %v, want %d", status, err, test.WantStatus)
+				}
+			}
+			if got := calls.Load(); got != test.WantCalls {
+				t.Errorf("host asked %d times, want %d", got, test.WantCalls)
+			}
+		})
+	}
+}
