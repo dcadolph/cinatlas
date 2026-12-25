@@ -12,22 +12,41 @@ import (
 	"strings"
 
 	"github.com/dcadolph/cinatlas/internal/family"
+	"github.com/dcadolph/cinatlas/internal/fold"
 )
 
 // defaultBaseURL is the DoesTheDogDie site root used for all API calls.
 const defaultBaseURL = "https://www.doesthedogdie.com"
 
-// TriggerSource looks up content trigger flags for a film by title and year.
+// movieType is the item type DoesTheDogDie gives a film, as against a book,
+// a game, or a show of the same name.
+const movieType = "Movie"
+
+// maxYearGap is how far apart two sources may put one film's year, since a
+// festival showing and a release often fall on either side of a new year.
+const maxYearGap = 1
+
+// Film names the film whose content is asked about.
+type Film struct {
+	// TMDBID is the film's number on TMDB, which DoesTheDogDie also keeps.
+	TMDBID int
+	// Title is the display title.
+	Title string
+	// Year is the release year, zero when unknown.
+	Year int
+}
+
+// TriggerSource looks up content trigger flags for a film.
 type TriggerSource interface {
-	TriggersFor(ctx context.Context, title string, year int) (map[string]family.Trigger, error)
+	TriggersFor(ctx context.Context, film Film) (map[string]family.Trigger, error)
 }
 
 // TriggerSourceFunc adapts a function to the TriggerSource interface.
-type TriggerSourceFunc func(ctx context.Context, title string, year int) (map[string]family.Trigger, error)
+type TriggerSourceFunc func(ctx context.Context, film Film) (map[string]family.Trigger, error)
 
 // TriggersFor calls the wrapped function.
-func (f TriggerSourceFunc) TriggersFor(ctx context.Context, title string, year int) (map[string]family.Trigger, error) {
-	return f(ctx, title, year)
+func (f TriggerSourceFunc) TriggersFor(ctx context.Context, film Film) (map[string]family.Trigger, error) {
+	return f(ctx, film)
 }
 
 // Media is one search result on DoesTheDogDie.
@@ -38,6 +57,10 @@ type Media struct {
 	Name string
 	// Year is the release year, zero when unknown.
 	Year int
+	// TMDBID is the work's number on TMDB, zero when none is on record.
+	TMDBID int
+	// Type is the kind of work, such as Movie, Book, or TV Show.
+	Type string
 }
 
 // Option configures a Client.
@@ -115,31 +138,50 @@ func (c *Client) Triggers(ctx context.Context, id int) (map[string]family.Trigge
 	return flags, nil
 }
 
-// TriggersFor searches for the film and returns its trigger flags. The result with a
-// matching title and year wins, then a matching title, then the first result. A film
-// with no search hit returns an empty map, which the fit engine reports as unverified.
-func (c *Client) TriggersFor(ctx context.Context, title string, year int) (map[string]family.Trigger, error) {
-	media, err := c.Search(ctx, title)
+// TriggersFor searches for the film and returns its trigger flags. A film the
+// search does not surely find returns an empty map, which the fit engine
+// reports as no data, since another film's flags could clear a hard veto.
+func (c *Client) TriggersFor(ctx context.Context, film Film) (map[string]family.Trigger, error) {
+	media, err := c.Search(ctx, film.Title)
 	if err != nil {
 		return nil, err
 	}
-	if len(media) == 0 {
+	found, ok := match(media, film)
+	if !ok {
 		return map[string]family.Trigger{}, nil
 	}
-	best := media[0]
+	return c.Triggers(ctx, found.ID)
+}
+
+// match returns the result that is the film: the one with its TMDB number,
+// else the only one closest in year among those with no number, the same
+// title, and a year at most one away. It reports false when there is none, or
+// when two are as close.
+func match(media []Media, film Film) (Media, bool) {
+	var best Media
+	bestGap, tied := maxYearGap+1, false
 	for _, m := range media {
-		if !strings.EqualFold(m.Name, title) {
+		if m.Type != movieType {
 			continue
 		}
-		if m.Year == year {
-			best = m
-			break
+		if m.TMDBID != 0 {
+			if m.TMDBID == film.TMDBID {
+				return m, true
+			}
+			continue
 		}
-		if !strings.EqualFold(best.Name, title) {
-			best = m
+		if m.Year == 0 || film.Year == 0 || fold.Name(m.Name) != fold.Name(film.Title) {
+			continue
+		}
+		gap := max(m.Year-film.Year, film.Year-m.Year)
+		switch {
+		case gap < bestGap:
+			best, bestGap, tied = m, gap, false
+		case gap == bestGap:
+			tied = true
 		}
 	}
-	return c.Triggers(ctx, best.ID)
+	return best, bestGap <= maxYearGap && !tied
 }
 
 // get performs one authenticated GET and decodes the JSON body into out.
@@ -186,12 +228,22 @@ type searchItemDTO struct {
 	Name string `json:"name"`
 	// ReleaseYear is the release year as a string, sometimes empty.
 	ReleaseYear string `json:"releaseYear"`
+	// TMDBID is the work's number on TMDB, null when none is on record.
+	TMDBID int `json:"tmdbid"`
+	// ItemType is the kind of work.
+	ItemType itemTypeDTO `json:"itemType"`
+}
+
+// itemTypeDTO is the kind of work an entry is.
+type itemTypeDTO struct {
+	// Name is the kind, such as Movie.
+	Name string `json:"name"`
 }
 
 // toMedia converts the wire entry to the exported type.
 func (s searchItemDTO) toMedia() Media {
 	year, _ := strconv.Atoi(strings.TrimSpace(s.ReleaseYear)) //nolint:errcheck // Zero on bad year.
-	return Media{ID: s.ID, Name: s.Name, Year: year}
+	return Media{ID: s.ID, Name: s.Name, Year: year, TMDBID: s.TMDBID, Type: s.ItemType.Name}
 }
 
 // mediaDTO is the wire shape of a media detail response.
@@ -216,10 +268,11 @@ type topicDTO struct {
 	Name string `json:"name"`
 }
 
-// trigger converts vote tallies to a trigger state by simple majority.
+// trigger converts vote tallies to a trigger state by simple majority. A tie
+// settles nothing, so it is unknown.
 func (t topicStatDTO) trigger() family.Trigger {
 	switch {
-	case t.YesSum == 0 && t.NoSum == 0:
+	case t.YesSum == t.NoSum:
 		return family.TriggerUnknown
 	case t.YesSum > t.NoSum:
 		return family.TriggerYes

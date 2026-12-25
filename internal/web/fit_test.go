@@ -147,8 +147,8 @@ func TestFitCeilingFilters(t *testing.T) {
 // otherwise passing film.
 func TestFitTriggerVeto(t *testing.T) {
 	t.Parallel()
-	triggers := ddd.TriggerSourceFunc(func(_ context.Context, title string, _ int) (map[string]family.Trigger, error) {
-		if title == "Gentle Film" {
+	triggers := ddd.TriggerSourceFunc(func(_ context.Context, film ddd.Film) (map[string]family.Trigger, error) {
+		if film.Title == "Gentle Film" {
 			return map[string]family.Trigger{"animal-death": family.TriggerYes}, nil
 		}
 		return map[string]family.Trigger{}, nil
@@ -173,7 +173,7 @@ func TestFitTriggerVeto(t *testing.T) {
 // marks it unverified, and says how many films went unchecked.
 func TestFitContentUnchecked(t *testing.T) {
 	t.Parallel()
-	limited := ddd.TriggerSourceFunc(func(context.Context, string, int) (map[string]family.Trigger, error) {
+	limited := ddd.TriggerSourceFunc(func(context.Context, ddd.Film) (map[string]family.Trigger, error) {
 		return nil, ddd.ErrRateLimited
 	})
 	site := newFitSite(t, limited)

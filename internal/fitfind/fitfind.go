@@ -277,7 +277,8 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		return Result{}, false
 	}
 	if f.triggers != nil && profile.HasHardVetoes() {
-		facts.Triggers, err = f.triggers.TriggersFor(ctx, m.Title, m.Year)
+		facts.Triggers, err = f.triggers.TriggersFor(ctx,
+			ddd.Film{TMDBID: m.TMDBID, Title: m.Title, Year: m.Year})
 		switch {
 		case errors.Is(err, ddd.ErrRateLimited):
 			f.log.Debug("trigger fetch rate limited", "title", m.Title)

@@ -1,7 +1,11 @@
 {
   "items": [
-    {"id": 11, "name": "Old Yeller", "releaseYear": "1957"},
-    {"id": 12, "name": "Old Yeller 2", "releaseYear": "1963"},
-    {"id": 13, "name": "Old Yeller", "releaseYear": "2020"}
+    {"id": 10, "name": "Old Yeller", "releaseYear": "1957", "tmdbid": null, "itemType": {"name": "Book"}},
+    {"id": 11, "name": "Old Yeller", "releaseYear": "1957", "tmdbid": 22660, "itemType": {"name": "Movie"}},
+    {"id": 12, "name": "Old Yeller 2", "releaseYear": "1963", "tmdbid": null, "itemType": {"name": "Movie"}},
+    {"id": 13, "name": "Old Yeller", "releaseYear": "2020", "tmdbid": null, "itemType": {"name": "Movie"}},
+    {"id": 14, "name": "Old Yeller", "releaseYear": "Unknown", "tmdbid": null, "itemType": {"name": "Movie"}},
+    {"id": 15, "name": "Twin", "releaseYear": "1999", "tmdbid": null, "itemType": {"name": "Movie"}},
+    {"id": 16, "name": "Twin", "releaseYear": "2001", "tmdbid": null, "itemType": {"name": "Movie"}}
   ]
 }

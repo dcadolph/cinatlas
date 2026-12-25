@@ -88,9 +88,13 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("search: %v", err)
 	}
 	want := []Media{
-		{ID: 11, Name: "Old Yeller", Year: 1957},
-		{ID: 12, Name: "Old Yeller 2", Year: 1963},
-		{ID: 13, Name: "Old Yeller", Year: 2020},
+		{ID: 10, Name: "Old Yeller", Year: 1957, Type: "Book"},
+		{ID: 11, Name: "Old Yeller", Year: 1957, TMDBID: 22660, Type: "Movie"},
+		{ID: 12, Name: "Old Yeller 2", Year: 1963, Type: "Movie"},
+		{ID: 13, Name: "Old Yeller", Year: 2020, Type: "Movie"},
+		{ID: 14, Name: "Old Yeller", Type: "Movie"},
+		{ID: 15, Name: "Twin", Year: 1999, Type: "Movie"},
+		{ID: 16, Name: "Twin", Year: 2001, Type: "Movie"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
@@ -113,7 +117,7 @@ func TestTriggers(t *testing.T) {
 		t.Fatalf("triggers: %v", err)
 	}
 	// media.json: "A Dog Dies" 50y/2n, "a cat dies" 0y/30n, jump scares 3y/10n,
-	// spiders 0y/0n (dropped as unknown), "unmapped topic" (dropped, no key).
+	// spiders 0y/0n and a horse dies 4y/4n (dropped as unknown), "unmapped topic" (dropped, no key).
 	want := map[string]family.Trigger{
 		"dog-death":   family.TriggerYes,
 		"cat-death":   family.TriggerNo,
@@ -124,21 +128,33 @@ func TestTriggers(t *testing.T) {
 	}
 }
 
-// TestTriggersFor checks best-match selection by title and year.
+// TestTriggersFor checks that only the film itself is read: by its TMDB
+// number, else by an equal title within a year, and never a guess.
 func TestTriggersFor(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		Title  string
-		WantID int
-		Year   int
-	}{{ // Test 0: Exact title and year wins.
-		Title: "Old Yeller", Year: 1957, WantID: 11,
-	}, { // Test 1: Exact title and year wins over an earlier title-only match.
-		Title: "Old Yeller", Year: 2020, WantID: 13,
-	}, { // Test 2: Title matches case-insensitively when no year matches.
-		Title: "old yeller 2", Year: 1999, WantID: 12,
-	}, { // Test 3: No title match falls back to the first result.
-		Title: "Turner and Hooch", Year: 1989, WantID: 11,
+		Film    Film
+		WantIDs []int
+	}{{ // Test 0: The TMDB number wins, whatever the title and year.
+		Film: Film{TMDBID: 22660, Title: "Fido", Year: 1990}, WantIDs: []int{11},
+	}, { // Test 1: With no number on record, an equal title and year match.
+		Film: Film{TMDBID: 5, Title: "Old Yeller", Year: 2020}, WantIDs: []int{13},
+	}, { // Test 2: A year one away matches, whatever the letter case.
+		Film: Film{TMDBID: 5, Title: "OLD YELLER 2", Year: 1964}, WantIDs: []int{12},
+	}, { // Test 3: Punctuation does not part two spellings.
+		Film: Film{TMDBID: 5, Title: "Old Yeller: 2", Year: 1963}, WantIDs: []int{12},
+	}, { // Test 4: A year two away is another film.
+		Film: Film{TMDBID: 5, Title: "Old Yeller 2", Year: 1965},
+	}, { // Test 5: A result with another film's number is never read, nor the book.
+		Film: Film{TMDBID: 5, Title: "Old Yeller", Year: 1957},
+	}, { // Test 6: No equal title reads nothing, not the first result.
+		Film: Film{TMDBID: 5, Title: "Turner and Hooch", Year: 1989},
+	}, { // Test 7: Two as close in year settle nothing.
+		Film: Film{TMDBID: 5, Title: "Twin", Year: 2000},
+	}, { // Test 8: The closer of two years wins.
+		Film: Film{TMDBID: 5, Title: "Twin", Year: 2001}, WantIDs: []int{16},
+	}, { // Test 9: A film with no year matches by number alone.
+		Film: Film{TMDBID: 5, Title: "Old Yeller"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -150,11 +166,15 @@ func TestTriggersFor(t *testing.T) {
 			if err != nil {
 				t.Fatalf("new: %v", err)
 			}
-			if _, err := c.TriggersFor(context.Background(), test.Title, test.Year); err != nil {
+			got, err := c.TriggersFor(context.Background(), test.Film)
+			if err != nil {
 				t.Fatalf("triggers for: %v", err)
 			}
-			if diff := cmp.Diff([]int{test.WantID}, requested); diff != "" {
+			if diff := cmp.Diff(test.WantIDs, requested, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("requested ids mismatch (-want +got):\n%s", diff)
+			}
+			if len(test.WantIDs) == 0 && len(got) != 0 {
+				t.Errorf("got flags %v for a film not found, want none", got)
 			}
 		})
 	}
@@ -173,7 +193,7 @@ func TestTriggersForNoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new: %v", err)
 	}
-	got, err := c.TriggersFor(context.Background(), "Nothing", 2000)
+	got, err := c.TriggersFor(context.Background(), Film{Title: "Nothing", Year: 2000})
 	if err != nil {
 		t.Fatalf("triggers for: %v", err)
 	}

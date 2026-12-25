@@ -313,7 +313,7 @@ func TestFindTriggerLookups(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			var calls atomic.Int32
-			source := ddd.TriggerSourceFunc(func(context.Context, string, int) (map[string]family.Trigger, error) {
+			source := ddd.TriggerSourceFunc(func(context.Context, ddd.Film) (map[string]family.Trigger, error) {
 				calls.Add(1)
 				return map[string]family.Trigger{"animal-death": family.TriggerNo}, nil
 			})
