@@ -21,6 +21,9 @@ import (
 // ErrRequest reports a failed or non-success query.
 var ErrRequest = errors.New("wikidata: request failed")
 
+// ErrNotSaved reports an atlas that is in use but could not be kept on disk.
+var ErrNotSaved = errors.New("wikidata: atlas not saved")
+
 // RefusedError reports a source that asked the client to come back later.
 type RefusedError struct {
 	// Status is the answer's HTTP status.
@@ -58,6 +61,11 @@ const userAgent = "cinatlas/1.0 (https://cinatlas.com)"
 // that reads the same in every language under mul and drops the English copy,
 // so asking for English alone returns a bare item id for many famous films.
 const labelLanguages = "en,mul"
+
+// placeLanguages is the list for filming spots. A house or a beach often has a
+// name in its own country's language alone, so the languages written in Latin
+// letters stand in for a missing English name.
+const placeLanguages = labelLanguages + ",fr,de,es,it,ca,nl,pt,cs,pl,sv,da,nb,fi,tr,hu,ro"
 
 // readableLabel returns the label, or "" when it is only a bare item id.
 func readableLabel(label string) string {

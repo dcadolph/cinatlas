@@ -2,9 +2,11 @@ package wikidata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -488,5 +490,40 @@ func TestAtlasRunOldRules(t *testing.T) {
 				t.Errorf("pulled = %v, want %v", pulled, test.WantPulls)
 			}
 		})
+	}
+}
+
+// TestAtlasRunNotSaved checks a copy that cannot be saved is used, and is not
+// pulled again until the next one is due.
+func TestAtlasRunNotSaved(t *testing.T) {
+	t.Parallel()
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	atlas := newAtlasWorld(t, filepath.Join(blocked, "atlas.json.gz"))
+	atlas.retryLoaded = time.Millisecond
+	if err := atlas.Refresh(context.Background()); !errors.Is(err, ErrNotSaved) {
+		t.Fatalf("Refresh = %v, want ErrNotSaved", err)
+	}
+	atlas.mu.Lock()
+	atlas.data = nil
+	atlas.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		atlas.Run(ctx, time.Hour)
+	}()
+	for deadline := time.Now().Add(30 * time.Second); atlas.Built().IsZero() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	built := atlas.Built()
+	time.Sleep(300 * time.Millisecond)
+	again := atlas.Built()
+	cancel()
+	<-done
+	if built.IsZero() || !again.Equal(built) {
+		t.Errorf("built %v then %v, want one copy in use and no second pull", built, again)
 	}
 }

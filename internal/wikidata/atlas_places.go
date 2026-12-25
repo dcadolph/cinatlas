@@ -237,7 +237,7 @@ func (a *Atlas) qualifiedPlace(ctx context.Context, head, qualifier string) (str
 	for _, id := range ids {
 		fact := facts[id]
 		if strings.EqualFold(fact.country, qualifier) || strings.EqualFold(fact.parent, qualifier) {
-			return id, nil
+			return sameplace.Of(id), nil
 		}
 	}
 	return "", nil

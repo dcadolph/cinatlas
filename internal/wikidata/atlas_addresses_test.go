@@ -712,3 +712,53 @@ func TestAddressTooLong(t *testing.T) {
 		t.Errorf("the answer took %v", took)
 	}
 }
+
+// TestSpotWithinIreland checks the island of Ireland does not put the Republic
+// in the United Kingdom, and that Northern Ireland stays there.
+func TestSpotWithinIreland(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Spot       string
+		Places     []string
+		WantResult []string
+	}{{ // Test 0: The island itself, recorded in both countries.
+		Spot: "Q22890", Places: []string{"Q27", "Q145"}, WantResult: []string{"Q22890", "Q27"},
+	}, { // Test 1: Donegal, in the Republic, through the island.
+		Spot: "Q179424", Places: []string{"Q22890", "Q145", "Q27"}, WantResult: []string{"Q179424", "Q22890", "Q27"},
+	}, { // Test 2: Belfast stays in the United Kingdom.
+		Spot: "Q10686", Places: []string{"Q26", "Q145", "Q22890", "Q27"},
+		WantResult: []string{"Q10686", "Q26", "Q145", "Q22890", "Q27"},
+	}, { // Test 3: So does Northern Ireland.
+		Spot: "Q26", Places: []string{"Q145", "Q22890", "Q27"}, WantResult: []string{"Q26", "Q145", "Q22890", "Q27"},
+	}, { // Test 4: A sea shared by both, with no island in between, is left alone.
+		Spot: "Q14202", Places: []string{"Q27", "Q145"}, WantResult: []string{"Q14202", "Q27", "Q145"},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, spotWithin(test.Spot, test.Places)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestAssembleOddRows checks a title recorded under two IMDB ids is listed
+// once, by the lower, and that a spot recorded as unknown is no place.
+func TestAssembleOddRows(t *testing.T) {
+	t.Parallel()
+	p := newAtlasPulls()
+	feed(t, p, "films",
+		map[string]string{"film": "Q1", "imdb": "tt10000001", "links": "5", "spot": "Q90"},
+		map[string]string{"film": "Q1", "imdb": "tt0026564", "links": "5", "spot": "Q90"},
+		map[string]string{"film": "Q2", "imdb": "tt0000002", "links": "4",
+			"spot": "http://www.wikidata.org/.well-known/genid/44ce16334a67e39a"},
+	)
+	feed(t, p, "film labels", map[string]string{"film": "Q1", "filmLabel": "Carnival in Flanders"},
+		map[string]string{"film": "Q2", "filmLabel": "Nowhere Known"})
+	feed(t, p, "spot labels", map[string]string{"spot": "Q90", "spotLabel": "Paris"})
+	data := assembleAtlas(time.Unix(0, 0), p, nil, nil, nil)
+	if len(data.Films) != 1 || data.Films[0].IMDBID != "tt0026564" || len(data.Spots) != 1 {
+		t.Errorf("films %+v at spots %+v, want one title by its lower id, in Paris", data.Films, data.Spots)
+	}
+}

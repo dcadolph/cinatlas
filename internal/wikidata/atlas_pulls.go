@@ -214,6 +214,9 @@ func atlasPullList() []atlasPull {
 				return
 			}
 			links, _ := strconv.Atoi(row["seriesLinks"].Value)
+			if last, ok := p.series[p.item(row, "film")]; ok && !lowerID(imdbID, last.imdbID) {
+				return
+			}
 			p.series[p.item(row, "film")] = pulledSeries{imdbID: imdbID,
 				label: row["seriesLabel"].Value, links: links, start: yearOf(row["seriesStart"].Value)}
 		}, reset: func(p *atlasPulls) { p.series = map[string]pulledSeries{} }},

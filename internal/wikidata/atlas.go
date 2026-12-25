@@ -67,7 +67,7 @@ const atlasFilmLabelsQuery = `SELECT ?film ?filmLabel WHERE {
 // per spot.
 const atlasSpotLabelsQuery = `SELECT ?spot ?spotLabel WHERE {
   { SELECT DISTINCT ?spot WHERE { ?film wdt:P915 ?spot ; wdt:P345 ?imdb . } }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "` + labelLanguages + `" . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "` + placeLanguages + `" . }
 }`
 
 // atlasSpotPointsQuery pulls where each filming spot is.
@@ -201,7 +201,7 @@ const atlasCitedOriginsQuery = `SELECT DISTINCT ?film ?spot WHERE {
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 10
+const atlasRules = 11
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -898,13 +898,17 @@ func (a *Atlas) refresh(ctx context.Context) error {
 		return fmt.Errorf("atlas: %w", err)
 	}
 	a.swap(data)
-	return a.save(data)
+	if err := a.save(data); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotSaved, err)
+	}
+	return nil
 }
 
 // Run pulls a fresh copy when none is loaded or the loaded one is older than
 // every, then pulls again every interval until ctx ends. Call Load first to
 // start from the saved copy. Failures are logged and retried sooner than
-// every, and the copy already loaded stays in use.
+// every, and the copy already loaded stays in use. A fresh copy that could not
+// be saved is in use all the same, so it is not pulled again early.
 func (a *Atlas) Run(ctx context.Context, every time.Duration) {
 	log := logutil.FromContext(ctx)
 	var wait time.Duration
@@ -925,6 +929,10 @@ func (a *Atlas) Run(ctx context.Context, every time.Duration) {
 		}
 		start := time.Now()
 		err := a.Refresh(ctx)
+		if errors.Is(err, ErrNotSaved) {
+			log.Error("atlas not saved: a restart will pull it again", "err", err)
+			err = nil
+		}
 		switch {
 		case err == nil:
 			a.mu.RLock()
@@ -1020,9 +1028,14 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 	unsureSeen, sure := map[string]bool{}, map[string]bool{}
 	byIMDB := map[string]*atlasEntry{}
 	var entries []*atlasEntry
+	ids := p.filmIDs()
 	for _, row := range p.films {
 		film, spot := row.film, row.spot
-		imdbID, title, links, year := row.imdbID, p.filmLabels[film], row.links, p.released[film]
+		// A spot recorded as somewhere unknown has no item, and is no place.
+		if !itemIDPattern.MatchString(spot) {
+			continue
+		}
+		imdbID, title, links, year := ids[film], p.filmLabels[film], row.links, p.released[film]
 		if s, ok := p.series[film]; ok {
 			imdbID, title, links, year = s.imdbID, s.label, s.links, s.start
 		}
@@ -1119,6 +1132,23 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 	return data
 }
 
+// filmIDs returns the one IMDB id each film item goes by. An item with two
+// would be listed as two titles, so the lower, which came first, stands.
+func (p *atlasPulls) filmIDs() map[string]string {
+	ids := make(map[string]string, len(p.filmLabels))
+	for _, row := range p.films {
+		if row.imdbID != "" && lowerID(row.imdbID, ids[row.film]) {
+			ids[row.film] = row.imdbID
+		}
+	}
+	return ids
+}
+
+// lowerID reports whether IMDB id a comes before b. Any id comes before none.
+func lowerID(a, b string) bool {
+	return b == "" || cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) < 0
+}
+
 // placeIn reports whether a spot, or a place it lies within, is one of
 // places.
 func placeIn(spot string, within, places []string) bool {
@@ -1130,11 +1160,26 @@ func placeIn(spot string, within, places []string) bool {
 	return false
 }
 
+// The items of the island of Ireland and the countries on it.
+const (
+	irelandIsland   = "Q22890"
+	irelandItem     = "Q27"
+	northernIreland = "Q26"
+	ukItem          = "Q145"
+)
+
 // spotWithin returns the places a spot lies within, itself always first and
-// none twice.
+// none twice. The island of Ireland is recorded as lying in both its
+// countries, which would put the whole Republic in the United Kingdom, so only
+// a spot in Northern Ireland keeps that one through it.
 func spotWithin(spot string, places []string) []string {
+	throughIsland := (spot == irelandIsland || slices.Contains(places, irelandIsland)) &&
+		slices.Contains(places, irelandItem) && spot != northernIreland && !slices.Contains(places, northernIreland)
 	out := []string{spot}
 	for _, p := range places {
+		if throughIsland && p == ukItem {
+			continue
+		}
 		if p != spot && !slices.Contains(out, p) {
 			out = append(out, p)
 		}
