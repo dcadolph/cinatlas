@@ -1,6 +1,6 @@
 name: ci
 
-# Test every push and pull request, and deploy main only after the tests pass.
+# Test every push and pull request, and deploy main only after every check passes.
 on:
   push:
     branches: [main]
@@ -26,8 +26,37 @@ jobs:
       - name: Container builds
         run: docker build -t cinatlas:ci .
 
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Test for races
+        run: go test -race ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.14.0
+
+      - name: Known holes
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
   deploy:
-    needs: test
+    needs: [test, race, lint]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     concurrency:
@@ -36,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # Dec 7, 2026
 
       - name: Deploy to Fly
         env:
