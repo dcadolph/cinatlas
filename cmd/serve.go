@@ -93,6 +93,7 @@ func runServe(ctx context.Context, args []string) int {
 	server.UseNear(atlas)
 	server.UsePlaceCounter(atlas)
 	server.UseTitlePlacer(atlas)
+	server.UseTitleKeeper(atlas)
 	if dir := cacheDir(); dir != "" {
 		if meter, ok := httpClient.Transport.(web.RoomMeter); ok {
 			server.UseRoom(meter)

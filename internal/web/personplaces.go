@@ -32,6 +32,18 @@ func (s *Server) UseTitlePlacer(p TitlePlacer) {
 	s.titlePlaces = p
 }
 
+// TitleKeeper tells which IMDB id a title with several goes by.
+type TitleKeeper interface {
+	// KeptID returns the id the title goes by, the one given for most.
+	KeptID(imdbID string) string
+}
+
+// UseTitleKeeper sets where an address by IMDB id finds the id its title goes
+// by.
+func (s *Server) UseTitleKeeper(k TitleKeeper) {
+	s.titleIDs = k
+}
+
 // workCard is one title on a person's page.
 type workCard struct {
 	model.Credit

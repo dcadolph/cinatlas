@@ -151,3 +151,33 @@ func TestPruneShrunkPlaces(t *testing.T) {
 		t.Errorf("saved pages mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// keptIDs answers which IMDB id a title goes by from a fixed map.
+type keptIDs map[string]string
+
+// KeptID returns the id kept for imdbID, or imdbID itself.
+func (k keptIDs) KeptID(imdbID string) string {
+	if kept := k[imdbID]; kept != "" {
+		return kept
+	}
+	return imdbID
+}
+
+// TestLeftOutID checks an address by an IMDB id the atlas leaves out leads to
+// the title's page, and that any other id is taken as given.
+func TestLeftOutID(t *testing.T) {
+	t.Parallel()
+	const leftOut = "tt9999999"
+	server := newTestServer(t)
+	want := get(t, server.Routes(), "/movie?imdb="+heatIMDB, "Safari").Header().Get("Location")
+	if want == "" {
+		t.Fatal("the title has no page to lead to")
+	}
+	server.UseTitleKeeper(keptIDs{leftOut: heatIMDB})
+	for _, id := range []string{leftOut, heatIMDB} {
+		rec := get(t, server.Routes(), "/movie?imdb="+id, "Safari")
+		if got := rec.Header().Get("Location"); rec.Code != http.StatusFound || got != want {
+			t.Errorf("%s: %d to %q, want %d to %q", id, rec.Code, got, http.StatusFound, want)
+		}
+	}
+}

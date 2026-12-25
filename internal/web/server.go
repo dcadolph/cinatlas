@@ -119,6 +119,8 @@ type Server struct {
 	namesakes Namesaker
 	// addresses gives places their own addresses, nil to give none.
 	addresses PlaceAddresses
+	// titleIDs tells which IMDB id a title goes by, nil to take each as given.
+	titleIDs TitleKeeper
 	// titlePlaces finds the places of a person's titles, nil to leave them out.
 	titlePlaces TitlePlacer
 	// directory lists the places the Places page shows, nil to list none.
@@ -733,6 +735,9 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request, media strin
 		// An IMDB id is what Wikidata records, so links from the doubles page
 		// carry one. It can name a series as well as a film. The redirect is
 		// temporary because TMDB can remap ids.
+		if s.titleIDs != nil {
+			imdbID = s.titleIDs.KeptID(imdbID)
+		}
 		found, err := s.findIMDB(ctx, imdbID, &data)
 		switch {
 		case err != nil:

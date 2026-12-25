@@ -24,7 +24,7 @@ import (
 func atlasRows(query string) string {
 	switch {
 	case strings.Contains(query, "wdt:P840"), strings.Contains(query, "schema:about"),
-		strings.Contains(query, "wd:Q202866"), strings.Contains(query, "wdt:P495"):
+		strings.Contains(query, "wd:Q202866"), strings.Contains(query, "wd:Q193977"), strings.Contains(query, "wdt:P495"):
 		return `{"results":{"bindings":[]}}`
 	case strings.Contains(query, "?spot wdt:P31 ?kind"):
 		return `{"results":{"bindings":[{"spot":{"value":"` + entityPrefix + `Q2"},"kind":{"value":"` +

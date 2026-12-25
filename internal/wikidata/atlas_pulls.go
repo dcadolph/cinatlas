@@ -66,6 +66,12 @@ type atlasPulls struct {
 	spotLabels map[string]string
 	// spotPoints maps a spot item to where it is.
 	spotPoints map[string]atlasPoint
+	// musicVideos marks the items that are music videos and nothing else.
+	musicVideos map[string]bool
+	// kept maps an item with several IMDB ids to the one it goes by.
+	kept map[string]string
+	// same maps each IMDB id left out to the one its title goes by.
+	same map[string]string
 	// seatPoints maps a spot item with no point of its own to its seat.
 	seatPoints map[string]atlasPoint
 	// spotKinds maps a spot item to the plain word for what it is.
@@ -112,7 +118,7 @@ func newAtlasPulls() *atlasPulls {
 		released: map[string]int{}, series: map[string]pulledSeries{}, ancestry: map[string][]string{}, settings: map[string][]string{},
 		settingAncestry: map[string][]string{}, articles: map[string]string{}, spotArticles: map[string]string{},
 		animated: map[string]bool{}, mixed: map[string]bool{}, nonfiction: map[string]bool{}, countryOnly: map[string]bool{},
-		ids: map[string]string{},
+		musicVideos: map[string]bool{}, ids: map[string]string{},
 	}
 }
 
@@ -259,6 +265,9 @@ func atlasPullList() []atlasPull {
 		{name: "nonfiction", query: atlasNonfictionQuery, add: func(p *atlasPulls, row sparqlRow) {
 			p.nonfiction[p.item(row, "film")] = true
 		}, reset: func(p *atlasPulls) { p.nonfiction = map[string]bool{} }},
+		{name: "music videos", query: atlasMusicVideosQuery, add: func(p *atlasPulls, row sparqlRow) {
+			p.musicVideos[p.item(row, "film")] = true
+		}, reset: func(p *atlasPulls) { p.musicVideos = map[string]bool{} }},
 		{name: "own articles", query: atlasOwnArticlesQuery, add: func(p *atlasPulls, row sparqlRow) {
 			if wiki, title, ok := wikipediaArticle(row["article"].Value); ok {
 				p.ownArticles = append(p.ownArticles, ownArticle{film: p.item(row, "film"), wiki: wiki, title: title})

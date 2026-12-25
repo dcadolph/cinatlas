@@ -166,6 +166,7 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	if titles, ok := finder.(adultFlagger); ok {
 		opts = append(opts, wikidata.WithAdultFinder(atlasAdult(titles), adultPath))
 	}
+	opts = append(opts, wikidata.WithTitleFinder(atlasTitles(finder)))
 	atlas := wikidata.NewAtlas(wd, opts...)
 	return locate.New(wd, atlas, wd, wp, wp, wd, finder, locate.WithStoredPlaces(storedPlaces(shotin.Default(), web.ConfirmedPairs()))), atlas
 }
@@ -193,6 +194,17 @@ func storedPlaces(index *shotin.Index, pairs []wikidata.ConfirmedPair) locate.St
 		}
 		return out
 	}
+}
+
+// atlasTitles answers the atlas's question whether TMDB has a title.
+func atlasTitles(finder locate.IMDBFinder) wikidata.TitleFinder {
+	return wikidata.TitleFinderFunc(func(ctx context.Context, imdbID string) (bool, error) {
+		found, err := finder.FindByIMDB(ctx, imdbID)
+		if errors.Is(err, tmdb.ErrNotFound) {
+			return false, nil
+		}
+		return found != nil, err
+	})
 }
 
 // adultFlagger tells whether TMDB flags a title adult.

@@ -1,6 +1,7 @@
 package wikidata
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 
@@ -69,6 +70,8 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 		return nil
 	}, func(t shotin.Title) error {
 		known := rows[t.IMDBID]
+		// A title with several IMDB ids is listed under the one it goes by.
+		id := cmp.Or(p.same[t.IMDBID], t.IMDBID)
 		for _, i := range known {
 			if film := p.films[i].film; p.animated[film] && !p.mixed[film] {
 				tally.animated++
@@ -108,12 +111,12 @@ func (a *Atlas) addShotIn(p *atlasPulls, drops map[string]string) (shotInTally, 
 				continue
 			}
 			tally.pairs++
-			p.films = append(p.films, pulledFilm{film: t.IMDBID, spot: spot, imdbID: t.IMDBID, links: t.Links,
+			p.films = append(p.films, pulledFilm{film: id, spot: spot, imdbID: id, links: t.Links,
 				doubt: backingDoubt(best[spot])})
 		}
-		p.filmLabels[t.IMDBID] = t.Name
+		p.filmLabels[id] = t.Name
 		if t.Year != 0 {
-			p.released[t.IMDBID] = t.Year
+			p.released[id] = t.Year
 		}
 		return nil
 	})

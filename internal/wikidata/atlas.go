@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -183,6 +184,14 @@ const atlasNonfictionQuery = `SELECT DISTINCT ?film WHERE {
   { ?film wdt:P31 ?kind . } UNION { ?film wdt:P136 ?kind . }
 }`
 
+// atlasMusicVideosQuery pulls every record with a filming location that is a
+// music video and nothing else. A concert film, or a film with a second type,
+// is not one.
+const atlasMusicVideosQuery = `SELECT DISTINCT ?film WHERE {
+  ?film wdt:P915 ?spot ; wdt:P345 ?imdb ; wdt:P31 wd:Q193977 .
+  FILTER NOT EXISTS { ?film wdt:P31 ?kind . FILTER(?kind != wd:Q193977) }
+}`
+
 // atlasOwnArticlesQuery pulls every title's articles in its original
 // language, on any Wikimedia site, so a title can be checked against its own
 // as well as any English one. Only Wikipedia articles are kept.
@@ -211,7 +220,7 @@ const atlasCitedOriginsQuery = `SELECT DISTINCT ?film ?spot WHERE {
 
 // atlasRules is the version of the rules a copy was built under. A saved copy
 // built under older rules is pulled again at once.
-const atlasRules = 11
+const atlasRules = 12
 
 // Reasons a filming place is left out of the atlas.
 const (
@@ -350,6 +359,9 @@ type Atlas struct {
 	// choices maps a lowercase place name to what it resolved to.
 	choices map[string]placeChoice
 
+	// titles tells whether TMDB has a title, nil when it cannot be asked.
+	titles TitleFinder
+
 	// adult tells whether a title new to the atlas is adult, nil to let every
 	// one in.
 	adult AdultFinder
@@ -453,6 +465,9 @@ type atlasData struct {
 	// Owners maps each name that places share, as an address, to the item whose
 	// page the name leads to.
 	Owners map[string]string `json:"owners,omitempty"`
+	// Same maps each IMDB id left out, because its title has several, to the
+	// one the title goes by.
+	Same map[string]string `json:"same,omitempty"`
 
 	// places maps a Wikidata item id to the titles filmed within it, most
 	// famous first, each with the first of its spots inside.
@@ -868,6 +883,10 @@ func (a *Atlas) refresh(ctx context.Context) error {
 		}
 	}
 	p.ids = nil
+	if n := p.leaveOutMusicVideos(); n > 0 {
+		log.Info("atlas music videos left out", "titles", n)
+	}
+	a.keepIDs(ctx, p)
 	if len(p.spotPoints) == 0 {
 		p.spotPoints = a.lastPoints()
 	}
@@ -904,6 +923,7 @@ func (a *Atlas) refresh(ctx context.Context) error {
 	if last := a.loaded(); last != nil {
 		data.Owners = last.addresses.owners(false)
 	}
+	data.Same = p.same
 	data.index()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("atlas: %w", err)
@@ -1144,7 +1164,8 @@ func assembleAtlas(built time.Time, p *atlasPulls, drops map[string]string, wron
 }
 
 // filmIDs returns the one IMDB id each film item goes by. An item with two
-// would be listed as two titles, so the lower, which came first, stands.
+// would be listed as two titles, so it goes by the one keepIDs chose, or by the
+// lower, which came first.
 func (p *atlasPulls) filmIDs() map[string]string {
 	ids := make(map[string]string, len(p.filmLabels))
 	for _, row := range p.films {
@@ -1152,6 +1173,7 @@ func (p *atlasPulls) filmIDs() map[string]string {
 			ids[row.film] = row.imdbID
 		}
 	}
+	maps.Copy(ids, p.kept)
 	return ids
 }
 
