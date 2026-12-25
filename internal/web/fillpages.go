@@ -140,6 +140,10 @@ type pageFiller struct {
 	peopleFor time.Time
 	// holding is set while too few file slots are free for new title pages.
 	holding bool
+	// wantedDay is the day wantedBuilt counts for.
+	wantedDay string
+	// wantedBuilt counts the titles taken from the server's wanted list that day.
+	wantedBuilt int
 	// linked holds the titles the place pages link, as of linkedAt.
 	linked []string
 	// linkedAt is when linked was listed.
@@ -219,7 +223,8 @@ func (f *pageFiller) due(page savedPage) bool {
 
 // next returns the page to draw now: the first place with none saved at the
 // address it has now, or one older than the places' own facts, else the first
-// such person, else the first title with none, else the oldest title past
+// such person, else a title a crawler was refused, else the first title with
+// none, else the oldest title past
 // fillRenew. While few file slots are free a title with none waits, since its
 // page would only push out something else. It reports false when there is
 // nothing to draw.
@@ -237,6 +242,11 @@ func (f *pageFiller) next() (fillJob, bool) {
 		return job, true
 	}
 	holding := f.holdsTitles()
+	if !holding {
+		if job, ok := f.nextWanted(); ok {
+			return job, true
+		}
+	}
 	var oldest fillJob
 	var oldestBuilt time.Time
 	for _, ids := range [][]string{f.linkedTitles(), f.catalog.FamousTitles(fillTitles)} {
@@ -255,6 +265,27 @@ func (f *pageFiller) next() (fillJob, bool) {
 		}
 	}
 	return oldest, oldest.key != ""
+}
+
+// nextWanted returns the next title a crawler was refused that has no saved
+// page, up to wantedPerDay in a day. It reports false when there is none.
+func (f *pageFiller) nextWanted() (fillJob, bool) {
+	if day := f.server.pages.now().UTC().Format(time.DateOnly); day != f.wantedDay {
+		f.wantedDay, f.wantedBuilt = day, 0
+	}
+	for f.wantedBuilt < wantedPerDay {
+		id, ok := f.server.wanted.take()
+		if !ok {
+			break
+		}
+		job := fillJob{key: id}
+		if _, saved := f.server.pages.Find(id); saved || f.left(job) {
+			continue
+		}
+		f.wantedBuilt++
+		return job, true
+	}
+	return fillJob{}, false
 }
 
 // holdsTitles reports whether new title pages wait for file slots, and logs

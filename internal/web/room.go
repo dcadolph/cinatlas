@@ -75,6 +75,8 @@ func (s *Server) logRoom() bool {
 		"bytes", room.Bytes, "bytes_free", room.FreeBytes, "answers", room.Answers,
 		"place_pages", places, "person_pages", people, "title_pages", titles,
 		"other_files", used-room.Answers-int64(places+people+titles))
+	placed, other, waiting := s.wanted.totals()
+	s.log.Info("titles refused to crawlers", "placed", placed, "other", other, "waiting", waiting)
 	return true
 }
 

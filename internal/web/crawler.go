@@ -72,6 +72,8 @@ func machinePath(path string) bool {
 // serveCrawlers answers crawlers without asking any source: from a saved
 // page, or from one drawn out of stored answers. A page those cannot fill is
 // a 503, so a crawler never records a short page and never costs a lookup. A
+// title refused that way is noted for the filler, and one saved at another
+// address leads there. A
 // place's page is never one: all it says is in memory, so it waits its turn
 // and goes out without the pictures that are not stored. Everyone else goes to
 // next.
@@ -94,16 +96,27 @@ func (s *Server) serveCrawlers(next http.Handler) http.Handler {
 				_, _ = w.Write(body)
 				return
 			}
+			if to := s.savedTitle(r.URL.Path); to != "" && to != r.URL.Path {
+				w.Header().Set("Cache-Control", crawlerMaxAge)
+				http.Redirect(w, r, to, http.StatusMovedPermanently)
+				return
+			}
+		}
+		refuse := func() {
+			if r.URL.RawQuery == "" {
+				s.noteRefused(r.URL.Path)
+			}
+			crawlerNotReady(w)
 		}
 		place := placeAddress(r.URL.Path)
 		if !takeRender(r.Context(), renders, place) {
-			crawlerNotReady(w)
+			refuse()
 			return
 		}
 		defer func() { <-renders }()
 		drawn := storedRender(next, r)
 		if !drawn.OK || drawn.Missing > 0 && !place {
-			crawlerNotReady(w)
+			refuse()
 			return
 		}
 		for name, values := range drawn.Header() {

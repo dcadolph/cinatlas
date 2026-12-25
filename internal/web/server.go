@@ -129,6 +129,8 @@ type Server struct {
 	placeCards *placeCards
 	// pinGaps holds the pin films their place pages no longer list.
 	pinGaps *pinGaps
+	// wanted lists the titles crawlers were refused.
+	wanted wantedTitles
 	// pages keeps whole pages for crawlers and the sitemap, nil to keep none.
 	pages *pageStore
 	// room measures the volume the saved pages are on, nil when unknown.
