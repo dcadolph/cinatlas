@@ -25,7 +25,7 @@
     <h1 class="find-head">In the mood for something?</h1>
     <p class="find-sub">Describe the movie you want, not its title. Tone, theme, era, whatever fits.</p>
     <form class="find-form" action="/find" method="get">
-      <textarea class="find-input" name="q" rows="2" autofocus
+      <textarea class="find-input" name="q" rows="2" autofocus aria-label="Describe the film you want"
         placeholder="a feel-good movie with animals that go on an adventure">{{.Query}}</textarea>
       <button class="btn-primary" type="submit">Find it</button>
     </form>

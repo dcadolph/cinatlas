@@ -43,7 +43,9 @@
         count.textContent = shown;
       }
       pills.forEach(function (p) {
-        p.classList.toggle("active", p.getAttribute("data-dept") === dept);
+        var on = p.getAttribute("data-dept") === dept;
+        p.classList.toggle("active", on);
+        p.setAttribute("aria-pressed", on ? "true" : "false");
       });
     }
 

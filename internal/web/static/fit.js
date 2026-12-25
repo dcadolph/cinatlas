@@ -20,6 +20,8 @@
   var builder = document.getElementById("builder");
   var servicesEl = document.getElementById("services");
   var prefs = window.cinatlasPrefs;
+  // pickers counts the pickers made, so each list has an id of its own.
+  var pickers = 0;
 
   function encodeProfile(profile) {
     var json = JSON.stringify(profile);
@@ -94,6 +96,9 @@
   function setupPicker(block, config, initial) {
     var input = block.querySelector(".fav-input");
     var list = block.querySelector(".fav-list");
+    pickers += 1;
+    list.id = "fav-list-" + pickers;
+    input.setAttribute("aria-controls", list.id);
     var chips = block.querySelector(".fav-chips");
     var timer = 0;
     var pending = null;
@@ -126,6 +131,7 @@
       list.hidden = true;
       list.textContent = "";
       input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
       options = [];
       active = -1;
     }
@@ -135,6 +141,7 @@
       Array.prototype.forEach.call(list.children, function (li, j) {
         li.setAttribute("aria-selected", j === i ? "true" : "false");
       });
+      input.setAttribute("aria-activedescendant", list.children[i].id);
     }
 
     function pick(person) {
@@ -159,6 +166,7 @@
       options.forEach(function (person, i) {
         var li = document.createElement("li");
         li.setAttribute("role", "option");
+        li.id = list.id + "-" + i;
         var img;
         if (person.photo) {
           img = document.createElement("img");
@@ -276,7 +284,8 @@
       addMemberRow(null);
       return;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+    // Without storage the family is not remembered, but the link holds it.
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch (e) { /* Storage is blocked. */ }
     prefs.setServices(servicesEl.value.trim());
     window.location.href = "/fit?" + fitParams(profile).toString();
   }
@@ -300,12 +309,16 @@
     var profile = readProfile();
     if (!profile.members.length) return;
     var link = window.location.origin + "/fit?" + fitParams(profile).toString();
+    var byHand = function () { window.prompt("Copy this link", link); };
+    if (!navigator.clipboard) {
+      byHand();
+      return;
+    }
     navigator.clipboard.writeText(link).then(function () {
       var btn = document.getElementById("share");
-      var label = btn.textContent;
       btn.textContent = "Copied";
-      setTimeout(function () { btn.textContent = label; }, 1500);
-    });
+      setTimeout(function () { btn.textContent = "Copy share link"; }, 1500);
+    }, byHand);
   }
 
   function initialProfile() {

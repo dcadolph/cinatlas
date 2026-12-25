@@ -42,7 +42,7 @@
     <h1 class="find-head">The back room <span class="sin-devil" aria-hidden="true">😈</span></h1>
     <p class="find-sub">Mainstream cinema's racy shelf: rated R and beyond, picked by what is actually on screen, never by rating alone. War movies cannot get in on an R. Pornography cannot get in at all.</p>
     <form class="find-form" action="/sin" method="get">
-      <textarea class="find-input" name="q" rows="2"
+      <textarea class="find-input" name="q" rows="2" aria-label="Describe the film you want"
         placeholder="steamy 90s thriller with a femme fatale">{{.Query}}</textarea>
       <button class="btn-primary" type="submit">Tempt me</button>
     </form>
@@ -95,7 +95,10 @@
     loaded = true;
     shelf.innerHTML = '<p class="find-empty">Opening the back room…</p>';
     fetch(shelf.getAttribute("data-src"), { credentials: "same-origin" })
-      .then(function (r) { return r.text(); })
+      .then(function (r) {
+        if (!r.ok) { throw new Error("shelf answered " + r.status); }
+        return r.text();
+      })
       .then(function (html) {
         shelf.innerHTML = html;
         shelf.setAttribute("aria-live", "off");

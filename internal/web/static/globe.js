@@ -681,7 +681,7 @@
               data = next;
               refresh();
               again(tries - 1);
-            }).catch(function () {});
+            }).catch(function () { again(tries - 1); });
           }, pinsRetryMs);
         };
         again(pinsRetries);
@@ -1249,6 +1249,7 @@
       var dot = document.createElement("div");
       dot.className = "gpin-dot";
       el.appendChild(dot);
+      el.setAttribute("aria-label", [pin.film, pin.name].filter(Boolean).join(", "));
       var marker = new maplibregl.Marker({ element: el, anchor: "center" })
         .setLngLat([pin.lon, pin.lat])
         .setPopup(popup)
