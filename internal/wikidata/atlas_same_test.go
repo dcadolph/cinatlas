@@ -120,3 +120,43 @@ func sameItems(d *atlasData) []string {
 	}
 	return out
 }
+
+// TestWarnerLot checks the Burbank lot, recorded twice with its point on one
+// record only, is one place on the map with the titles of both, and that the
+// address of each record leads to it.
+func TestWarnerLot(t *testing.T) {
+	t.Parallel()
+	d := &atlasData{
+		Spots: []atlasSpot{
+			{Label: "Warner Brothers Burbank Studios", Within: []string{"Q18887912", "Q30", "Q99"}, Kind: "studio"},
+			{Label: "Warner Bros. Studios, Burbank", Within: []string{"Q16683162", "Q30", "Q99"}, Kind: "studio",
+				At: &atlasPoint{34.148697, -118.337561}},
+		},
+		Films: []atlasFilm{
+			{Title: "Old Record", IMDBID: "tt1", Spots: []int32{0}},
+			{Title: "New Record", IMDBID: "tt2", Spots: []int32{1}},
+			{Title: "Both Records", IMDBID: "tt3", Spots: []int32{0, 1}},
+		},
+	}
+	d.index()
+	var titles []string
+	for _, f := range d.filmsAt([]string{"Q16683162"}) {
+		titles = append(titles, f.Title)
+	}
+	if diff := cmp.Diff([]string{"Old Record", "New Record", "Both Records"}, titles); diff != "" {
+		t.Errorf("titles mismatch (-want +got):\n%s", diff)
+	}
+	for _, f := range d.Films {
+		if diff := cmp.Diff([]int32{1}, f.Spots); diff != "" {
+			t.Errorf("%s: spots mismatch (-want +got):\n%s", f.Title, diff)
+		}
+	}
+	a := NewAtlas(New())
+	a.swap(d)
+	const want = "warner-bros-studios-burbank-california"
+	for _, slug := range []string{want, "warner-brothers-burbank-studios-california", "warner-brothers-burbank-studios"} {
+		if got, ok, _ := a.AddressBySlug(slug); !ok || got.Slug != want {
+			t.Errorf("address %s leads to %q, want %q", slug, got.Slug, want)
+		}
+	}
+}
