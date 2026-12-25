@@ -37,6 +37,8 @@ type Movie struct {
 	ReleaseDate string `json:"releaseDate,omitempty"`
 	// Director is the credited director name, empty when unknown.
 	Director string `json:"director,omitempty"`
+	// DirectorID is the TMDB person id of Director, zero when unknown.
+	DirectorID int `json:"directorId,omitempty"`
 	// Twin reports that another title in the same list has this name and year.
 	Twin bool `json:"-"`
 	// DirectedBy is the director a list shows beside the year to tell a twin
@@ -112,7 +114,7 @@ type Series struct {
 	// Networks lists the networks or services that carry it first.
 	Networks []string `json:"networks,omitempty"`
 	// Creators lists the credited creators.
-	Creators []string `json:"creators,omitempty"`
+	Creators []Person `json:"creators,omitempty"`
 	// Status is TMDB's status, such as Ended or Returning Series.
 	Status string `json:"status,omitempty"`
 	// EndYear is the year the last episode aired, zero while it is still

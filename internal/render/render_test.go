@@ -156,7 +156,7 @@ func TestCastSeries(t *testing.T) {
 	t.Parallel()
 	m := model.Movie{
 		Title: "Breaking Bad", Year: 2008, Media: model.MediaTV,
-		Series: &model.Series{Status: "Ended", EndYear: 2013, Creators: []string{"Vince Gilligan"}},
+		Series: &model.Series{Status: "Ended", EndYear: 2013, Creators: []model.Person{{Name: "Vince Gilligan"}}},
 		Cast:   []model.Person{{Name: "Bryan Cranston", Character: "Walter White"}},
 	}
 	var b bytes.Buffer

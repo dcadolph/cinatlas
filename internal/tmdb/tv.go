@@ -116,7 +116,7 @@ type showDTO struct {
 	EpisodeRunTime   []int               `json:"episode_run_time"`
 	Genres           []genreDTO          `json:"genres"`
 	Networks         []namedDTO          `json:"networks"`
-	CreatedBy        []namedDTO          `json:"created_by"`
+	CreatedBy        []creatorDTO        `json:"created_by"`
 	PosterPath       string              `json:"poster_path"`
 	BackdropPath     string              `json:"backdrop_path"`
 	ExternalIDs      externalIDsDTO      `json:"external_ids"`
@@ -139,6 +139,23 @@ type aggregateCreditsDTO struct {
 	Cast []aggregateCastDTO `json:"cast"`
 }
 
+// creatorDTO is one credited creator of a series.
+type creatorDTO struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+// creators converts the credited creators to the shared person type.
+func creators(list []creatorDTO) []model.Person {
+	var people []model.Person
+	for _, c := range list {
+		if c.Name != "" {
+			people = append(people, model.Person{TMDBID: c.ID, Name: c.Name})
+		}
+	}
+	return people
+}
+
 // aggregateCastDTO is one cast member across a series, with each role played.
 type aggregateCastDTO struct {
 	ID          int    `json:"id"`
@@ -159,7 +176,7 @@ func (s showDTO) toModel() model.Movie {
 		Seasons:  s.Seasons,
 		Episodes: s.Episodes,
 		Networks: names(s.Networks),
-		Creators: names(s.CreatedBy),
+		Creators: creators(s.CreatedBy),
 		Status:   s.Status,
 	}
 	if series.Ended() {

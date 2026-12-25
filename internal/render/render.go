@@ -14,7 +14,11 @@ func Cast(w io.Writer, m model.Movie) error {
 	p := newPrinter(w)
 	writeTitle(p, m)
 	if m.Series != nil && len(m.Series.Creators) > 0 {
-		p.printf("Created by %s\n", strings.Join(m.Series.Creators, ", "))
+		names := make([]string, len(m.Series.Creators))
+		for i, c := range m.Series.Creators {
+			names[i] = c.Name
+		}
+		p.printf("Created by %s\n", strings.Join(names, ", "))
 	}
 	if m.Director != "" {
 		p.printf("Directed by %s\n", m.Director)

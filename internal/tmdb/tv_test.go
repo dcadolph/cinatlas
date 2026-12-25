@@ -35,7 +35,7 @@ func TestShow(t *testing.T) {
 		Media:  model.MediaTV,
 		Series: &model.Series{
 			Seasons: 5, Episodes: 62, Networks: []string{"AMC"},
-			Creators: []string{"Vince Gilligan"}, Status: "Ended", EndYear: 2013,
+			Creators: []model.Person{{TMDBID: 66633, Name: "Vince Gilligan"}}, Status: "Ended", EndYear: 2013,
 		},
 		IMDBID:      "tt0903747",
 		Title:       "Breaking Bad",

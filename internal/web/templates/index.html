@@ -312,8 +312,8 @@
               {{if .Runtime}}<span class="chip">{{runtime .Runtime}}{{if .IsTV}} an episode{{end}}</span>{{end}}
               {{range .Genres}}<span class="chip">{{.}}</span>{{end}}
             </div>
-            {{if .Director}}<p class="byline">Directed by <a href="/person?q={{.Director}}">{{.Director}}</a></p>{{end}}
-            {{with .Series}}{{if .Creators}}<p class="byline">Created by {{range $i, $c := .Creators}}{{if $i}}, {{end}}<a href="/person?q={{$c}}">{{$c}}</a>{{end}}</p>{{end}}{{end}}
+            {{if .Director}}<p class="byline">Directed by <a href="{{if .DirectorID}}{{person .DirectorID}}{{else}}/person?q={{.Director}}{{end}}">{{.Director}}</a></p>{{end}}
+            {{with .Series}}{{if .Creators}}<p class="byline">Created by {{range $i, $c := .Creators}}{{if $i}}, {{end}}<a href="{{if $c.TMDBID}}{{person $c.TMDBID}}{{else}}/person?q={{$c.Name}}{{end}}">{{$c.Name}}</a>{{end}}</p>{{end}}{{end}}
             <div class="hero-actions">
               {{if $.MapPins}}<a class="btn-primary globe-btn" href="{{.GlobePath}}"><svg class="globe-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>See it on the globe</span></a>{{end}}
               {{if .Trailer}}

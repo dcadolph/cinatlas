@@ -178,7 +178,7 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 	}
 	movie := dto.toModel()
 	movie.Trailer = dto.Videos.trailer()
-	movie.Director = dto.Credits.director()
+	movie.Director, movie.DirectorID = dto.Credits.director()
 	movie.DirectorIDs = dto.Credits.directorIDs()
 	movie.Cast = dto.Credits.castModels()
 	movie.IMDBURL = imdb.TitleURL(movie.IMDBID)
@@ -784,14 +784,15 @@ type creditsDTO struct {
 	Crew []crewDTO `json:"crew"`
 }
 
-// director returns the first credited director name, or empty when none.
-func (c creditsDTO) director() string {
+// director returns the name and person id of the first credited director, or
+// empty and zero when there is none.
+func (c creditsDTO) director() (string, int) {
 	for _, m := range c.Crew {
 		if m.Job == "Director" {
-			return m.Name
+			return m.Name, m.ID
 		}
 	}
-	return ""
+	return "", 0
 }
 
 // directorIDs returns the person ids of every credited director, once each, in
