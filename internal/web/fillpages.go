@@ -84,6 +84,7 @@ func (s *Server) UsePageStore(dir string) error {
 	if err != nil {
 		return err
 	}
+	pages.dropHomePages()
 	s.pages = pages
 	return nil
 }
