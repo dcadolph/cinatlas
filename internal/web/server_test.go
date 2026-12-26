@@ -435,7 +435,7 @@ func TestPages(t *testing.T) {
 		// creators, cast, availability, similar series, and its globe.
 		Path: "/tv/77-night-shift", WantStatus: http.StatusOK,
 		WantContains: []string{
-			"Night Shift", "2010–2014", "The full run", "4 seasons", "40 episodes", "FX",
+			"Night Shift", "2010–2014", "Filming locations", "4 seasons", "40 episodes", "FX",
 			"Created by", "Ann Writer", "Lead Actor", "The Lead",
 			`data-media="tv"`, `data-provider="Hulu"`, "https://watch.example/tv",
 			"Day Shift", `href="/tv/78-day-shift"`, "/globe?tv=77",

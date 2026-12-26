@@ -767,6 +767,16 @@ a.shelf-card:active { transform: translateY(-1px) scale(0.99); }
   background: var(--gold-line);
 }
 
+/* Over a photo the label carries its own dark ground, since the scrim is thin there. */
+.hero:not(.hero-plain) .hero-text > .eyebrow {
+  padding: 5px 6px 5px 12px;
+  color: var(--gold-hi);
+  background: rgba(8, 9, 12, 0.78);
+  border-radius: 6px;
+}
+.hero:not(.hero-plain) .hero-text > .eyebrow::before,
+.hero:not(.hero-plain) .hero-text > .eyebrow::after { content: none; }
+
 /* Result card with a deco double rule. */
 
 .result {

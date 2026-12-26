@@ -298,7 +298,7 @@
           <div class="poster poster-empty">{{if .IsTV}}📺{{else}}🎬{{end}}</div>
           {{end}}
           <div class="hero-text">
-            <span class="eyebrow">{{if .IsTV}}{{if and .Series .Series.Ended}}The full run{{else}}On the air{{end}}{{else}}Now showing{{end}}</span>
+            <span class="eyebrow">Filming locations</span>
             <h1>{{.Title}}{{with .YearSpan}} <span class="year">{{.}}</span>{{end}}</h1>
             {{with $.Verdict}}{{if .Shot}}<p class="verdict">{{if .Story}}<span class="verdict-story">{{.Story}} on screen.</span> <span class="verdict-shot">{{.Shot}} in real life.</span>{{else}}Shot in <span class="verdict-shot">{{.Shot}}</span>.{{end}}</p>{{end}}{{end}}
             {{if .Tagline}}<p class="tagline-line">“{{.Tagline}}”</p>{{end}}
