@@ -20,7 +20,6 @@ var homeReleases = map[string]string{
 	"Aquaman":                     "2018-12-07",
 	"Argo":                        "2012-10-11",
 	"Avengers: Age of Ultron":     "2015-04-22",
-	"Avengers: Endgame":           "2019-04-24",
 	"Back to the Future":          "1985-07-03",
 	"Back to the Future Part III": "1990-05-25",
 	"Barry Lyndon":                "1975-12-16",

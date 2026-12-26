@@ -18,7 +18,7 @@ const (
 	// very best known titles do not beat every other by rank alone.
 	coverFame = 150
 	// coverChoices is how many titles a place's card may choose from.
-	coverChoices = 6
+	coverChoices = 20
 )
 
 // coverShares is how many of the cards each continent gets, by its part of
@@ -92,8 +92,9 @@ func (d *atlasData) hulls() map[int32]bool {
 }
 
 // coverFilms returns the titles a place's card may name, best fit first: well
-// known, confirmed there, and shot in few other places.
-func (d *atlasData) coverFilms(item string) []Film {
+// known, confirmed there, and shot in few other places. Held maps an IMDB id to
+// the places it may not be named for.
+func (d *atlasData) coverFilms(item string, held map[string][]string) []Film {
 	type weighed struct {
 		film   Film
 		weight float64
@@ -102,7 +103,7 @@ func (d *atlasData) coverFilms(item string) []Film {
 	hits := d.places[item]
 	for _, hit := range hits[:min(len(hits), coverTitles)] {
 		f := d.Films[hit.film]
-		if why, _ := d.doubtAt(f, []string{item}); why != "" {
+		if why, _ := d.doubtAt(f, []string{item}); why != "" || slices.Contains(held[f.IMDBID], item) {
 			continue
 		}
 		found = append(found, weighed{
@@ -149,7 +150,7 @@ func (a *Atlas) Covers(n int) []PlaceCover {
 			isStudio(addr.Name) {
 			continue
 		}
-		titles := data.coverFilms(addr.Item)
+		titles := data.coverFilms(addr.Item, a.held)
 		if len(titles) == 0 {
 			continue
 		}

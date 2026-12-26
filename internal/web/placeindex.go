@@ -3,9 +3,12 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/dcadolph/cinatlas/internal/locate"
+	"github.com/dcadolph/cinatlas/internal/model"
 	"github.com/dcadolph/cinatlas/internal/wikidata"
 )
 
@@ -91,7 +94,7 @@ func (s *Server) RunPlaceCards(ctx context.Context) {
 	}
 }
 
-// buildPlaceCards finds each card's photo and title, and reports false while
+// buildPlaceCards finds each card's photo, then its title, and reports false while
 // there are no places to show. A photo that fails to load keeps the one the
 // card had.
 func (s *Server) buildPlaceCards(ctx context.Context) bool {
@@ -106,11 +109,10 @@ func (s *Server) buildPlaceCards(ctx context.Context) bool {
 	for _, card := range s.placeCards.get() {
 		before[card.Item] = card
 	}
-	used := map[string]bool{}
 	cards := make([]placeCard, 0, len(covers))
 	pictures := 0
 	for _, cover := range covers {
-		card := placeCard{Address: cover.Address, Title: s.coverTitle(ctx, cover.Titles, used)}
+		card := placeCard{Address: cover.Address, Title: before[cover.Item].Title}
 		pic, err := s.locator.Picture(ctx, cover.Item)
 		if err != nil {
 			s.log.Warn("place card picture failed", "place", cover.Name, "err", err)
@@ -125,15 +127,27 @@ func (s *Server) buildPlaceCards(ctx context.Context) bool {
 			return true
 		}
 	}
+	// Checking titles can take minutes, so the first cards stand without them.
+	if len(before) == 0 {
+		s.placeCards.set(slices.Clone(cards))
+	}
+	used := map[string]bool{}
+	for i, cover := range covers {
+		cards[i].Title = s.coverTitle(ctx, cover, used)
+		if ctx.Err() != nil {
+			return true
+		}
+	}
 	s.placeCards.set(cards)
 	s.log.Info("place cards built", "cards", len(cards), "pictures", pictures)
 	return true
 }
 
-// coverTitle returns the first title fit for the general pages that no other
-// card names, and marks it used. A title that cannot be checked is passed over.
-func (s *Server) coverTitle(ctx context.Context, titles []wikidata.Film, used map[string]bool) string {
-	for _, film := range titles {
+// coverTitle returns the first of a place's titles that is fit for the general
+// pages, that its article or two sources put there, and that no other card
+// names, and marks it used. A title that cannot be checked is passed over.
+func (s *Server) coverTitle(ctx context.Context, cover wikidata.PlaceCover, used map[string]bool) string {
+	for _, film := range cover.Titles {
 		if used[film.IMDBID] {
 			continue
 		}
@@ -154,10 +168,26 @@ func (s *Server) coverTitle(ctx context.Context, titles []wikidata.Film, used ma
 				continue
 			}
 		}
+		if !s.backedAt(ctx, film.IMDBID, found.Genres, cover.Item) {
+			continue
+		}
 		used[film.IMDBID] = true
 		return film.Title
 	}
 	return ""
+}
+
+// backedAt reports whether the article of a title of genres or two sources put its shoot at
+// the place with the given item id. It is false when they cannot be asked.
+func (s *Server) backedAt(ctx context.Context, imdbID string, genres []string, item string) bool {
+	located, err := s.locateTitle(ctx, imdbID, genres)
+	if err != nil {
+		s.log.Warn("place card source check failed", "imdbId", imdbID, "err", err)
+		return false
+	}
+	return slices.ContainsFunc(locate.Confirmed(located).Filming, func(l model.Location) bool {
+		return l.Item == item && l.Grounds() != model.GroundsOne
+	})
 }
 
 // handlePlaces shows the Places page: a search, the cards, and every place

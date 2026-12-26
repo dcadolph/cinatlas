@@ -117,3 +117,17 @@ func TestCountryOf(t *testing.T) {
 		}
 	}
 }
+
+// TestCoversHeld checks a held pair keeps its title off that place's card.
+func TestCoversHeld(t *testing.T) {
+	t.Parallel()
+	a := NewAtlas(New(), WithHeldPairs([]HeldPair{{IMDBID: "tt300", Place: "Q90"}}))
+	a.swap(coverWorld())
+	for _, c := range a.Covers(coverWhole) {
+		for _, f := range c.Titles {
+			if f.IMDBID == "tt300" {
+				t.Errorf("%s offers the held title", c.Name)
+			}
+		}
+	}
+}

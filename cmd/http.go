@@ -151,6 +151,7 @@ func newLocator(h, direct *http.Client, finder locate.IMDBFinder) (*locate.Servi
 	var backingPath, adultPath string
 	opts := []wikidata.AtlasOption{
 		wikidata.WithWrongPairs(web.WrongPairs()), wikidata.WithConfirmedPairs(web.ConfirmedPairs()),
+		wikidata.WithHeldPairs(web.HeldPairs()),
 		wikidata.WithIncludes(web.PlaceIncludes()), wikidata.WithShotIn(shotin.Embedded),
 	}
 	if dir := cacheDir(); dir != "" {

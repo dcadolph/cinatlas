@@ -256,11 +256,12 @@ func withFixed(entries []promptEntry, slot int) []promptEntry {
 }
 
 // keepHandLists returns pools with the lists kept by hand taken from
-// current: the wrong pairs, the confirmed pairs, the includes, the proven
-// stand-ins, and the explicit excludes.
+// current: the wrong pairs, the confirmed pairs, the held pairs, the
+// includes, the proven stand-ins, and the explicit excludes.
 func keepHandLists(pools, current promptPools) promptPools {
 	pools.WrongPairs = current.WrongPairs
 	pools.ConfirmedPairs = current.ConfirmedPairs
+	pools.HeldPairs = current.HeldPairs
 	pools.Includes = current.Includes
 	pools.ProvenStandIns = current.ProvenStandIns
 	pools.ExplicitExclude = current.ExplicitExclude
@@ -291,6 +292,15 @@ func encodePromptPools(pools promptPools) []byte {
 	b.WriteString("# place the Wikidata item id. Kept by hand: `cinatlas prompts` carries it over.\n")
 	b.WriteString("wrong_pairs = [\n")
 	for _, p := range pools.WrongPairs {
+		fmt.Fprintf(&b, "  { title = %s, place = %s, reason = %s },\n",
+			tomlString(p.Title), tomlString(p.Place), tomlString(p.Reason))
+	}
+	b.WriteString("]\n")
+	b.WriteString("\n# Titles recorded at a place that nothing read so far backs. This is no verdict: their\n")
+	b.WriteString("# pages keep the place, and nothing shown unasked names the title for it until someone\n")
+	b.WriteString("# settles the pair. Kept by hand: `cinatlas prompts` carries it over.\n")
+	b.WriteString("held_pairs = [\n")
+	for _, p := range pools.HeldPairs {
 		fmt.Fprintf(&b, "  { title = %s, place = %s, reason = %s },\n",
 			tomlString(p.Title), tomlString(p.Place), tomlString(p.Reason))
 	}

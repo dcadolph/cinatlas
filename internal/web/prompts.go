@@ -93,6 +93,9 @@ type promptPools struct {
 	// ConfirmedPairs lists titles and places a source shows go together,
 	// which the atlas keeps and may show unasked.
 	ConfirmedPairs []confirmedPair `toml:"confirmed_pairs"`
+	// HeldPairs lists titles and places nobody has settled yet, which their
+	// pages keep and nothing shown unasked names.
+	HeldPairs []heldPair `toml:"held_pairs"`
 	// Includes lists, for a pin's place, the places beside it whose films
 	// its page takes in.
 	Includes []placeInclude `toml:"includes"`
@@ -144,6 +147,16 @@ type confirmedPair struct {
 	Article string `toml:"article"`
 }
 
+// heldPair is a title recorded at a place nothing read so far backs.
+type heldPair struct {
+	// Title is the title's IMDB id.
+	Title string `toml:"title"`
+	// Place is the place's Wikidata item id.
+	Place string `toml:"place"`
+	// Reason says in a line what is in doubt.
+	Reason string `toml:"reason"`
+}
+
 // provenStandIn is a title whose filming place played a place of its story,
 // read by hand.
 type provenStandIn struct {
@@ -185,6 +198,21 @@ func WrongPairs() []wikidata.WrongPair {
 	out := make([]wikidata.WrongPair, 0, len(pools.WrongPairs))
 	for _, p := range pools.WrongPairs {
 		out = append(out, wikidata.WrongPair{IMDBID: p.Title, Place: p.Place})
+	}
+	return out
+}
+
+// HeldPairs returns the held pairs in the embedded prompts.toml, for the
+// atlas to name nowhere unasked. A file that does not parse yields none, and
+// the build tests catch it.
+func HeldPairs() []wikidata.HeldPair {
+	pools, err := parsePromptPools(promptsTOML)
+	if err != nil {
+		return nil
+	}
+	out := make([]wikidata.HeldPair, 0, len(pools.HeldPairs))
+	for _, p := range pools.HeldPairs {
+		out = append(out, wikidata.HeldPair{IMDBID: p.Title, Place: p.Place})
 	}
 	return out
 }
@@ -276,6 +304,12 @@ func parsePromptPools(raw []byte) (promptPools, error) {
 	for _, p := range pools.WrongPairs {
 		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) || p.Reason == "" {
 			return promptPools{}, fmt.Errorf("prompt pools: wrong pair %+v needs an IMDB title, "+
+				"a Wikidata place, and a reason", p)
+		}
+	}
+	for _, p := range pools.HeldPairs {
+		if !imdbTitleID.MatchString(p.Title) || !wikidataItemID.MatchString(p.Place) || p.Reason == "" {
+			return promptPools{}, fmt.Errorf("prompt pools: held pair %+v needs an IMDB title, "+
 				"a Wikidata place, and a reason", p)
 		}
 	}

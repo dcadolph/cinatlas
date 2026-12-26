@@ -345,6 +345,8 @@ type Atlas struct {
 	wrong map[string][]string
 	// confirmed maps an IMDB id to the place items its confirmed pairs name.
 	confirmed map[string][]string
+	// held maps an IMDB id to the place items its held pairs name.
+	held map[string][]string
 	// includes maps a lowercase place name to the items its page takes in
 	// besides its own place.
 	includes map[string][]string
@@ -410,6 +412,25 @@ func WithConfirmedPairs(pairs []ConfirmedPair) AtlasOption {
 		a.confirmed = map[string][]string{}
 		for _, p := range pairs {
 			a.confirmed[p.IMDBID] = append(a.confirmed[p.IMDBID], p.Place)
+		}
+	}
+}
+
+// HeldPair is a title and a place nobody has settled yet. The atlas keeps the
+// place and never names the title for it unasked.
+type HeldPair struct {
+	// IMDBID is the title's IMDB id.
+	IMDBID string
+	// Place is the place's Wikidata item id.
+	Place string
+}
+
+// WithHeldPairs keeps the title of each pair off the card of its place.
+func WithHeldPairs(pairs []HeldPair) AtlasOption {
+	return func(a *Atlas) {
+		a.held = map[string][]string{}
+		for _, p := range pairs {
+			a.held[p.IMDBID] = append(a.held[p.IMDBID], p.Place)
 		}
 	}
 }

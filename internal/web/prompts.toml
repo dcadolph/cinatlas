@@ -204,6 +204,23 @@ wrong_pairs = [
   { title = "tt4912910", place = "Q668", reason = "Mission: Impossible – Fallout could not get permission to film in India and shot its Kashmir scenes in New Zealand." },
 ]
 
+# Titles recorded at a place that nothing read so far backs. This is no verdict: their
+# pages keep the place, and nothing shown unasked names the title for it until someone
+# settles the pair. Kept by hand: `cinatlas prompts` carries it over.
+held_pairs = [
+  { title = "tt0133093", place = "Q62", reason = "The Matrix's article puts nearly the whole shoot in Sydney and names no San Francisco." },
+  { title = "tt4154796", place = "Q4093", reason = "Avengers: Endgame's article does not name Glasgow." },
+  { title = "tt4154796", place = "Q23436", reason = "Avengers: Endgame's article does not name Edinburgh." },
+  { title = "tt0372784", place = "Q578289", reason = "Batman Begins' article does not name Waukegan." },
+  { title = "tt0372784", place = "Q124377", reason = "Batman Begins' article does not name Canary Wharf." },
+  { title = "tt0372784", place = "Q205014", reason = "Batman Begins' article does not name Coalhouse Fort." },
+  { title = "tt0215750", place = "Q980", reason = "Enemy at the Gates' article does not name Bavaria." },
+  { title = "tt2278388", place = "Q31487", reason = "The Grand Budapest Hotel's article does not name Kraków." },
+  { title = "tt0119177", place = "Q16552", reason = "Gattaca's article does not name San Diego." },
+  { title = "tt0206634", place = "Q1486", reason = "Children of Men's article does not name Buenos Aires." },
+  { title = "tt0060196", place = "Q2807", reason = "The Good, the Bad and the Ugly's article does not name Madrid." },
+]
+
 # Titles a source shows were shot at a place the drop check doubts. The atlas keeps
 # each title's filming places at or within the place and may show them unasked.
 # article links the Wikipedia article that shows it. Kept by hand: `cinatlas prompts`
