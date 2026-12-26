@@ -26,43 +26,49 @@ func TestPersonGlobeCredits(t *testing.T) {
 		WantTitles []string
 	}{{ // Test 0: Films and series both stay, most voted first.
 		In: []model.Credit{
-			{TMDBID: 1, Kind: "movie", Title: "Drive", Votes: 10},
-			{TMDBID: 2, Kind: model.MediaTV, Title: "Breaking Bad", Votes: 30, Episodes: 62},
-			{TMDBID: 3, Kind: "movie", Title: "Argo", Votes: 20},
+			{Acted: true, TMDBID: 1, Kind: "movie", Title: "Drive", Votes: 10},
+			{Acted: true, TMDBID: 2, Kind: model.MediaTV, Title: "Breaking Bad", Votes: 30, Episodes: 62},
+			{Acted: true, TMDBID: 3, Kind: "movie", Title: "Argo", Votes: 20},
 		},
 		WantTitles: []string{"Breaking Bad", "Argo", "Drive"},
 	}, { // Test 1: A one-episode guest spot is dropped.
 		In: []model.Credit{
-			{TMDBID: 4, Kind: model.MediaTV, Title: "Friends", Votes: 50, Episodes: 1},
-			{TMDBID: 5, Kind: "movie", Title: "Heat", Votes: 5},
+			{Acted: true, TMDBID: 4, Kind: model.MediaTV, Title: "Friends", Votes: 50, Episodes: 1},
+			{Acted: true, TMDBID: 5, Kind: "movie", Title: "Heat", Votes: 5},
 		},
 		WantTitles: []string{"Heat"},
 	}, { // Test 2: A series with an unknown episode count stays.
-		In:         []model.Credit{{TMDBID: 6, Kind: model.MediaTV, Title: "Fargo", Votes: 7}},
+		In:         []model.Credit{{Acted: true, TMDBID: 6, Kind: model.MediaTV, Title: "Fargo", Votes: 7}},
 		WantTitles: []string{"Fargo"},
 	}, { // Test 3: A film and a series sharing an id are both kept.
 		In: []model.Credit{
-			{TMDBID: 7, Kind: "movie", Title: "Alien", Votes: 9},
-			{TMDBID: 7, Kind: model.MediaTV, Title: "Lost", Votes: 8, Episodes: 20},
+			{Acted: true, TMDBID: 7, Kind: "movie", Title: "Alien", Votes: 9},
+			{Acted: true, TMDBID: 7, Kind: model.MediaTV, Title: "Lost", Votes: 8, Episodes: 20},
 		},
 		WantTitles: []string{"Alien", "Lost"},
 	}, { // Test 4: Repeats, missing ids, and unknown media are dropped.
 		In: []model.Credit{
-			{TMDBID: 8, Kind: "movie", Title: "Jaws", Votes: 4},
-			{TMDBID: 8, Kind: "movie", Title: "Jaws", Votes: 4},
-			{TMDBID: 0, Kind: "movie", Title: "Untitled", Votes: 3},
-			{TMDBID: 9, Title: "Mystery", Votes: 2},
+			{Acted: true, TMDBID: 8, Kind: "movie", Title: "Jaws", Votes: 4},
+			{Acted: true, TMDBID: 8, Kind: "movie", Title: "Jaws", Votes: 4},
+			{Acted: true, TMDBID: 0, Kind: "movie", Title: "Untitled", Votes: 3},
+			{Acted: true, TMDBID: 9, Title: "Mystery", Votes: 2},
 		},
 		WantTitles: []string{"Jaws"},
 	}, { // Test 5: No credits yields no titles.
 		In:         nil,
 		WantTitles: nil,
+	}, { // Test 6: A title they directed counts, one they only worked on does not.
+		In: []model.Credit{
+			{Directed: true, TMDBID: 10, Kind: "movie", Title: "Zodiac", Votes: 1},
+			{Worked: true, TMDBID: 11, Kind: "movie", Title: "The Fall", Votes: 9},
+		},
+		WantTitles: []string{"Zodiac"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			var got []string
-			for _, c := range personGlobeCredits(test.In) {
+			for _, c := range personGlobeCredits(test.In, actedOrDirected) {
 				got = append(got, c.Title)
 			}
 			if diff := cmp.Diff(test.WantTitles, got, cmpopts.EquateEmpty()); diff != "" {

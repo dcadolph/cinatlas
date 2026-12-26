@@ -86,13 +86,20 @@ type personPlaces struct {
 	Places []placeTally
 }
 
+// actedOrDirected reports whether a credit is for acting in or directing a
+// title, the ones a person's places are counted from.
+func actedOrDirected(c model.Credit) bool { return c.Acted || c.Directed }
+
+// workedOn reports whether a credit is for any work on a title.
+func workedOn(c model.Credit) bool { return c.Worked }
+
 // personPlacesOf counts the places of the titles they acted in or directed, or
 // of all they worked on when none of those has a place. Credits come most
 // famous first. PlacesOf gives one credit's places.
 func personPlacesOf(credits []model.Credit, placesOf func(model.Credit) []wikidata.TitlePlace) personPlaces {
-	out := countPlaces(credits, func(c model.Credit) bool { return c.Acted || c.Directed }, placesOf)
+	out := countPlaces(credits, actedOrDirected, placesOf)
 	if out.Placed == 0 {
-		out = countPlaces(credits, func(c model.Credit) bool { return c.Worked }, placesOf)
+		out = countPlaces(credits, workedOn, placesOf)
 		out.Did = "worked on"
 		return out
 	}

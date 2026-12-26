@@ -213,7 +213,7 @@ func (s *Server) checkPerson(ctx context.Context, query string) (promptVerdict, 
 	if err != nil {
 		return promptVerdict{}, fmt.Errorf("person fetch failed: %w", err)
 	}
-	credits := personGlobeCredits(person.Credits)
+	credits := personGlobeCredits(person.Credits, actedOrDirected)
 	credits = credits[:min(len(credits), focusedTitleCap)]
 
 	var mu sync.Mutex

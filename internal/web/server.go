@@ -1599,14 +1599,15 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("scope") == "all" {
 		limit = allTitleCap
 	}
-	credits := personGlobeCredits(person.Credits)
-	truncated := len(credits) > limit
-	if truncated {
-		credits = credits[:limit]
-	}
-
 	fetched := time.Now()
+	credits, truncated := firstCredits(personGlobeCredits(person.Credits, actedOrDirected), limit)
 	tally := s.resolveCreditPins(ctx, credits)
+	if tally.Resolved+tally.Pending+tally.Partial == 0 {
+		// None of those has a place, so everything they worked on counts, as on
+		// their page.
+		credits, truncated = firstCredits(personGlobeCredits(person.Credits, workedOn), limit)
+		tally = s.resolveCreditPins(ctx, credits)
+	}
 	// An answer with titles still pending, or with titles a failed source
 	// left short, must never be cached, by the browser or the edge, or the
 	// next ask gets the same partial answer back instead of what was found
@@ -1635,11 +1636,19 @@ func (s *Server) handleGlobePins(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, answer)
 }
 
-// personGlobeCredits keeps a person's film and series credits, most famous
-// first, deduped so the same title is never resolved twice. A series the
+// firstCredits returns the first limit credits, and whether there are more.
+func firstCredits(credits []model.Credit, limit int) ([]model.Credit, bool) {
+	if len(credits) > limit {
+		return credits[:limit], true
+	}
+	return credits, false
+}
+
+// personGlobeCredits keeps the film and series credits that counts picks, most
+// famous first, deduped so the same title is never resolved twice. A series the
 // person worked on for a single episode is dropped: a guest spot would pin a
 // whole show's locations on someone who filmed one day of it.
-func personGlobeCredits(credits []model.Credit) []model.Credit {
+func personGlobeCredits(credits []model.Credit, counts func(model.Credit) bool) []model.Credit {
 	type titleKey struct {
 		// kind is the credit medium, since film and series ids overlap.
 		kind string
@@ -1651,7 +1660,7 @@ func personGlobeCredits(credits []model.Credit) []model.Credit {
 	for _, c := range credits {
 		key := titleKey{kind: c.Kind, id: c.TMDBID}
 		switch {
-		case c.TMDBID == 0 || seen[key]:
+		case c.TMDBID == 0 || seen[key] || !counts(c):
 			continue
 		case c.Kind == model.MediaTV && c.Episodes == 1:
 			continue
