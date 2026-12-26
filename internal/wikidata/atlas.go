@@ -559,13 +559,14 @@ type atlasHit struct {
 	spot int32
 }
 
-// index leaves out the adult titles, joins the places recorded twice, and
-// leaves out the titles with no named place, then
+// index leaves out the adult titles, joins the places recorded twice,
+// moves private homes to their towns, and leaves out the titles with no named place, then
 // builds the place index and the per-spot title counts from the films and
 // spots.
 func (d *atlasData) index() {
 	d.dropAdult()
 	d.mergeSame(sameplace.All())
+	d.hideHomes(sameplace.Homes())
 	d.dropNameless()
 	d.places = map[string][]atlasHit{}
 	d.spotFilms = make([]int, len(d.Spots))
@@ -630,6 +631,7 @@ func (d *atlasData) index() {
 	}
 	d.addresses = newAddressBook(d)
 	d.addresses.addSame(sameplace.All())
+	d.addresses.addSame(sameplace.Homes())
 	d.Owners = d.addresses.owners(true)
 }
 

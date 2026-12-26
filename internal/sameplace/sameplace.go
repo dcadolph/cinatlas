@@ -1,6 +1,6 @@
-// Package sameplace lists the Wikidata records that are one place recorded
-// twice. The list is kept by hand, and each line names the source that says the
-// two are the same.
+// Package sameplace lists the Wikidata records the site gives as another: one
+// place recorded twice, where each line names the source that says the two are
+// the same, and private homes, which go to their town. Both are kept by hand.
 package sameplace
 
 import (
@@ -53,17 +53,18 @@ func All() []Pair {
 	return slices.Clone(pairs)
 }
 
-// Find returns the pair whose record that goes is item.
+// Find returns the pair whose record that goes is item, homes included.
 func Find(item string) (Pair, bool) {
-	at := slices.IndexFunc(pairs, func(p Pair) bool { return p.Goes == item })
-	if at < 0 {
-		return Pair{}, false
+	for _, list := range [][]Pair{pairs, homes} {
+		if at := slices.IndexFunc(list, func(p Pair) bool { return p.Goes == item }); at >= 0 {
+			return list[at], true
+		}
 	}
-	return pairs[at], true
+	return Pair{}, false
 }
 
 // Of returns the item id of the record that stays for item, which is item
-// itself for a place recorded once.
+// itself for a place recorded once that is no home.
 func Of(item string) string {
 	if p, ok := Find(item); ok {
 		return p.Stays

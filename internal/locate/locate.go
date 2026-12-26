@@ -537,17 +537,26 @@ func addStored(known, stored []model.Location) []model.Location {
 }
 
 // onePlace returns locs with each second record of one place given as the
-// record that stays, and listed once.
+// record that stays, and listed once. A private home is given as its town, and
+// a street address nobody has checked as the town it ends in, or not at all.
 func onePlace(locs []model.Location) []model.Location {
-	if !slices.ContainsFunc(locs, func(l model.Location) bool { return sameplace.Of(l.Item) != l.Item }) {
-		return locs
-	}
 	out := make([]model.Location, 0, len(locs))
 	for _, loc := range locs {
 		if p, ok := sameplace.Find(loc.Item); ok {
 			stays := model.ResolvedLocation(p.Name, loc.Source, p.Lat, p.Lon)
 			stays.Item, stays.SourceURL, stays.CategoryURL, stays.CategoryOnly = p.Stays, loc.SourceURL, loc.CategoryURL, loc.CategoryOnly
 			loc = stays
+		} else if sameplace.HomeAddress(loc.Item, loc.Name) || sameplace.HomeAddress(loc.Item, loc.Also) {
+			name := sameplace.Around(loc.Name)
+			if name == "" {
+				continue
+			}
+			around := model.UnresolvedLocation(name, loc.Source)
+			around.SourceURL, around.CategoryURL, around.CategoryOnly = loc.SourceURL, loc.CategoryURL, loc.CategoryOnly
+			loc = around
+			if slices.ContainsFunc(out, func(o model.Location) bool { return locationKey(o.Name) == locationKey(name) }) {
+				continue
+			}
 		}
 		at := slices.IndexFunc(out, func(o model.Location) bool { return o.Item != "" && o.Item == loc.Item })
 		switch {

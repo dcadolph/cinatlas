@@ -51,6 +51,61 @@ func (d *atlasData) mergeSame(pairs []sameplace.Pair) {
 	}
 }
 
+// townKinds lists the kinds of spot that can stand in for a home.
+var townKinds = []string{"city", "town", "municipality", "village"}
+
+// hideHomes moves everything at a private home to its town, so that no page
+// names or pins the home. The town keeps its own point and lies only within what
+// it did before, since a home's district is narrower than the town. A spot named
+// by a street address nobody has checked goes to the town it lies in, and loses
+// its name and point when the atlas has none.
+func (d *atlasData) hideHomes(homes []sameplace.Pair) {
+	town := make(map[string]sameplace.Pair, len(homes))
+	for _, p := range homes {
+		town[p.Goes] = p
+	}
+	spotOf := make(map[string]int32, len(d.Spots))
+	for i, s := range d.Spots {
+		if len(s.Within) > 0 {
+			spotOf[s.Within[0]] = int32(i) //nolint:gosec // Far below the limit.
+		}
+	}
+	for i := range d.Spots {
+		s := d.Spots[i]
+		if len(s.Within) == 0 {
+			continue
+		}
+		from := int32(i) //nolint:gosec // Far below the limit.
+		p, listed := town[s.Within[0]]
+		if !listed && !sameplace.HomeAddress(s.Within[0], s.Label) {
+			if slices.ContainsFunc(s.Within, func(id string) bool { return town[id].Goes != "" }) {
+				d.Spots[i].Within = slices.DeleteFunc(slices.Clone(s.Within), func(id string) bool { return town[id].Goes != "" })
+			}
+			continue
+		}
+		to, ok := spotOf[p.Stays]
+		if !listed {
+			for _, id := range s.Within[1:] {
+				if to, ok = spotOf[id]; ok && slices.Contains(townKinds, d.Spots[to].Kind) {
+					break
+				}
+				ok = false
+			}
+		}
+		switch {
+		case ok:
+			d.moveSpot(from, to)
+			d.Spots[i] = atlasSpot{}
+		case listed:
+			at := atlasPoint{p.Lat, p.Lon}
+			d.Spots[i] = atlasSpot{Label: p.Name, Within: spotWithin(p.Stays, s.Within[1:]), At: &at, Kind: "town"}
+			spotOf[p.Stays] = from
+		default:
+			d.Spots[i] = atlasSpot{Within: s.Within}
+		}
+	}
+}
+
 // moveSpot moves the titles, doubts, and drops at one spot to another.
 func (d *atlasData) moveSpot(from, to int32) {
 	const atFrom, atTo = 1, 2
