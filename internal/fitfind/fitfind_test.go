@@ -59,15 +59,15 @@ func TestFindRanksAndFilters(t *testing.T) {
 		"/movie/3": `{"id":3,"title":"Harsh Film"}`,
 	})
 	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
-	results, excluded, err := finder.Find(context.Background(), profile, Viewer{Services: []string{"netflix"}})
+	found, err := finder.Find(context.Background(), profile, Viewer{Services: []string{"netflix"}})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
-	if excluded != 1 {
-		t.Errorf("excluded = %d, want 1", excluded)
+	if found.Excluded != 1 {
+		t.Errorf("excluded = %d, want 1", found.Excluded)
 	}
-	titles := make([]string, 0, len(results))
-	for _, r := range results {
+	titles := make([]string, 0, len(found.Fits))
+	for _, r := range found.Fits {
 		titles = append(titles, r.Movie.Title)
 	}
 	// Streamable Film ranks first: a subscription hit beats higher popularity.
@@ -112,12 +112,12 @@ func TestFindRegion(t *testing.T) {
 			finder := newFinder(t, routes)
 			profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
 			viewer := Viewer{Services: []string{"netflix"}, Region: test.Region}
-			results, _, err := finder.Find(context.Background(), profile, viewer)
+			found, err := finder.Find(context.Background(), profile, viewer)
 			if err != nil {
 				t.Fatalf("Find: %v", err)
 			}
-			titles := make([]string, 0, len(results))
-			for _, r := range results {
+			titles := make([]string, 0, len(found.Fits))
+			for _, r := range found.Fits {
 				titles = append(titles, r.Movie.Title)
 			}
 			if diff := cmp.Diff(test.WantResult, titles); diff != "" {
@@ -132,7 +132,7 @@ func TestFindDiscoverError(t *testing.T) {
 	t.Parallel()
 	finder := newFinder(t, map[string]string{})
 	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
-	if _, _, err := finder.Find(context.Background(), profile, Viewer{}); !errors.Is(err, tmdb.ErrNotFound) {
+	if _, err := finder.Find(context.Background(), profile, Viewer{}); !errors.Is(err, tmdb.ErrNotFound) {
 		t.Errorf("got error %v, want tmdb.ErrNotFound", err)
 	}
 }
@@ -181,7 +181,7 @@ func TestFindFavorites(t *testing.T) {
 		{Name: "Sam", Favorites: []family.Favorite{{ID: 31, Name: "Tom Hanks"}, {ID: 32, Name: "Meg Ryan"}}},
 		{Name: "Alex", SoftVetoes: []string{"Horror"}, Favorites: []family.Favorite{{ID: 31, Name: "Tom Hanks"}}},
 	}}
-	results, _, err := finder.Find(context.Background(), profile, Viewer{})
+	found, err := finder.Find(context.Background(), profile, Viewer{})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
@@ -191,8 +191,8 @@ func TestFindFavorites(t *testing.T) {
 		Penalty int
 		Favored []string
 	}
-	got := make([]row, 0, len(results))
-	for _, r := range results {
+	got := make([]row, 0, len(found.Fits))
+	for _, r := range found.Fits {
 		got = append(got, row{Title: r.Movie.Title, Boost: r.Boost, Penalty: r.Penalty, Favored: r.Favored})
 	}
 	want := []row{
@@ -260,7 +260,7 @@ func TestFindFavoriteDirectorsAndGenres(t *testing.T) {
 		{Name: "Sam", Directors: []family.Favorite{{ID: 70, Name: "Greta Gerwig"}}, Genres: []string{"Animation"}},
 		{Name: "Alex", SoftVetoes: []string{"Horror"}},
 	}}
-	results, _, err := finder.Find(context.Background(), profile, Viewer{})
+	found, err := finder.Find(context.Background(), profile, Viewer{})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
@@ -271,8 +271,8 @@ func TestFindFavoriteDirectorsAndGenres(t *testing.T) {
 		Penalty    int
 		Favored    []string
 	}
-	got := make([]row, 0, len(results))
-	for _, r := range results {
+	got := make([]row, 0, len(found.Fits))
+	for _, r := range found.Fits {
 		got = append(got, row{Title: r.Movie.Title, Boost: r.Boost, GenreBoost: r.GenreBoost,
 			Penalty: r.Penalty, Favored: r.Favored})
 	}
@@ -320,7 +320,7 @@ func TestFindTriggerLookups(t *testing.T) {
 			finder := newFinder(t, routes)
 			finder.triggers = source
 			profile := family.Profile{Members: []family.Member{test.Member}}
-			if _, _, err := finder.Find(context.Background(), profile, Viewer{}); err != nil {
+			if _, err := finder.Find(context.Background(), profile, Viewer{}); err != nil {
 				t.Fatalf("Find: %v", err)
 			}
 			if diff := cmp.Diff(test.WantCalls, calls.Load()); diff != "" {
@@ -341,11 +341,12 @@ func TestFindRatingUnchecked(t *testing.T) {
 		"/movie/1":          `{"id":1,"title":"Gentle Film"}`,
 	})
 	profile := family.Profile{Members: []family.Member{{Name: "Sam", Ceiling: "PG"}}}
-	got, _, err := finder.Find(context.Background(), profile, Viewer{})
+	found, err := finder.Find(context.Background(), profile, Viewer{})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
-	if len(got) != 1 || !got[0].RatingUnchecked {
+	got := found.Unchecked
+	if len(found.Fits) != 0 || len(got) != 1 || !got[0].RatingUnchecked {
 		t.Fatalf("results = %+v, want one with its rating unchecked", got)
 	}
 	if diff := cmp.Diff([]string{family.RatingUnchecked}, got[0].Unverified); diff != "" {

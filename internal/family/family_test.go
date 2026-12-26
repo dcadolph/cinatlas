@@ -51,7 +51,7 @@ func TestFit(t *testing.T) {
 		Facts: FilmFacts{Certification: "G"},
 		WantResult: FitResult{
 			Passed:     true,
-			Unverified: []string{"No data: jump-scares"},
+			Unanswered: []string{"jump-scares"},
 		},
 	}, { // Test 4: Unknown certification with a ceiling reports unverified once.
 		Profile: Profile{Members: []Member{
@@ -61,7 +61,7 @@ func TestFit(t *testing.T) {
 		Facts: FilmFacts{},
 		WantResult: FitResult{
 			Passed:     true,
-			Unverified: []string{"Certification unknown"},
+			Unverified: []string{RatingUnknown},
 		},
 	}, { // Test 5: Soft veto genre hits accumulate as penalty without excluding.
 		Profile: Profile{Members: []Member{

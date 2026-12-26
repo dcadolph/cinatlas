@@ -36,18 +36,15 @@ func runFit(ctx context.Context, args []string) int {
 	}
 	triggers := loadDDTD(opt, log)
 	finder := fitfind.New(client, triggers, log)
-	results, excluded, err := finder.Find(ctx, profile, fitfind.Viewer{Services: splitServices(opt.Services)})
+	found, err := finder.Find(ctx, profile, fitfind.Viewer{Services: splitServices(opt.Services)})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cinatlas fit:", err)
 		return CodeError
 	}
 	if opt.JSON {
-		return emit(struct {
-			Results  []fitfind.Result `json:"results"`
-			Excluded int              `json:"excluded"`
-		}{results, excluded}, opt.Pretty)
+		return emit(found, opt.Pretty)
 	}
-	return outputCode(render.Fit(os.Stdout, results, excluded))
+	return outputCode(render.Fit(os.Stdout, found))
 }
 
 // fitProfile builds the family profile from the profile payload or the ceiling

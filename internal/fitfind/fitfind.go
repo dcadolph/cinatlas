@@ -22,18 +22,29 @@ const maxPages = 2
 // workers bounds the concurrent per-film hydration calls.
 const workers = 8
 
-// maxResults caps the returned result list.
+// maxResults caps each returned list.
 const maxResults = 24
 
 // maxFavorites caps the favorite people or genres sent in one discover query, which
 // keeps the request URL short.
 const maxFavorites = 20
 
+// Found is what a find turned up, best fit first in each list.
+type Found struct {
+	// Fits are the films checked against every limit that pass them all.
+	Fits []Result `json:"fits"`
+	// Unchecked are the films no limit is known to rule out, though at least
+	// one could not be checked.
+	Unchecked []Result `json:"unchecked"`
+	// Excluded counts the candidates someone's limits ruled out.
+	Excluded int `json:"excluded"`
+}
+
 // Result is one passing film with its fit outcome.
 type Result struct {
 	// Movie is the film with certification and availability attached.
 	Movie model.Movie `json:"movie"`
-	// Unverified lists the constraints that had no data for this film.
+	// Unverified says in plain words what could not be checked for this film.
 	Unverified []string `json:"unverified,omitempty"`
 	// ContentUnchecked reports the content lookup failed, so hard vetoes went unchecked.
 	ContentUnchecked bool `json:"contentUnchecked,omitempty"`
@@ -85,15 +96,14 @@ type Viewer struct {
 	Region string
 }
 
-// Find returns the films passing every member's constraints, best fit first, plus
-// the count of candidates someone's limits excluded.
-func (f *Finder) Find(ctx context.Context, profile family.Profile, viewer Viewer) ([]Result, int, error) {
+// Find returns the films passing every member's constraints, those that could not
+// be checked against all of them apart, and how many someone's limits excluded.
+func (f *Finder) Find(ctx context.Context, profile family.Profile, viewer Viewer) (Found, error) {
 	candidates, err := f.candidates(ctx, profile)
 	if err != nil {
-		return nil, 0, err
+		return Found{}, err
 	}
-	results, excluded := f.evaluate(ctx, profile, candidates, viewer)
-	return results, excluded, nil
+	return f.evaluate(ctx, profile, candidates, viewer), nil
 }
 
 // candidates pulls popular films at or under the profile's lowest ceiling, deduped,
@@ -136,12 +146,12 @@ func (f *Finder) candidates(ctx context.Context, profile family.Profile) ([]mode
 }
 
 // evaluate hydrates and scores every candidate concurrently, returning the passing
-// films ranked best first plus the excluded count.
+// films ranked best first and up to maxResults in each list.
 func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
-	candidates []model.Movie, viewer Viewer) ([]Result, int) {
+	candidates []model.Movie, viewer Viewer) Found {
 	var mu sync.Mutex
 	var results []Result
-	excluded := 0
+	var found Found
 
 	sem := make(chan struct{}, workers)
 	var wg sync.WaitGroup
@@ -159,7 +169,7 @@ func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
 			mu.Lock()
 			defer mu.Unlock()
 			if !ok {
-				excluded++
+				found.Excluded++
 				return
 			}
 			results = append(results, result)
@@ -172,10 +182,16 @@ func (f *Finder) evaluate(ctx context.Context, profile family.Profile,
 	sort.SliceStable(results, func(i, j int) bool {
 		return family.Less(ranked(results[i]), ranked(results[j]))
 	})
-	if len(results) > maxResults {
-		results = results[:maxResults]
+	for _, r := range results {
+		list := &found.Fits
+		if len(r.Unverified) > 0 {
+			list = &found.Unchecked
+		}
+		if len(*list) < maxResults {
+			*list = append(*list, r)
+		}
 	}
-	return results, excluded
+	return found
 }
 
 // favoritePull is one best-effort discover query seeded by members' favorites.
@@ -321,9 +337,13 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 		Cast:      castIDs(m),
 		Directors: m.DirectorIDs,
 	})
+	unverified := fit.Unverified
+	for _, topic := range fit.Unanswered {
+		unverified = append(unverified, "Nobody has said whether "+ddd.Whether(topic))
+	}
 	return Result{
 		Movie:            m,
-		Unverified:       fit.Unverified,
+		Unverified:       unverified,
 		ContentUnchecked: facts.TriggersMissing,
 		RatingUnchecked:  facts.CertificationMissing,
 		Penalty:          fit.Penalty,

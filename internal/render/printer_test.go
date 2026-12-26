@@ -69,10 +69,10 @@ func TestViewsReportWriteFailure(t *testing.T) {
 		},
 	}, { // Test 5: Fit.
 		Name: "Fit", Budget: 1, WantCalls: 2, View: func(w io.Writer) error {
-			return Fit(w, []fitfind.Result{{Movie: movie}, {Movie: movie}}, 0)
+			return Fit(w, fitfind.Found{Fits: []fitfind.Result{{Movie: movie}, {Movie: movie}}})
 		},
 	}, { // Test 6: Fit with no results writes one line, so its first write fails.
-		Name: "Fit empty", Budget: 0, WantCalls: 1, View: func(w io.Writer) error { return Fit(w, nil, 3) },
+		Name: "Fit empty", Budget: 0, WantCalls: 1, View: func(w io.Writer) error { return Fit(w, fitfind.Found{Excluded: 3}) },
 	}, { // Test 7: Doubles.
 		Name: "Doubles", Budget: 1, WantCalls: 2, View: func(w io.Writer) error { return Doubles(w, "Vancouver", stands, false) },
 	}}

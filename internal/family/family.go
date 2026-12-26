@@ -90,8 +90,11 @@ type FitResult struct {
 	Passed bool
 	// Failures lists the reasons the film was excluded, one per member and constraint.
 	Failures []string
-	// Unverified lists constraints that could not be checked because data was missing.
+	// Unverified says in plain words why a rating or the content could not be
+	// checked.
 	Unverified []string
+	// Unanswered lists the hard veto topics nobody has answered for the film.
+	Unanswered []string
 	// Penalty counts soft veto hits across members; lower ranks earlier.
 	Penalty int
 	// Boost counts members' favorite actors and directors found on the film; higher
@@ -115,6 +118,9 @@ type Ranked struct {
 // ContentUnchecked is the unverified reason for a film whose content lookup failed.
 const ContentUnchecked = "Content not checked yet"
 
+// RatingUnknown is the unverified reason for a film with no known rating.
+const RatingUnknown = "No rating on record"
+
 // RatingUnchecked is the unverified reason for a film whose rating lookup failed.
 const RatingUnchecked = "Rating not checked yet"
 
@@ -124,8 +130,8 @@ var certRanks = map[string]int{"G": 1, "PG": 2, "PG-13": 3, "R": 4, "NC-17": 5, 
 
 // Fit evaluates a film's facts against every member of the profile. A film passes
 // when its certification is at or under every member's ceiling and no member's hard
-// veto topic is flagged present. Constraints with no data land in Unverified rather
-// than silently passing. Favorites never change whether a film passes.
+// veto topic is flagged present. Constraints with no data land in Unverified or
+// Unanswered rather than silently passing. Favorites never change whether a film passes.
 func Fit(p Profile, f FilmFacts) FitResult {
 	res := FitResult{Passed: true}
 	res.Boost, res.GenreBoost, res.Favored = Favored(p, f)
@@ -137,7 +143,7 @@ func Fit(p Profile, f FilmFacts) FitResult {
 			case filmRank == 0:
 				if !seen["cert"] {
 					seen["cert"] = true
-					why := "Certification unknown"
+					why := RatingUnknown
 					if f.CertificationMissing {
 						why = RatingUnchecked
 					}
@@ -161,7 +167,7 @@ func Fit(p Profile, f FilmFacts) FitResult {
 					res.Unverified = append(res.Unverified, ContentUnchecked)
 				case !f.TriggersMissing && !seen[topic]:
 					seen[topic] = true
-					res.Unverified = append(res.Unverified, fmt.Sprintf("No data: %s", topic))
+					res.Unanswered = append(res.Unanswered, topic)
 				}
 			}
 		}

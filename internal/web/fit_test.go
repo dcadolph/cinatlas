@@ -138,7 +138,7 @@ func TestFitCeilingFilters(t *testing.T) {
 	if strings.Contains(body, "Harsh Film") {
 		t.Errorf("body contains excluded film")
 	}
-	if !strings.Contains(body, "1 popular titles") {
+	if !strings.Contains(body, "1 popular\n    title was") {
 		t.Errorf("body missing exclusion count")
 	}
 }
@@ -164,7 +164,7 @@ func TestFitTriggerVeto(t *testing.T) {
 	if strings.Contains(body, "Gentle Film") {
 		t.Errorf("body contains film that should be vetoed")
 	}
-	if !strings.Contains(body, "2 popular titles") {
+	if !strings.Contains(body, "2 popular\n    titles were") {
 		t.Errorf("body missing exclusion count for both films")
 	}
 }
@@ -184,15 +184,15 @@ func TestFitContentUnchecked(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, want 200", status)
 	}
-	for _, want := range []string{"Gentle Film", "Content not checked yet", "1 of them could not be checked"} {
+	for _, want := range []string{"Gentle Film", "Content not checked yet", "1 of them is waiting", "<h2>Not checked</h2>", "0 films pass"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
 	}
 }
 
-// TestFitUnverifiedWithoutTriggers checks a hard veto with no trigger source still
-// passes films but marks them unverified.
+// TestFitUnverifiedWithoutTriggers checks a hard veto with no trigger source puts
+// films under "Not checked" with the reason, and counts none as passing.
 func TestFitUnverifiedWithoutTriggers(t *testing.T) {
 	t.Parallel()
 	site := newFitSite(t, nil)
@@ -206,8 +206,10 @@ func TestFitUnverifiedWithoutTriggers(t *testing.T) {
 	if !strings.Contains(body, "Gentle Film") {
 		t.Errorf("body missing passing film")
 	}
-	if !strings.Contains(body, "unverified") {
-		t.Errorf("body missing unverified badge")
+	for _, want := range []string{"<h2>Not checked</h2>", "Nobody has said whether an animal dies", "0 films pass"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q", want)
+		}
 	}
 }
 

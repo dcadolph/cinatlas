@@ -87,14 +87,10 @@
     font-size: 12px;
     letter-spacing: 0.04em;
   }
-  .unverified-badge {
-    border: 1px solid var(--line-hi);
-    border-radius: 6px;
-    padding: 1px 7px;
-    font-size: 12px;
-    color: var(--dim, #a3a4ab);
-  }
   .fit-meta { font-size: 13px; color: var(--dim, #a3a4ab); margin-top: 4px; }
+  .shelf-card .fit-meta { padding: 0 4px; }
+  .fit-meta.why { display: block; color: inherit; line-height: 1.35; }
+  .fit-unchecked { margin-top: 34px; }
   .fit-meta.favored { color: var(--gold, #e8b13c); }
   .fav-block + .fav-block { margin-top: 10px; }
   .fav-sub {
@@ -162,8 +158,8 @@
   love. Cinatlas finds popular films that pass everyone at once. Fewer skips rank first, then
   favorite actors and directors, then favorite genres, then what you can already stream.</p>
   {{if not .ContentChecks}}
-  <p class="fit-note">Content checks are not configured on this server, so trigger vetoes show as
-  unverified. Rating ceilings still apply.</p>
+  <p class="fit-note">Content checks are not configured on this server, so films with a
+  content limit stand under "Not checked". Rating ceilings still apply.</p>
   {{end}}
 
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -249,30 +245,27 @@
   {{if .Profile}}
   <section class="fit-summary">
     <h2>Fits {{if .Profile.Name}}{{.Profile.Name}}{{else}}everyone{{end}}</h2>
-    <p class="fit-note">{{len .Results}} films pass every constraint. {{.Excluded}} popular titles
-    were excluded by someone's limits.</p>
-    {{if .Unchecked}}<p class="fit-note">{{.Unchecked}} of them could not be checked for content
-    yet, because the content service answers a few lookups a minute. Search again in a minute to
-    check more.</p>{{end}}
-    {{if .Results}}
+    <p class="fit-note">{{with .Found}}{{len .Fits}} {{if eq (len .Fits) 1}}film passes{{else}}films pass{{end}} every limit. {{.Excluded}} popular
+    {{if eq .Excluded 1}}title was{{else}}titles were{{end}} ruled out by someone's limits.{{end}}</p>
+    {{if .Found.Fits}}
     <div class="shelf">
-      {{range .Results}}
-      <a class="shelf-card" href="{{.Movie.Path}}">
-        <span class="shelf-art">{{if .Movie.PosterURL}}<img src="{{.Movie.PosterURL}}" alt="" loading="lazy">{{else}}<span class="art-empty"></span>{{end}}</span>
-        <span class="shelf-title">{{.Movie.Title}}</span>
-        <span class="shelf-sub">{{if .Movie.Year}}{{.Movie.Year}}{{end}}
-          <span class="fit-badges">
-            {{if .Movie.Certification}}<span class="cert-badge">{{.Movie.Certification}}</span>{{end}}
-            {{if .Unverified}}<span class="unverified-badge" title="{{range .Unverified}}{{.}}. {{end}}">unverified</span>{{end}}
-          </span>
-        </span>
-        {{if .Favored}}<span class="fit-meta favored">★ {{range $i, $f := .Favored}}{{if $i}}, {{end}}{{$f}}{{end}}</span>{{end}}
-        {{if .SubscriptionHits}}<span class="fit-meta">On your services</span>{{end}}
-      </a>
-      {{end}}
+      {{range .Found.Fits}}{{template "fitCard" .}}{{end}}
     </div>
+    {{else if .Found.Unchecked}}
+    <p>No film could be checked against every limit and passed.</p>
     {{else}}
-    <p>Nothing passed every constraint. Loosen a ceiling or drop a veto and try again.</p>
+    <p>Nothing passed every limit. Loosen a ceiling or drop a veto and try again.</p>
+    {{end}}
+    {{if .Found.Unchecked}}
+    <div class="fit-unchecked">
+    <h2>Not checked</h2>
+    <p class="fit-note">Nothing on record rules these out, but not every limit could be checked. Each card says why.</p>
+    {{if .Waiting}}<p class="fit-note">{{.Waiting}} of them {{if eq .Waiting 1}}is{{else}}are{{end}} waiting for the content service, which answers a few
+    lookups a minute. Search again in a minute to check more.</p>{{end}}
+    <div class="shelf">
+      {{range .Found.Unchecked}}{{template "fitCard" .}}{{end}}
+    </div>
+    </div>
     {{end}}
   </section>
   {{end}}
@@ -283,3 +276,17 @@
 <script src="{{asset "services.js"}}"></script>
 </body>
 </html>
+{{define "fitCard"}}
+      <a class="shelf-card" href="{{.Movie.Path}}">
+        <span class="shelf-art">{{if .Movie.PosterURL}}<img src="{{.Movie.PosterURL}}" alt="" loading="lazy">{{else}}<span class="art-empty"></span>{{end}}</span>
+        <span class="shelf-title">{{.Movie.Title}}</span>
+        <span class="shelf-sub">{{if .Movie.Year}}{{.Movie.Year}}{{end}}
+          <span class="fit-badges">
+            {{if .Movie.Certification}}<span class="cert-badge">{{.Movie.Certification}}</span>{{end}}
+          </span>
+        </span>
+        {{range .Unverified}}<span class="fit-meta why">{{.}}</span>{{end}}
+        {{if .Favored}}<span class="fit-meta favored">★ {{range $i, $f := .Favored}}{{if $i}}, {{end}}{{$f}}{{end}}</span>{{end}}
+        {{if .SubscriptionHits}}<span class="fit-meta">On your services</span>{{end}}
+      </a>
+{{end}}

@@ -35,12 +35,10 @@ type fitData struct {
 	Genres []string
 	// FavoriteGenres lists the genre names offered as favorites.
 	FavoriteGenres []string
-	// Results are the passing films, best fit first.
-	Results []fitfind.Result
-	// Excluded counts the candidates that failed someone's constraints.
-	Excluded int
-	// Unchecked counts the passing films whose content lookup failed.
-	Unchecked int
+	// Found holds the films that fit and those not checked.
+	Found fitfind.Found
+	// Waiting counts the films whose content lookup failed.
+	Waiting int
 	// Services is the comma-separated streaming services the family has.
 	Services string
 	// ContentChecks reports whether a trigger source is wired, so the page can
@@ -77,22 +75,22 @@ func (s *Server) handleFit(w http.ResponseWriter, r *http.Request) {
 
 	region, _ := parseRegion(r.URL.Query().Get("region"))
 	viewer := fitfind.Viewer{Services: splitServices(data.Services), Region: region}
-	results, excluded, err := s.finder.Find(r.Context(), profile, viewer)
+	found, err := s.finder.Find(r.Context(), profile, viewer)
 	if err != nil {
 		s.log.Error("fit discover failed", "err", err)
 		data.Error = "Film search failed. Try again."
 		s.render(w, http.StatusBadGateway, "fit.html", data)
 		return
 	}
-	data.Results, data.Excluded = results, excluded
+	data.Found = found
 	unrated := false
-	for _, r := range results {
+	for _, r := range found.Unchecked {
 		unrated = unrated || r.RatingUnchecked
 		if r.ContentUnchecked {
-			data.Unchecked++
+			data.Waiting++
 		}
 	}
-	if data.Unchecked > 0 || unrated {
+	if data.Waiting > 0 || unrated {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	s.render(w, http.StatusOK, "fit.html", data)
