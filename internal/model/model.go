@@ -330,6 +330,11 @@ type Location struct {
 	// CategoryOnly reports that only a Wikipedia category records the place,
 	// and the title's article does not back it.
 	CategoryOnly bool `json:"-"`
+	// Article is where the filming section of the title's article first puts
+	// the shoot here, counted from 1, zero when it never does.
+	Article int `json:"-"`
+	// Seconded reports that a second source records the place.
+	Seconded bool `json:"-"`
 	// CountryOnly reports that the place is a country that also made the title
 	// and has no reference behind it, so it may only copy the title's origin.
 	CountryOnly bool `json:"-"`
@@ -343,6 +348,29 @@ type Location struct {
 // neither as large as a state nor only the country that made the title.
 func (l Location) Exact() bool {
 	return l.Resolved && !l.Wide && l.Source != "country"
+}
+
+// Grounds says how well a filming place is backed.
+type Grounds int
+
+const (
+	// GroundsArticle is a place the filming section of the title's article names.
+	GroundsArticle Grounds = iota
+	// GroundsTwo is a place two sources record.
+	GroundsTwo
+	// GroundsOne is a place one source records.
+	GroundsOne
+)
+
+// Grounds returns how well the place is backed.
+func (l Location) Grounds() Grounds {
+	switch {
+	case l.Article > 0:
+		return GroundsArticle
+	case l.Seconded:
+		return GroundsTwo
+	}
+	return GroundsOne
 }
 
 // StandIn is one filming place that played a different place in the story,

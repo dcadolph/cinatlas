@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"html/template"
@@ -117,8 +118,11 @@ func sortGroups(groups []*placeGroup) {
 	sort.SliceStable(groups, func(i, j int) bool { return groups[i].size() > groups[j].size() })
 }
 
-// filmedNames names each place a title was filmed once, the ones a reader
-// would name first: cities by how many of the title's places they hold, then
+// filmedNames names each place a title was filmed once, the best backed first.
+// Places the filming section of its article names lead, in the order it names
+// them, a place that holds one of them counting as named with it. Those two
+// sources record come next, then the rest. Within each of these two come the
+// ones a reader would name first: cities by how many of the title's places they hold, then
 // towns, then spots in none of these, then the rest, then states and
 // countries. A state or country that holds another of the places is left out,
 // since that place says more, and so is a country that only paid for the
@@ -144,6 +148,7 @@ func rankedNames(places []model.Location, unconfirmed bool) []string {
 // rankedPlaces is filmedNames over the confirmed places, or over the
 // unconfirmed ones, as the places themselves.
 func rankedPlaces(places []model.Location, unconfirmed bool) []model.Location {
+	places = namedWithin(places)
 	holds := map[string]int{}
 	settled := map[string]bool{}
 	for _, l := range places {
@@ -155,6 +160,12 @@ func rankedPlaces(places []model.Location, unconfirmed bool) []model.Location {
 		}
 		if l.Item != "" && (l.City || l.Town) && !l.Wide {
 			settled[l.Item] = true
+		}
+	}
+	named := map[string]bool{}
+	for _, l := range places {
+		if settled[l.Item] && l.Grounds() == model.GroundsArticle {
+			named[l.Item] = true
 		}
 	}
 	type ranked struct {
@@ -173,6 +184,10 @@ func rankedPlaces(places []model.Location, unconfirmed bool) []model.Location {
 		switch {
 		case l.Wide:
 			r.tier = 4
+		case l.Grounds() == model.GroundsArticle:
+			if slices.ContainsFunc(l.Within, func(item string) bool { return named[item] }) {
+				r.tier = 3
+			}
 		case slices.ContainsFunc(l.Within, func(item string) bool { return settled[item] }):
 			r.tier = 3
 		case l.City:
@@ -184,17 +199,38 @@ func rankedPlaces(places []model.Location, unconfirmed bool) []model.Location {
 		}
 		out = append(out, r)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].tier != out[j].tier {
-			return out[i].tier < out[j].tier
-		}
-		return out[i].held > out[j].held
+	slices.SortStableFunc(out, func(a, b ranked) int {
+		return cmp.Or(cmp.Compare(a.place.Grounds(), b.place.Grounds()), cmp.Compare(a.tier, b.tier),
+			cmp.Compare(a.place.Article, b.place.Article), cmp.Compare(b.held, a.held))
 	})
 	sorted := make([]model.Location, len(out))
 	for i, r := range out {
 		sorted[i] = r.place
 	}
 	return sorted
+}
+
+// namedWithin returns places with each that holds one the article's filming
+// section names marked as named there too, where the first of them is.
+func namedWithin(places []model.Location) []model.Location {
+	first := map[string]int{}
+	for _, l := range places {
+		if l.Article == 0 || l.Unconfirmed || l.CategoryOnly || l.CountryOnly {
+			continue
+		}
+		for _, item := range l.Within {
+			if at := first[item]; at == 0 || l.Article < at {
+				first[item] = l.Article
+			}
+		}
+	}
+	out := slices.Clone(places)
+	for i, l := range out {
+		if at := first[l.Item]; l.Item != "" && at > 0 && (l.Article == 0 || at < l.Article) {
+			out[i].Article = at
+		}
+	}
+	return out
 }
 
 // leadFirst returns a title's places in filmedNames order, with those it
@@ -222,6 +258,8 @@ type verdict struct {
 	Story string
 	// Shot names the real places, as a sentence lists them.
 	Shot string
+	// Weak reports that one source alone records each of the real places.
+	Weak bool
 }
 
 // titleVerdict returns a title's verdict.
@@ -233,7 +271,12 @@ func titleVerdict(m *model.Movie) verdict {
 		}
 		return verdict{Story: lead.Story, Shot: listNames(firstNames(names))}
 	}
-	return verdict{Shot: listNames(firstNames(rankedNames(m.Locations, false)))}
+	places := rankedPlaces(m.Locations, false)
+	if len(places) == 0 {
+		return verdict{}
+	}
+	return verdict{Shot: listNames(firstNames(rankedNames(m.Locations, false))),
+		Weak: places[0].Grounds() == model.GroundsOne}
 }
 
 // pinsJS returns pins as JSON for a script block.

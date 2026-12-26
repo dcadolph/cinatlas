@@ -2,10 +2,13 @@ package wikipedia
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/dcadolph/cinatlas/internal/model"
 )
 
 // TestFilmedTitles checks which links a filming section's sentences name as
@@ -72,10 +75,52 @@ func TestFilmedTitles(t *testing.T) {
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			got := filmedTitles(test.In)
+			got := map[string]bool{}
+			for title := range filmedTitles(test.In) {
+				got[title] = true
+			}
 			if diff := cmp.Diff(test.WantResult, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestFilmingAt checks where a filming section first puts the shoot at a
+// place, by a link or by its plain name.
+func TestFilmingAt(t *testing.T) {
+	t.Parallel()
+	f := NewFilming([]model.Location{{Name: "Leeds"}}, "The story is set in [[Paris]]. Filming took place in "+
+		"[[Leeds]] and [[Trilith Studios|Pinewood Atlanta Studios]]. It was shot in Hull. "+
+		"The cast flew to [[Madrid]] between shooting scenes.")
+	at := func(name string) int { return strings.Index(f.text, name) + 1 }
+	tests := []struct {
+		In         []string
+		WantResult int
+	}{
+		{In: []string{"Leeds"}, WantResult: at("Leeds")},              // Test 0: Linked.
+		{In: []string{"Trilith Studios"}, WantResult: at("Pinewood")}, // Test 1: Linked under another name.
+		{In: []string{"Hull", ""}, WantResult: at("Hull")},            // Test 2: Named in plain text.
+		{In: []string{"Paris"}},                                       // Test 3: Only the story's.
+		{In: []string{"Hull", "Leeds"}, WantResult: at("Leeds")},      // Test 4: The first of two names.
+		{In: []string{"Madrid"}},                                      // Test 6: Only near talk of the shoot.
+		{In: nil},                                                     // Test 5: No name.
+	}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := f.At(test.In...); got != test.WantResult {
+				t.Errorf("At(%q) = %d, want %d", test.In, got, test.WantResult)
+			}
+		})
+	}
+	if f.Places[0].Article != at("Leeds") {
+		t.Errorf("Article = %d, want %d", f.Places[0].Article, at("Leeds"))
+	}
+	if !f.Speaks("Madrid") || f.Speaks("Paris", "") || (*Filming)(nil).Speaks("Leeds") {
+		t.Error("only Madrid is spoken of with the shoot")
+	}
+	if got := (*Filming)(nil).At("Leeds"); got != 0 {
+		t.Errorf("no section: At = %d, want 0", got)
 	}
 }

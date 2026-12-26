@@ -27,8 +27,8 @@ func fixedResolver(result *wikidata.Result) wikidata.Resolver {
 
 // fixedSections returns canned Wikipedia locations.
 func fixedSections(locs []model.Location, err error) wikipedia.SectionLocator {
-	return wikipedia.SectionLocatorFunc(func(_ context.Context, _ string) ([]model.Location, error) {
-		return locs, err
+	return wikipedia.SectionLocatorFunc(func(_ context.Context, _ string) (*wikipedia.Filming, error) {
+		return wikipedia.NewFilming(locs, ""), err
 	})
 }
 
@@ -356,6 +356,8 @@ func TestLocateShotIn(t *testing.T) {
 	romania := wideLoc("Romania", 46.0, 25.0)
 	usa := model.ResolvedLocation("United States", "country", 39.8, -98.5)
 	usa.Wide = true
+	seconded := model.ResolvedLocation("London", "wikidata", 51.5, -0.12)
+	seconded.Seconded = true
 	tests := []struct {
 		WantResult []model.Location
 		Known      []model.Location
@@ -383,7 +385,7 @@ func TestLocateShotIn(t *testing.T) {
 	}, { // Test 6: A name already known is not added twice.
 		Known:      []model.Location{model.ResolvedLocation("London", "wikidata", 51.5, -0.12)},
 		Shot:       []model.Location{london},
-		WantResult: []model.Location{model.ResolvedLocation("London", "wikidata", 51.5, -0.12)},
+		WantResult: []model.Location{seconded},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -590,5 +592,33 @@ func TestAtTwins(t *testing.T) {
 	}
 	if want := map[string]bool{"tt1": true, "tt6": true}; !reflect.DeepEqual(got, want) {
 		t.Errorf("twins = %v, want %v", got, want)
+	}
+}
+
+// TestLocateGrounds checks each place carries what backs it: the article's
+// filming section, a second source, or neither.
+func TestLocateGrounds(t *testing.T) {
+	t.Parallel()
+	place := func(name, source string) model.Location { return model.ResolvedLocation(name, source, 10, 10) }
+	facts := &wikidata.Result{ArticleTitle: "A", Filming: []model.Location{
+		place("San Diego", "wikidata"), place("Rome", "wikidata"), place("Marin", "wikidata"), place("Hull", "wikidata")}}
+	sections := wikipedia.SectionLocatorFunc(func(context.Context, string) (*wikipedia.Filming, error) {
+		return wikipedia.NewFilming([]model.Location{place("Marin", "wikipedia")}, "It was shot in [[Marin]] and in Hull."), nil
+	})
+	s := New(fixedResolver(facts), fixedPlaces(nil), fixedDoubles(nil), sections,
+		fixedShotIn([]model.Location{place("Rome", CategorySource)}, nil),
+		CompanyFinderFunc(func(context.Context, []string) (map[string]bool, error) { return nil, nil }), mapFinder{})
+	got, err := s.Locate(t.Context(), "tt1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grounds := map[string]model.Grounds{}
+	for _, l := range got.Filming {
+		grounds[l.Name] = l.Grounds()
+	}
+	want := map[string]model.Grounds{"San Diego": model.GroundsOne, "Rome": model.GroundsTwo,
+		"Marin": model.GroundsArticle, "Hull": model.GroundsArticle}
+	if diff := cmp.Diff(want, grounds); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }

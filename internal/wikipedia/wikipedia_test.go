@@ -62,8 +62,9 @@ func TestFilmingLocations(t *testing.T) {
 	venice.SourceURL, venice.Item = link, "Q1011063"
 	broadway := model.ResolvedLocation("Broadway (Los Angeles)", "wikipedia", 34.04, -118.25)
 	broadway.SourceURL = link
+	venice.Article, broadway.Article = 31, 45
 	want := []model.Location{venice, broadway}
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(got.Places, want) {
 		t.Errorf("FilmingLocations\n got %+v\nwant %+v", got, want)
 	}
 }
@@ -123,8 +124,9 @@ func TestFilmingLocationsSkipsRedirects(t *testing.T) {
 	newMexico.Wide, newMexico.SourceURL = true, link
 	rio := model.ResolvedLocation("Rio de Janeiro", "wikipedia", -22.9, -43.2)
 	rio.SourceURL = link
+	rio.Article, newMexico.Article = 18, 44
 	want := []model.Location{rio, newMexico}
-	if diff := cmp.Diff(want, got); diff != "" {
+	if diff := cmp.Diff(want, got.Places); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }

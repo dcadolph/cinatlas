@@ -27,7 +27,7 @@ func TestMarkedTitle(t *testing.T) {
 	if got := leadFirst(both); got[0].Name != "Mumbai" {
 		t.Errorf("first place = %s, want Mumbai", got[0].Name)
 	}
-	if diff := cmp.Diff(verdict{Shot: "Mumbai"}, titleVerdict(both)); diff != "" {
+	if diff := cmp.Diff(verdict{Shot: "Mumbai", Weak: true}, titleVerdict(both)); diff != "" {
 		t.Errorf("verdict mismatch (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff(verdict{}, titleVerdict(alone)); diff != "" {

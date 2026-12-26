@@ -300,7 +300,7 @@
           <div class="hero-text">
             <span class="eyebrow">Filming locations</span>
             <h1>{{.Title}}{{with .YearSpan}} <span class="year">{{.}}</span>{{end}}</h1>
-            {{with $.Verdict}}{{if .Shot}}<p class="verdict">{{if .Story}}<span class="verdict-story">{{.Story}} on screen.</span> <span class="verdict-shot">{{.Shot}} in real life.</span>{{else}}Shot in <span class="verdict-shot">{{.Shot}}</span>.{{end}}</p>{{end}}{{end}}
+            {{with $.Verdict}}{{if .Shot}}<p class="verdict">{{if .Story}}<span class="verdict-story">{{.Story}} on screen.</span> <span class="verdict-shot">{{.Shot}} in real life.</span>{{else}}{{if .Weak}}Places include{{else}}Shot in{{end}} <span class="verdict-shot">{{.Shot}}</span>.{{end}}</p>{{end}}{{end}}
             {{if .Tagline}}<p class="tagline-line">“{{.Tagline}}”</p>{{end}}
             <div class="chips">
               {{if .Rating}}<span class="chip chip-gold">★ {{rating .Rating}}</span>{{end}}

@@ -5,6 +5,7 @@
 package wikipedia
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,14 +45,14 @@ var sectionPattern = regexp.MustCompile(`(?i)^(filming|production|locations|film
 
 // SectionLocator mines filming locations from a Wikipedia article.
 type SectionLocator interface {
-	FilmingLocations(ctx context.Context, articleTitle string) ([]model.Location, error)
+	FilmingLocations(ctx context.Context, articleTitle string) (*Filming, error)
 }
 
 // SectionLocatorFunc adapts a function to the SectionLocator interface.
-type SectionLocatorFunc func(ctx context.Context, articleTitle string) ([]model.Location, error)
+type SectionLocatorFunc func(ctx context.Context, articleTitle string) (*Filming, error)
 
 // FilmingLocations calls the underlying function.
-func (f SectionLocatorFunc) FilmingLocations(ctx context.Context, articleTitle string) ([]model.Location, error) {
+func (f SectionLocatorFunc) FilmingLocations(ctx context.Context, articleTitle string) (*Filming, error) {
 	return f(ctx, articleTitle)
 }
 
@@ -87,10 +89,10 @@ func New(opts ...Option) *HTTPClient {
 	return c
 }
 
-// FilmingLocations returns coordinate-bearing places linked from the article's
-// filming or production section. It returns nothing, without error, when the
-// article has no such section.
-func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) ([]model.Location, error) {
+// FilmingLocations returns what the article's filming or production section
+// says of the shoot, with the coordinate-bearing places it links. It returns
+// nil, without error, when the article has no such section.
+func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) (*Filming, error) {
 	articleTitle = strings.TrimSpace(articleTitle)
 	if articleTitle == "" {
 		return nil, nil
@@ -99,9 +101,12 @@ func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) 
 	if err != nil || !ok {
 		return nil, err
 	}
-	titles, err := c.sectionLinks(ctx, articleTitle, section)
-	if err != nil || len(titles) == 0 {
+	titles, wikitext, err := c.sectionLinks(ctx, articleTitle, section)
+	if err != nil {
 		return nil, err
+	}
+	if len(titles) == 0 {
+		return NewFilming(nil, wikitext), nil
 	}
 	if len(titles) > maxPlaceTitles {
 		titles = titles[:maxPlaceTitles]
@@ -114,7 +119,7 @@ func (c *HTTPClient) FilmingLocations(ctx context.Context, articleTitle string) 
 	for i := range locations {
 		locations[i].SourceURL = link
 	}
-	return locations, nil
+	return NewFilming(locations, wikitext), nil
 }
 
 // ArticleURL links an English Wikipedia article, at the named section when
@@ -164,8 +169,9 @@ func (c *HTTPClient) filmingSection(ctx context.Context, articleTitle string) (s
 }
 
 // sectionLinks returns the main-namespace article titles linked from a
-// section whose sentence there names them as a place shooting happened.
-func (c *HTTPClient) sectionLinks(ctx context.Context, articleTitle, section string) ([]string, error) {
+// section whose sentence there names them as a place shooting happened, in the
+// order the section names them, and the section's wikitext.
+func (c *HTTPClient) sectionLinks(ctx context.Context, articleTitle, section string) ([]string, string, error) {
 	var out struct {
 		Parse struct {
 			Links []struct {
@@ -181,16 +187,17 @@ func (c *HTTPClient) sectionLinks(ctx context.Context, articleTitle, section str
 		"prop": {"links|wikitext"}, "format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	}
 	if err := c.get(ctx, q, &out); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	filmed := filmedTitles(out.Parse.Wikitext)
 	titles := make([]string, 0, len(out.Parse.Links))
 	for _, l := range out.Parse.Links {
-		if l.NS == 0 && l.Exists && filmed[l.Title] {
+		if _, ok := filmed[l.Title]; ok && l.NS == 0 && l.Exists {
 			titles = append(titles, l.Title)
 		}
 	}
-	return titles, nil
+	slices.SortStableFunc(titles, func(a, b string) int { return cmp.Compare(filmed[a], filmed[b]) })
+	return titles, out.Parse.Wikitext, nil
 }
 
 // coordinates batch-resolves article titles to locations, keeping only titles

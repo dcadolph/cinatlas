@@ -431,13 +431,14 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 	}
 	if facts.ArticleTitle != "" {
 		log := logutil.FromContext(ctx)
-		var mined, shot []model.Location
+		var filming *wikipedia.Filming
+		var shot []model.Location
 		var minedErr, shotErr error
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			mined, minedErr = s.sections.FilmingLocations(ctx, facts.ArticleTitle)
+			filming, minedErr = s.sections.FilmingLocations(ctx, facts.ArticleTitle)
 		}()
 		go func() {
 			defer wg.Done()
@@ -447,8 +448,8 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		partial = minedErr != nil || shotErr != nil
 		if minedErr != nil {
 			log.Error("wikipedia mining failed", "article", facts.ArticleTitle, "err", minedErr)
-		} else {
-			merged = mergeLocations(merged, onePlace(s.dropCompanies(ctx, mined)))
+		} else if filming != nil {
+			merged = mergeLocations(merged, onePlace(s.dropCompanies(ctx, filming.Places)))
 		}
 		merged = addStored(merged, stored)
 		if shotErr != nil {
@@ -456,6 +457,7 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		} else {
 			merged = addShotIn(merged, shot)
 		}
+		merged = markArticle(merged, filming)
 	} else {
 		merged = addStored(merged, stored)
 	}
@@ -467,6 +469,20 @@ func (s *Service) Locate(ctx context.Context, imdbID string) (*Located, error) {
 		merged = merged[:maxLocations]
 	}
 	return &Located{Item: facts.Item, Filming: merged, SetIn: onePlace(facts.SetIn), Partial: partial, Mixed: facts.Mixed}, nil
+}
+
+// markArticle returns locs, each with where the filming section first puts the
+// shoot there, or as backed by two sources when it only speaks of it.
+func markArticle(locs []model.Location, filming *wikipedia.Filming) []model.Location {
+	out := slices.Clone(locs)
+	for i, l := range out {
+		if l.Article == 0 {
+			out[i].Article = filming.At(l.Name, l.Also)
+			// Its own article is no second source for a category it is in.
+			out[i].Seconded = l.Seconded || l.Source != CategorySource && filming.Speaks(l.Name, l.Also)
+		}
+	}
+	return out
 }
 
 // dropCompanies removes the mined links Wikidata records as companies, such
@@ -525,11 +541,14 @@ func addStored(known, stored []model.Location) []model.Location {
 			fresh = append(fresh, loc)
 		case known[at].Resolved:
 			known[at].CategoryURL, known[at].Also = loc.SourceURL, loc.Also
+			// A category its article does not back adds nothing.
+			known[at].Seconded = known[at].Seconded || !loc.CategoryOnly
 			if loc.Also != "" {
 				// The article may link the place by the other name.
 				known[at].Name = loc.Name
 			}
 		default:
+			loc.Article, loc.Seconded = known[at].Article, !loc.CategoryOnly
 			known[at] = loc
 		}
 	}
@@ -544,6 +563,7 @@ func onePlace(locs []model.Location) []model.Location {
 	for _, loc := range locs {
 		if p, ok := sameplace.Find(loc.Item); ok {
 			stays := model.ResolvedLocation(p.Name, loc.Source, p.Lat, p.Lon)
+			stays.Article, stays.Seconded = loc.Article, loc.Seconded
 			stays.Item, stays.SourceURL, stays.CategoryURL, stays.CategoryOnly = p.Stays, loc.SourceURL, loc.CategoryURL, loc.CategoryOnly
 			loc = stays
 		} else if sameplace.HomeAddress(loc.Item, loc.Name) || sameplace.HomeAddress(loc.Item, loc.Also) {
@@ -552,6 +572,7 @@ func onePlace(locs []model.Location) []model.Location {
 				continue
 			}
 			around := model.UnresolvedLocation(name, loc.Source)
+			around.Article, around.Seconded = loc.Article, loc.Seconded
 			around.SourceURL, around.CategoryURL, around.CategoryOnly = loc.SourceURL, loc.CategoryURL, loc.CategoryOnly
 			loc = around
 			if slices.ContainsFunc(out, func(o model.Location) bool { return locationKey(o.Name) == locationKey(name) }) {
@@ -583,7 +604,7 @@ func btoi(b bool) int {
 // of it, and a wide place joins only while no known place is a spot. A spot only a
 // category records keeps out no wide place with better grounds. A name
 // already known is never added twice, and loses its doubt when shot names it
-// without one.
+// without one. One another source gave is then recorded by two.
 func addShotIn(known, shot []model.Location) []model.Location {
 	names := make(map[string]bool, len(known)+len(shot))
 	sure := make(map[string]bool, len(shot))
@@ -594,6 +615,9 @@ func addShotIn(known, shot []model.Location) []model.Location {
 	for i, loc := range known {
 		names[locationKey(loc.Name)] = true
 		known[i].CategoryOnly = loc.CategoryOnly && !sure[locationKey(loc.Name)]
+		if sure[locationKey(loc.Name)] && loc.Source != CategorySource {
+			known[i].Seconded = true
+		}
 	}
 	for _, loc := range shot {
 		if loc.Wide || names[locationKey(loc.Name)] || nearKnown(known, loc) {
@@ -660,6 +684,7 @@ func mergeLocations(base, mined []model.Location) []model.Location {
 			if !base[at].Resolved && loc.Resolved {
 				base[at] = loc
 			}
+			base[at].Article = loc.Article
 			continue
 		}
 		note(len(base), loc)

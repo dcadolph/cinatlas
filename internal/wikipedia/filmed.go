@@ -2,9 +2,12 @@ package wikipedia
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/dcadolph/cinatlas/internal/model"
 )
 
 // A filming section links many pages that are not where the film was shot:
@@ -81,16 +84,94 @@ var nonArticle = map[string]bool{
 }
 
 // filmedTitles returns the titles, as the API writes them, of the links in a
-// section's wikitext that their sentence names as a place shooting happened.
-func filmedTitles(wikitext string) map[string]bool {
+// section's wikitext that their sentence names as a place shooting happened,
+// each with where the text first does.
+func filmedTitles(wikitext string) map[string]int {
 	text, links := plainText(wikitext)
-	out := map[string]bool{}
+	out := map[string]int{}
 	for _, l := range links {
-		if filmedAt(text, l.start) && !undoneAfter(text[l.end:]) {
-			out[l.title] = true
+		if _, seen := out[l.title]; !seen && filmedAt(text, l.start) && !undoneAfter(text[l.end:]) {
+			out[l.title] = l.start
 		}
 	}
 	return out
+}
+
+// Filming is what the filming section of a title's article says of the shoot.
+type Filming struct {
+	// Places are the places it links, in the order it names them.
+	Places []model.Location
+	// text is the section's plain text.
+	text string
+	// links are the links in text.
+	links []sectionLink
+}
+
+// NewFilming returns the filming section in wikitext, with places as the ones
+// it links. It sets the Article field of each.
+func NewFilming(places []model.Location, wikitext string) *Filming {
+	f := &Filming{Places: slices.Clone(places)}
+	f.text, f.links = plainText(wikitext)
+	for i := range f.Places {
+		f.Places[i].Article = f.At(f.Places[i].Name)
+	}
+	return f
+}
+
+// At returns where the section first says the title was shot at a place with
+// one of names, counted from 1, or 0 when it never does.
+func (f *Filming) At(names ...string) int {
+	if f == nil {
+		return 0
+	}
+	first := -1
+	note := func(at int) {
+		if at >= 0 && (first < 0 || at < first) {
+			first = at
+		}
+	}
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		note(f.shotAt(name))
+		for _, l := range f.links {
+			if l.title == name && filmedAt(f.text, l.start) && !undoneAfter(f.text[l.end:]) {
+				note(l.start)
+			}
+		}
+	}
+	return first + 1
+}
+
+// Speaks reports whether a sentence of the section speaks of the shoot and of a
+// place with one of names together, which backs the place without saying the
+// title was shot there.
+func (f *Filming) Speaks(names ...string) bool {
+	return f != nil && slices.ContainsFunc(names, func(name string) bool {
+		return name != "" && (filmedNamed(f.text, name) || slices.ContainsFunc(f.links, func(l sectionLink) bool {
+			return l.title == name && shootNear(f.text, l.start, l.end)
+		}))
+	})
+}
+
+// shotAt returns where the section's text first says the title was shot at the
+// place it names in full as name, less any qualifier, or -1. A sentence that
+// only speaks of the shoot and the place does not count.
+func (f *Filming) shotAt(name string) int {
+	name, _, _ = strings.Cut(name, " (")
+	for from := 0; ; {
+		at := strings.Index(f.text[from:], name)
+		if at < 0 || name == "" {
+			return -1
+		}
+		at += from
+		end := at + len(name)
+		if wordEdges(f.text, at, end) && filmedAt(f.text, at) && !undoneAfter(f.text[end:]) {
+			return at
+		}
+		from = end
+	}
 }
 
 // sectionLink is one link in plain text: its title and where its text sits.

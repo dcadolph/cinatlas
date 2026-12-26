@@ -28,8 +28,8 @@ func TestAddStored(t *testing.T) {
 	got := addStored(known, []model.Location{
 		at("Austin", "a", 30.3, -97.7), at("Dallas", "d", 32.8, -96.8), at("Houston", "h", 29.8, -95.4), wide})
 	want := []model.Location{
-		{Name: "Austin", Source: "wikidata", CategoryURL: "a", Resolved: true},
-		{Name: "Dallas", Source: CategorySource, SourceURL: "d", Resolved: true},
+		{Name: "Austin", Source: "wikidata", CategoryURL: "a", Resolved: true, Seconded: true},
+		{Name: "Dallas", Source: CategorySource, SourceURL: "d", Resolved: true, Seconded: true},
 		{Name: "Houston", Source: CategorySource, SourceURL: "h", Resolved: true},
 	}
 	skip := cmpopts.IgnoreFields(model.Location{}, "Latitude", "Longitude", "MapsURL", "EarthURL")

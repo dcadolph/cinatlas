@@ -64,6 +64,18 @@ func TestFilmedNames(t *testing.T) {
 	}, { // Test 4: The country that paid.
 		Places:     []model.Location{{Name: "Germany", Source: "country", Wide: true}},
 		WantResult: []string{},
+	}, { // Test 5: The article's places lead as it names them, then two sources, then one.
+		Places: []model.Location{{Name: "San Diego", City: true}, {Name: "Rome", City: true, Seconded: true},
+			{Name: "Portsmouth", City: true, Article: 90}, {Name: "Shepperton Studios", Article: 12}},
+		WantResult: []string{"Shepperton Studios", "Portsmouth", "Rome", "San Diego"},
+	}, { // Test 6: A city counts as named where a spot in it is, and stands ahead of it.
+		Places: []model.Location{{Name: "Brooklyn", Item: "B", Within: []string{"NY"}, Article: 80},
+			{Name: "New York City", Item: "NY", City: true}, {Name: "Chatham", Article: 5}},
+		WantResult: []string{"Chatham", "New York City", "Brooklyn"},
+	}, { // Test 7: A country the article names stays behind its other places.
+		Places: []model.Location{{Name: "Germany", Wide: true, Article: 3}, {Name: "Zwickau", Article: 40},
+			{Name: "Kraków", City: true}},
+		WantResult: []string{"Zwickau", "Germany", "Kraków"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -145,17 +157,20 @@ func TestTitleVerdict(t *testing.T) {
 		WantResult: verdict{Story: "New York", Shot: "Vancouver"},
 	}, { // Test 1: No stand-in.
 		Movie:      model.Movie{Locations: vendetta()},
-		WantResult: verdict{Shot: "London, Berlin, Potsdam, and 4 more places"},
+		WantResult: verdict{Shot: "London, Berlin, Potsdam, and 4 more places", Weak: true},
 	}, { // Test 2: A proven stand-in that is not marked never leads.
 		Movie: model.Movie{Locations: vendetta(),
 			StandIns: []model.StandIn{{Shot: vancouver, Played: newYork}}},
-		WantResult: verdict{Shot: "London, Berlin, Potsdam, and 4 more places"},
+		WantResult: verdict{Shot: "London, Berlin, Potsdam, and 4 more places", Weak: true},
 	}, { // Test 3: Only the marked one of two leads.
 		Movie: model.Movie{Locations: vendetta(), StandIns: []model.StandIn{
 			{Shot: model.Location{Name: "Lake Michigan"}, Played: model.Location{Name: "Caribbean Sea"}},
 			{Shot: vancouver, Played: newYork, Leads: true}}},
 		WantResult: verdict{Story: "New York", Shot: "Vancouver"},
-	}, { // Test 4: An unconfirmed place is not claimed.
+	}, { // Test 4: A place two sources record is claimed outright.
+		Movie:      model.Movie{Locations: []model.Location{{Name: "Madrid"}, {Name: "Rome", Seconded: true}}},
+		WantResult: verdict{Shot: "Rome and Madrid"},
+	}, { // Test 5: An unconfirmed place is not claimed.
 		Movie: model.Movie{Locations: []model.Location{{Name: "New York", Unconfirmed: true}}},
 	}}
 	for testNum, test := range tests {
