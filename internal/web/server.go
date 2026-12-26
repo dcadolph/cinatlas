@@ -183,6 +183,7 @@ func New(client *tmdb.HTTPClient, locator locate.Atlas, triggers ddd.TriggerSour
 		"sub":       func(a, b int) int { return a - b },
 		"lacks":     client.Lacks,
 		"person":    personPath,
+		"joint":     joint,
 		"yearOf":    yearOf,
 	}).ParseFS(siteFS, "templates/*.html")
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 	"github.com/dcadolph/cinatlas/internal/model"
 )
 
-// Cast writes a title, its director or a series' creators, and the billed cast.
+// Cast writes a title, its directors or a series' creators, and the billed cast.
 func Cast(w io.Writer, m model.Movie) error {
 	p := newPrinter(w)
 	writeTitle(p, m)
@@ -20,8 +20,8 @@ func Cast(w io.Writer, m model.Movie) error {
 		}
 		p.printf("Created by %s\n", strings.Join(names, ", "))
 	}
-	if m.Director != "" {
-		p.printf("Directed by %s\n", m.Director)
+	if len(m.Directors) > 0 {
+		p.printf("Directed by %s\n", strings.Join(m.DirectorNames(), ", "))
 	}
 	if len(m.Cast) > 0 {
 		p.println("Cast:")

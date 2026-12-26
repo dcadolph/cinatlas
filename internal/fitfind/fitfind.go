@@ -258,11 +258,11 @@ func favoriteGenres(profile family.Profile) []string {
 	return names
 }
 
-// castIDs returns the TMDB person ids of a film's billed cast.
-func castIDs(m model.Movie) []int {
-	ids := make([]int, 0, len(m.Cast))
-	for _, p := range m.Cast {
-		ids = append(ids, p.TMDBID)
+// personIDs returns the TMDB person ids of people.
+func personIDs(people []model.Person) []int {
+	ids := make([]int, len(people))
+	for i, p := range people {
+		ids[i] = p.TMDBID
 	}
 	return ids
 }
@@ -334,8 +334,8 @@ func (f *Finder) score(ctx context.Context, profile family.Profile, m model.Movi
 	hits := model.TagOwnership(m.Availability, viewer.Services...)
 	boost, genreBoost, favored := family.Favored(profile, family.FilmFacts{
 		Genres:    m.Genres,
-		Cast:      castIDs(m),
-		Directors: m.DirectorIDs,
+		Cast:      personIDs(m.Cast),
+		Directors: personIDs(m.Directors),
 	})
 	unverified := fit.Unverified
 	for _, topic := range fit.Unanswered {

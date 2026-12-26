@@ -187,9 +187,9 @@ func TestMovieGenreIDs(t *testing.T) {
 	}
 }
 
-// TestMovieDirectorIDs checks every credited director is kept once, in credit order,
+// TestMovieDirectors checks every credited director is kept once, in credit order,
 // and other crew jobs are ignored.
-func TestMovieDirectorIDs(t *testing.T) {
+func TestMovieDirectors(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, map[string]string{
 		"/movie/2": `{"id":2,"title":"Co-Directed","credits":{"crew":[` +
@@ -200,7 +200,7 @@ func TestMovieDirectorIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Movie: %v", err)
 	}
-	if diff := cmp.Diff([]int{30, 32}, got.DirectorIDs); diff != "" {
+	if diff := cmp.Diff([]model.Person{{TMDBID: 30, Name: "First"}, {TMDBID: 32, Name: "Second"}}, got.Directors); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }

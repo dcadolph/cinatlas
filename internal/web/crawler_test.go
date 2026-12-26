@@ -290,7 +290,7 @@ func TestPageFacts(t *testing.T) {
 		Path: "/movie/1-heat", WantContains: []string{
 			`<script type="application/ld+json">{"@context":"https://schema.org","@type":"Movie","name":"Heat",` +
 				`"url":"https://cinatlas.com/movie/1-heat"`,
-			`"dateCreated":"1995-12-15"`, `"director":{"@type":"Person","name":"Michael Mann"}`,
+			`"dateCreated":"1995-12-15"`, `"director":[{"@type":"Person","name":"Michael Mann"}]`,
 			`"actor":[{"@type":"Person","name":"Al Pacino"}]`,
 			`"locationCreated":[{"@type":"Place","name":"Los Angeles"}`,
 			`"contentLocation":[{"@type":"Place","name":"Los Angeles"}]`,

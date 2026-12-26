@@ -180,8 +180,8 @@ func (s *Server) buildPeople(ctx context.Context, films []model.Movie, progress 
 		for _, p := range movie.Cast[:min(len(movie.Cast), buildCastDepth)] {
 			score[p.Name] += weight
 		}
-		if movie.Director != "" {
-			score[movie.Director] += weight
+		for _, name := range movie.DirectorNames() {
+			score[name] += weight
 		}
 	}
 	names := make([]string, 0, len(score))

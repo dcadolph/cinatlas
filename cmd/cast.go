@@ -44,15 +44,14 @@ func runCast(ctx context.Context, args []string) int {
 // castResult is the cast-focused view the cast command prints.
 func castResult(m *model.Movie) model.Movie {
 	return model.Movie{
-		TMDBID:     m.TMDBID,
-		IMDBID:     m.IMDBID,
-		Media:      m.Media,
-		Series:     m.Series,
-		Title:      m.Title,
-		Year:       m.Year,
-		Director:   m.Director,
-		DirectorID: m.DirectorID,
-		Cast:       m.Cast,
-		IMDBURL:    m.IMDBURL,
+		TMDBID:    m.TMDBID,
+		IMDBID:    m.IMDBID,
+		Media:     m.Media,
+		Series:    m.Series,
+		Title:     m.Title,
+		Year:      m.Year,
+		Directors: m.Directors,
+		Cast:      m.Cast,
+		IMDBURL:   m.IMDBURL,
 	}
 }

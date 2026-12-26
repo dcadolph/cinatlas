@@ -35,18 +35,14 @@ type Movie struct {
 	Year int `json:"year,omitempty"`
 	// ReleaseDate is the ISO release date, empty when unknown.
 	ReleaseDate string `json:"releaseDate,omitempty"`
-	// Director is the credited director name, empty when unknown.
-	Director string `json:"director,omitempty"`
-	// DirectorID is the TMDB person id of Director, zero when unknown.
-	DirectorID int `json:"directorId,omitempty"`
+	// Directors lists every credited director in credit order, empty when
+	// unknown.
+	Directors []Person `json:"directors,omitempty"`
 	// Twin reports that another title in the same list has this name and year.
 	Twin bool `json:"-"`
-	// DirectedBy is the director a list shows beside the year to tell a twin
+	// DirectedBy names the directors a list shows beside the year to tell a twin
 	// apart, empty for any other title.
 	DirectedBy string `json:"-"`
-	// DirectorIDs lists the TMDB person ids of every credited director, empty when
-	// unknown.
-	DirectorIDs []int `json:"directorIds,omitempty"`
 	// Overview is the one-paragraph synopsis, empty when unknown.
 	Overview string `json:"overview,omitempty"`
 	// Tagline is the marketing one-liner, empty when unknown.
@@ -120,6 +116,15 @@ type Series struct {
 	// EndYear is the year the last episode aired, zero while it is still
 	// running or when unknown.
 	EndYear int `json:"endYear,omitempty"`
+}
+
+// DirectorNames returns the names of the title's directors.
+func (m Movie) DirectorNames() []string {
+	names := make([]string, len(m.Directors))
+	for i, d := range m.Directors {
+		names[i] = d.Name
+	}
+	return names
 }
 
 // IsTV reports whether the title is a television series.

@@ -39,7 +39,7 @@ func (w *testWriter) Write(b []byte) (int, error) {
 func TestViewsReportWriteFailure(t *testing.T) {
 	t.Parallel()
 	movie := model.Movie{
-		Title: "Heat", Year: 1995, Director: "Michael Mann",
+		Title: "Heat", Year: 1995, Directors: []model.Person{{Name: "Michael Mann"}},
 		Cast:      []model.Person{{Name: "Al Pacino"}, {Name: "Robert De Niro"}},
 		Locations: []model.Location{{Name: "Los Angeles"}},
 		IMDBURL:   "https://www.imdb.com/title/tt0113277/",

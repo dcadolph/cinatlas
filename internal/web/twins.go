@@ -31,7 +31,7 @@ func markTwins(list []model.Movie) {
 	}
 }
 
-// nameDirectors gives each film marked as a twin its director, so a list can
+// nameDirectors gives each film marked as a twin its directors, so a list can
 // tell it from the other. A film whose director is unknown, or cannot be
 // looked up, is left as it is.
 func (s *Server) nameDirectors(ctx context.Context, list []model.Movie) {
@@ -50,7 +50,7 @@ func (s *Server) nameDirectors(ctx context.Context, list []model.Movie) {
 			case err != nil:
 				s.log.Warn("director lookup failed", "title", m.Title, "id", m.TMDBID, "err", err)
 			default:
-				list[i].DirectedBy = detail.Director
+				list[i].DirectedBy = listNames(detail.DirectorNames())
 			}
 		})
 	}

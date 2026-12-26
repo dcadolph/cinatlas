@@ -152,7 +152,7 @@ func (c *HTTPClient) SearchMovie(ctx context.Context, query string) ([]model.Mov
 }
 
 // Movie returns full details for the movie with the given id, including the
-// director, billed cast, IMDB link, and where to watch it in the client's
+// directors, billed cast, IMDB link, and where to watch it in the client's
 // region. Availability is fetched on its own, so it can go stale on a shorter
 // clock than the details; when only that fetch fails, the movie still returns
 // with WatchUnknown set.
@@ -178,8 +178,7 @@ func (c *HTTPClient) Movie(ctx context.Context, id int) (*model.Movie, error) {
 	}
 	movie := dto.toModel()
 	movie.Trailer = dto.Videos.trailer()
-	movie.Director, movie.DirectorID = dto.Credits.director()
-	movie.DirectorIDs = dto.Credits.directorIDs()
+	movie.Directors = dto.Credits.directors()
 	movie.Cast = dto.Credits.castModels()
 	movie.IMDBURL = imdb.TitleURL(movie.IMDBID)
 	movie.IMDBLocationsURL = imdb.LocationsURL(movie.IMDBID)
@@ -784,29 +783,26 @@ type creditsDTO struct {
 	Crew []crewDTO `json:"crew"`
 }
 
-// director returns the name and person id of the first credited director, or
-// empty and zero when there is none.
-func (c creditsDTO) director() (string, int) {
+// directors returns every credited director, once each, in credit order. One
+// with no person id is told from the others by name.
+func (c creditsDTO) directors() []model.Person {
+	type key struct {
+		id   int
+		name string
+	}
+	var out []model.Person
+	seen := map[key]bool{}
 	for _, m := range c.Crew {
-		if m.Job == "Director" {
-			return m.Name, m.ID
+		k := key{id: m.ID}
+		if m.ID == 0 {
+			k.name = m.Name
+		}
+		if m.Job == "Director" && m.Name != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, model.Person{TMDBID: m.ID, Name: m.Name})
 		}
 	}
-	return "", 0
-}
-
-// directorIDs returns the person ids of every credited director, once each, in
-// credit order.
-func (c creditsDTO) directorIDs() []int {
-	var ids []int
-	seen := map[int]bool{}
-	for _, m := range c.Crew {
-		if m.Job == "Director" && m.ID != 0 && !seen[m.ID] {
-			seen[m.ID] = true
-			ids = append(ids, m.ID)
-		}
-	}
-	return ids
+	return out
 }
 
 // castModels converts billed cast to the shared person type.

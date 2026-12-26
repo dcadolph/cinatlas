@@ -46,6 +46,20 @@ func listNames(names []string) string {
 	return strings.Join(names[:last], ", ") + ", and " + names[last]
 }
 
+// joint returns what goes before the name at index i of count names in a
+// sentence, as listNames joins them.
+func joint(i, count int) string {
+	switch {
+	case i == 0:
+		return ""
+	case count == 2:
+		return " and "
+	case i == count-1:
+		return ", and "
+	}
+	return ", "
+}
+
 // placeDescription is the one line that describes a place page: how many
 // titles it lists and the best known of them. A total of zero leaves the
 // count out.

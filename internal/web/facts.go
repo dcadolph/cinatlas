@@ -38,8 +38,8 @@ type titleFact struct {
 	Image string `json:"image,omitempty"`
 	// Created is the release date.
 	Created string `json:"dateCreated,omitempty"`
-	// Director is the credited director.
-	Director *namedFact `json:"director,omitempty"`
+	// Directors are the credited directors.
+	Directors []namedFact `json:"director,omitempty"`
 	// Actors are the people shown on the page's cast shelf.
 	Actors []namedFact `json:"actor,omitempty"`
 	// Shot lists where it was filmed.
@@ -91,8 +91,8 @@ type placeFact struct {
 func titleFacts(m *model.Movie) titleFact {
 	fact := briefFact(*m)
 	fact.Context = schemaContext
-	if m.Director != "" {
-		fact.Director = &namedFact{Type: personType, Name: m.Director}
+	for _, name := range m.DirectorNames() {
+		fact.Directors = append(fact.Directors, namedFact{Type: personType, Name: name})
 	}
 	for _, p := range m.Cast {
 		fact.Actors = append(fact.Actors, namedFact{Type: personType, Name: p.Name})

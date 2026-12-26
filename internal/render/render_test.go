@@ -12,11 +12,11 @@ import (
 func TestCast(t *testing.T) {
 	t.Parallel()
 	m := model.Movie{
-		Title:    "Heat",
-		Year:     1995,
-		Director: "Michael Mann",
-		Cast:     []model.Person{{Name: "Al Pacino", Character: "Vincent Hanna"}},
-		IMDBURL:  "https://www.imdb.com/title/tt0113277/",
+		Title:     "Heat",
+		Year:      1995,
+		Directors: []model.Person{{Name: "Michael Mann"}},
+		Cast:      []model.Person{{Name: "Al Pacino", Character: "Vincent Hanna"}},
+		IMDBURL:   "https://www.imdb.com/title/tt0113277/",
 	}
 	want := "Heat (1995)\n" +
 		"Directed by Michael Mann\n" +
